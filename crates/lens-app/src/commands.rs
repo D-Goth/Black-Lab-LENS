@@ -1,0 +1,51 @@
+use std::sync::Mutex;
+
+use tauri::State;
+
+use crate::state::{AppState, StateView};
+
+type Shared<'a> = State<'a, Mutex<AppState>>;
+
+const MAX_ID_LEN: usize = 64;
+
+// [APP-15]
+fn with_state<T>(
+    shared: &Shared<'_>,
+    f: impl FnOnce(&mut AppState) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut guard = shared
+        .lock()
+        .map_err(|_| "état interne indisponible".to_owned())?;
+    f(&mut guard)
+}
+
+// [APP-16]
+#[tauri::command]
+pub fn get_state(shared: Shared<'_>) -> Result<StateView, String> {
+    with_state(&shared, |s| Ok(s.view()))
+}
+
+// [APP-17]
+#[tauri::command]
+pub fn set_module_loaded(
+    shared: Shared<'_>,
+    id: String,
+    loaded: bool,
+) -> Result<StateView, String> {
+    if id.is_empty() || id.len() > MAX_ID_LEN {
+        return Err("identifiant de module invalide".to_owned());
+    }
+    with_state(&shared, |s| {
+        s.set_module_loaded(&id, loaded)?;
+        Ok(s.view())
+    })
+}
+
+// [APP-18]
+#[tauri::command]
+pub fn set_glass(shared: Shared<'_>, enabled: bool) -> Result<StateView, String> {
+    with_state(&shared, |s| {
+        s.set_glass(enabled)?;
+        Ok(s.view())
+    })
+}

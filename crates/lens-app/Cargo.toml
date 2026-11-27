@@ -10,8 +10,15 @@ publish.workspace = true
 name = "lens"
 path = "src/main.rs"
 
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
 [dependencies]
 anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+semver.workspace = true
+tauri = { version = "2", features = [] }
 lens-core.workspace = true
 lens-modules.workspace = true
 lens-platforms.workspace = true
