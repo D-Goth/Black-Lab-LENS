@@ -1,0 +1,120 @@
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+// [COR-05]
+pub const CONFIG_VERSION: u32 = 1;
+
+// [COR-06]
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error("configuration illisible : {0}")]
+    Parse(#[from] serde_json::Error),
+    #[error("configuration créée par une version plus récente de LENS ({found} > {supported})")]
+    TooRecent { found: u32, supported: u32 },
+}
+
+// [COR-07]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UserConfig {
+    pub version: u32,
+    pub appearance: Appearance,
+    pub modules: BTreeMap<String, ModuleConfig>,
+}
+
+// [COR-08]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Appearance {
+    pub glass: bool,
+    pub accent: String,
+    pub wallpaper: String,
+}
+
+// [COR-09]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ModuleConfig {
+    pub loaded: bool,
+    pub settings: serde_json::Value,
+}
+
+impl Default for UserConfig {
+    fn default() -> Self {
+        Self {
+            version: CONFIG_VERSION,
+            appearance: Appearance::default(),
+            modules: BTreeMap::new(),
+        }
+    }
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            glass: true,
+            accent: "#5b7cfa".to_owned(),
+            wallpaper: "nebuleuse".to_owned(),
+        }
+    }
+}
+
+impl UserConfig {
+    // [COR-10]
+    pub fn from_json(raw: &str) -> Result<Self, ConfigError> {
+        let mut config: Self = serde_json::from_str(raw)?;
+        if config.version > CONFIG_VERSION {
+            return Err(ConfigError::TooRecent {
+                found: config.version,
+                supported: CONFIG_VERSION,
+            });
+        }
+        config.version = CONFIG_VERSION;
+        Ok(config)
+    }
+
+    // [COR-11]
+    pub fn to_json(&self) -> Result<String, ConfigError> {
+        Ok(serde_json::to_string_pretty(self)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn une_ancienne_configuration_garde_les_choix_de_l_utilisateur() {
+        let ancienne = r#"{ "version": 1, "appearance": { "glass": false } }"#;
+        let config = UserConfig::from_json(ancienne).unwrap();
+        assert!(!config.appearance.glass);
+        assert_eq!(config.appearance.accent, "#5b7cfa");
+    }
+
+    #[test]
+    fn les_champs_inconnus_ne_bloquent_pas_le_chargement() {
+        let config = UserConfig::from_json(r#"{ "champ_futur": 42 }"#).unwrap();
+        assert_eq!(config, UserConfig::default());
+    }
+
+    #[test]
+    fn une_configuration_trop_recente_est_refusee_sans_etre_ecrasee() {
+        let err = UserConfig::from_json(r#"{ "version": 99 }"#).unwrap_err();
+        assert!(matches!(err, ConfigError::TooRecent { found: 99, .. }));
+    }
+
+    #[test]
+    fn aller_retour_json_sans_perte() {
+        let mut config = UserConfig::default();
+        config.modules.insert(
+            "gamebar".to_owned(),
+            ModuleConfig {
+                loaded: true,
+                settings: serde_json::json!({ "orientation": "verticale" }),
+            },
+        );
+        let relu = UserConfig::from_json(&config.to_json().unwrap()).unwrap();
+        assert_eq!(relu, config);
+    }
+}

@@ -1,0 +1,11 @@
+/target
+**/*.rs.bk
+.env
+*.local.toml
+*.local.json
+secrets/
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
