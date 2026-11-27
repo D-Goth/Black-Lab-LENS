@@ -4,7 +4,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 
 | Version | Objectif | État |
 |---|---|---|
-| **v0.1 — Fondations** | Squelette, contrat des modules, configuration, application Tauri qui tient toujours dans la fenêtre | Validé sur Kubuntu · reste le test Windows |
+| **v0.1 — Fondations** | Squelette, contrat des modules, configuration, application Tauri qui tient toujours dans la fenêtre | Terminé |
 | **v0.2 — Comptes et plateformes** | Connexion Twitch, YouTube, Kick ; chat, stats et événements réels ; Gamebar branchée | À venir |
 | **v0.3 — Audio** | Mélangeur multi-bus, entrées réelles et virtuelles, vumètres, LUFS | À venir |
 | **v0.4 — Rendu et scènes** | Composition GPU, sources, aperçu/programme, mode studio, transitions | À venir |
@@ -24,7 +24,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] Mise en page responsive (testée de 1100×700 à 1920×1080)
 - [x] Interface qui tient dans la fenêtre, fenêtre ouverte maximisée (#3)
 - [x] Testé sur Kubuntu (VM 1920×1080)
-- [ ] Testé sur Windows
+- [x] Testé sur Windows 11
 
 ## Règle anti-éparpillement
 
