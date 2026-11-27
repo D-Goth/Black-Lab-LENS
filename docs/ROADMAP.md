@@ -1,0 +1,30 @@
+# Feuille de route
+
+Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*). Une fonctionnalité n'entre dans un jalon que si elle sert son objectif : le reste attend le jalon suivant.
+
+| Version | Objectif | État |
+|---|---|---|
+| **v0.1 — Fondations** | Squelette, contrat des modules, configuration, application Tauri qui tient toujours dans la fenêtre | En cours (PR #1) |
+| **v0.2 — Comptes et plateformes** | Connexion Twitch, YouTube, Kick ; chat, stats et événements réels ; Gamebar branchée | À venir |
+| **v0.3 — Audio** | Mélangeur multi-bus, entrées réelles et virtuelles, vumètres, LUFS | À venir |
+| **v0.4 — Rendu et scènes** | Composition GPU, sources, aperçu/programme, mode studio, transitions | À venir |
+| **v0.5 — Diffusion et enregistrement** | Encodage matériel, RTMP/SRT, multi-diffusion, enregistrement, vraies métriques de la Status Bar | À venir |
+| **v0.6 — Entrées et dessin** | Clavier/souris/manettes, Input Display, Surface de dessin, raccourcis globaux | À venir |
+| **v0.7 — Aura** | Liaison avec BLAST Broadcaster | À venir |
+| **v1.0 — Stabilisation** | Refactorisation, performances, modules restants, vérification de mise à jour, dévoilement | À venir |
+
+## v0.1 — Fondations
+
+- [x] Workspace Cargo (9 crates), lints stricts, CI Linux/Windows
+- [x] Contrat des modules : charger / décharger, capacités, mise à jour avec retour arrière
+- [x] Configuration utilisateur jamais écrasée, écriture atomique
+- [x] Texte externe nettoyé (`ExternalText`), secrets masqués (`Secret`)
+- [x] Application Tauri : Studio, Catalogue (25 modules), Paramètres
+- [x] Case Charger/Décharger et Glassmorphisme mémorisés
+- [x] Mise en page responsive (testée de 1100×700 à 1920×1080)
+- [ ] Interface qui tient dans la fenêtre sur toutes les configurations (#3)
+- [ ] Testé et fusionné sur Kubuntu et Windows
+
+## Règle anti-éparpillement
+
+Une nouvelle idée en cours de route ? Elle va dans une *issue* rattachée au bon jalon, pas dans la branche en cours.

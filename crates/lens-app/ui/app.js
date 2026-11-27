@@ -117,15 +117,15 @@ function renderCard(m) {
       el("div", { class: "card-icon", text: initials(m.name) }),
       el("div", { class: "card-title" }, [
         el("strong", { text: m.name }),
-        el("span", { text: `${m.category} · ${m.author}` }),
+        el("span", { text: m.category }),
+        el("span", { class: "author", text: m.author }),
       ]),
-      el("span", { class: m.loaded ? "badge on" : "badge", text: m.loaded ? "Chargé" : "Déchargé · 0 Mo" }),
     ]),
     el("p", { text: m.description }),
     el("div", { class: "card-foot" }, [
+      el("span", { class: m.loaded ? "badge on" : "badge", text: m.loaded ? "Chargé" : "Déchargé · 0 Mo" }),
       el("span", { class: "mono muted", text: `v${m.version}` }),
       el("div", { class: "spacer" }),
-      el("span", { class: "muted", text: m.loaded ? "Chargé" : "Déchargé" }),
       toggle,
     ]),
   ]);
