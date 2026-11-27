@@ -49,6 +49,7 @@ Cibles : Linux (Kubuntu) et Windows.
 
 ## Documentation
 
+- Feuille de route et jalons : [`docs/ROADMAP.md`](docs/ROADMAP.md)
 - Codes de référence du code source : [`docs/REFERENCES.md`](docs/REFERENCES.md)
 
 ## Licence
