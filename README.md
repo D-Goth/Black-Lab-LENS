@@ -28,13 +28,22 @@ Logiciel de production et de diffusion en direct, alternative à OBS, écrit ent
 | `lens-aura` | Liaison avec BLAST Broadcaster |
 | `lens-app` | Application (Tauri) |
 
-## Compiler
+## Compiler et lancer
+
+Prérequis Linux (Kubuntu / Ubuntu 24.04) :
 
 ```bash
-cargo build --workspace
-cargo test --workspace
-cargo run -p lens-app
+sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libssl-dev build-essential pkg-config
 ```
+
+Prérequis Windows : Rust (via rustup) et les « Outils de génération C++ » de Visual Studio. WebView2 est déjà présent sur Windows 10/11.
+
+```bash
+cargo run -p lens-app
+cargo test --workspace
+```
+
+La configuration est enregistrée dans `~/.config/fr.black-lab.lens/config.json` (Linux) ou `%APPDATA%\fr.black-lab.lens\config.json` (Windows).
 
 Cibles : Linux (Kubuntu) et Windows.
 

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Black-Lab LENS</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body class="glass">
+<div class="app">
+
+<header class="panel topbar">
+  <div class="brand">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="4"></circle><path d="M12 3v5M21 12h-5M12 21v-5M3 12h5"></path></svg>
+    <div><strong>LENS</strong><span>Live Encoding &amp; Network Studio</span></div>
+  </div>
+  <nav class="tabs" aria-label="Vues">
+    <button type="button" class="tab active" data-view="studio">Studio</button>
+    <button type="button" class="tab" data-view="catalogue">Catalogue</button>
+    <button type="button" class="tab" data-view="parametres">Paramètres</button>
+  </nav>
+  <div class="spacer"></div>
+  <span class="pill" id="aura-status">Aura · BLAST non connecté</span>
+  <button type="button" class="btn primary" id="btn-stream">Commencer le stream</button>
+  <button type="button" class="btn" id="btn-rec">Enregistrer</button>
+</header>
+
+<p class="banner" id="banner" hidden></p>
+
+<section class="view" id="view-studio">
+  <div class="studio">
+    <aside class="col-left">
+      <section class="panel">
+        <h2>Scènes</h2>
+        <ul class="list" id="scenes"></ul>
+      </section>
+      <section class="panel grow">
+        <h2>Sources</h2>
+        <ul class="list" id="sources"></ul>
+      </section>
+    </aside>
+
+    <main class="col-center">
+      <section class="panel">
+        <h2 class="live">Programme</h2>
+        <div class="screen"><span>Le rendu arrivera avec lens-render</span></div>
+        <div class="toolbar" id="draw-tools">
+          <strong>Surface de dessin</strong>
+        </div>
+      </section>
+      <section class="panel">
+        <h2>Mélangeur audio</h2>
+        <div class="mixer" id="mixer"></div>
+      </section>
+    </main>
+
+    <aside class="col-right">
+      <section class="panel">
+        <h2>Statistiques</h2>
+        <div class="stats" id="stats"></div>
+      </section>
+      <section class="panel grow">
+        <h2>Chat unifié</h2>
+        <p class="muted">Connecte un compte dans Paramètres › Comptes et plateformes.</p>
+      </section>
+    </aside>
+  </div>
+</section>
+
+<section class="view" id="view-catalogue" hidden>
+  <div class="panel catalogue">
+    <div class="cat-head">
+      <div>
+        <h1>Catalogue de plugins</h1>
+        <p class="muted">Modules intégrés, toujours à jour avec LENS · un module déchargé ne charge rien en mémoire</p>
+      </div>
+      <div class="spacer"></div>
+      <label class="search"><span class="sr">Rechercher un plugin</span><input type="search" id="search" placeholder="Rechercher un plugin…"></label>
+      <span class="mono muted" id="cat-count"></span>
+    </div>
+    <div class="filters" id="filters"></div>
+    <div class="grid" id="grid"></div>
+  </div>
+</section>
+
+<section class="view" id="view-parametres" hidden>
+  <div class="settings">
+    <section class="panel">
+      <h1>Apparence</h1>
+      <div class="row">
+        <div>
+          <strong>Glassmorphisme</strong>
+          <p class="muted">Panneaux en verre dépoli sur le fond d'écran. Désactive-le si ta carte graphique peine.</p>
+        </div>
+        <button type="button" class="switch" role="switch" id="glass-switch" aria-checked="true" aria-label="Glassmorphisme"><span></span></button>
+      </div>
+      <p class="banner" id="readonly" hidden>Ta configuration a été créée par une version plus récente de LENS. Elle est laissée intacte et rien n'est sauvegardé pendant cette session.</p>
+    </section>
+    <section class="panel">
+      <h1>Comptes et plateformes</h1>
+      <p class="muted">Connexion Twitch, YouTube et Kick : prochaine étape (lens-platforms).</p>
+    </section>
+  </div>
+</section>
+
+<footer class="panel statusbar">
+  <strong>Status Bar</strong>
+  <div class="metrics" id="metrics"></div>
+  <span class="mono muted" id="footer-modules"></span>
+  <span class="mono muted" id="footer-version"></span>
+</footer>
+
+</div>
+</body>
+</html>
