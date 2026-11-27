@@ -21,7 +21,8 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] Texte externe nettoyé (`ExternalText`), secrets masqués (`Secret`)
 - [x] Application Tauri : Studio, Catalogue (25 modules), Paramètres
 - [x] Case Charger/Décharger et Glassmorphisme mémorisés
-- [x] Interface qui tient toujours dans la fenêtre (de 1100×700 à 1920×1080 et plus)
+- [x] Mise en page responsive (testée de 1100×700 à 1920×1080)
+- [ ] Interface qui tient dans la fenêtre sur toutes les configurations (#3)
 - [ ] Testé et fusionné sur Kubuntu et Windows
 
 ## Règle anti-éparpillement
