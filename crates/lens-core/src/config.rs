@@ -22,6 +22,34 @@ pub struct UserConfig {
     pub appearance: Appearance,
     pub modules: BTreeMap<String, ModuleConfig>,
     pub platforms: PlatformsConfig,
+    pub audio: AudioConfig,
+}
+
+// [COR-16]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AudioConfig {
+    pub inputs: Vec<String>,
+    pub strips: BTreeMap<String, StripConfig>,
+}
+
+// [COR-17]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StripConfig {
+    pub fader: u8,
+    pub muted: bool,
+    pub buses: u8,
+}
+
+impl Default for StripConfig {
+    fn default() -> Self {
+        Self {
+            fader: 84,
+            muted: false,
+            buses: 0b1100,
+        }
+    }
 }
 
 // [COR-13]
@@ -67,6 +95,7 @@ impl Default for UserConfig {
             appearance: Appearance::default(),
             modules: BTreeMap::new(),
             platforms: PlatformsConfig::default(),
+            audio: AudioConfig::default(),
         }
     }
 }

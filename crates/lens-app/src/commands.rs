@@ -40,6 +40,11 @@ pub fn set_module_loaded(
         s.set_module_loaded(&id, loaded)?;
         Ok(s.view())
     })?;
+    let audio_app = app.clone();
+    std::thread::spawn(move || {
+        crate::audio::sync(&audio_app);
+        let _ = tauri::Emitter::emit(&audio_app, "lens://audio-changed", ());
+    });
     tauri::async_runtime::spawn(async move { crate::platforms::sync_and_notify(&app).await });
     Ok(view)
 }

@@ -151,6 +151,223 @@ pub fn is_valid_client_id(value: &str) -> bool {
 }
 ```
 
+### [COR-16] `AudioConfig`
+**Fichier** : `crates/lens-core/src/config.rs`
+Entrées audio ajoutées par l'utilisateur (en plus de l'entrée par défaut) et réglages de chaque tranche.
+```rust
+pub struct AudioConfig {
+    pub inputs: Vec<String>,
+    pub strips: BTreeMap<String, StripConfig>,
+}
+```
+
+### [COR-17] `StripConfig`
+**Fichier** : `crates/lens-core/src/config.rs`
+Fader (0–100), coupure, bus (un bit par bus : A1, A2, B1, B2). Par défaut : position 0 dB, B1 + B2 (stream et enregistrement).
+```rust
+pub struct StripConfig { pub fader: u8, pub muted: bool, pub buses: u8 }
+```
+
+---
+
+## lens-audio (`AUD`)
+
+### [AUD-01] `AudioError`
+**Fichier** : `crates/lens-audio/src/lib.rs`
+Erreurs audio, dont le refus de renvoyer le micro dans le casque.
+```rust
+pub enum AudioError { MicMonitorBlocked, Device(String), NotFound(String) }
+```
+
+### [AUD-02] Plage du fader
+**Fichier** : `crates/lens-audio/src/dsp.rs`
+De −60 dB à +12 dB ; position 84 ≈ 0 dB (gain unité) ; position 0 = coupé.
+```rust
+pub const MIN_DB: f32 = -60.0;
+pub const MAX_DB: f32 = 12.0;
+pub const FADER_UNITY: u8 = 84;
+```
+
+### [AUD-03] Position → décibels
+**Fichier** : `crates/lens-audio/src/dsp.rs`
+Échelle linéaire en dB entre 1 et 100, comme sur une table de mixage.
+```rust
+MIN_DB + f32::from(p - 1) * (MAX_DB - MIN_DB) / f32::from(FADER_MAX - 1)
+```
+
+### [AUD-04] Décibels → position
+**Fichier** : `crates/lens-audio/src/dsp.rs`
+Inverse de `[AUD-03]` (aller-retour testé).
+```rust
+pub fn db_to_fader(db: f32) -> u8
+```
+
+### [AUD-05] Gain et décibels
+**Fichier** : `crates/lens-audio/src/dsp.rs`
+`gain = 10^(dB/20)`. Le silence est plafondé à −100 dB pour l'affichage.
+```rust
+pub fn db_to_gain(db: f32) -> f32
+pub fn gain_to_db(gain: f32) -> f32
+```
+
+### [AUD-06] Crête et RMS d'un bloc
+**Fichier** : `crates/lens-audio/src/meter.rs`
+Crête = plus grande valeur absolue ; RMS = racine de la moyenne des carrés (calculée en `f64`). Un échantillon corrompu (NaN, infini) compte comme 0.
+```rust
+pub fn block_levels(samples: &[f32]) -> (f32, f32)
+```
+
+### [AUD-07] `SharedLevels`
+**Fichier** : `crates/lens-audio/src/meter.rs`
+Niveaux partagés entre le thread audio et l'interface, **sans verrou** : deux entiers atomiques qui contiennent les bits d'un `f32`.
+```rust
+pub struct SharedLevels { peak: AtomicU32, rms: AtomicU32 }
+```
+
+### [AUD-08] `LevelReading`
+**Fichier** : `crates/lens-audio/src/meter.rs`
+Une lecture du vumètre, en dB.
+```rust
+pub struct LevelReading { pub peak_db: f32, pub rms_db: f32 }
+```
+
+### [AUD-09] Enregistrer un niveau
+**Fichier** : `crates/lens-audio/src/meter.rs`
+Garde le maximum depuis la dernière lecture. Astuce : pour des `f32` positifs, l'ordre de leurs bits est le même que l'ordre des nombres, donc `fetch_max` sur les bits marche.
+```rust
+self.peak.fetch_max(peak.max(0.0).to_bits(), Ordering::Relaxed);
+```
+
+### [AUD-10] Lire et remettre à zéro
+**Fichier** : `crates/lens-audio/src/meter.rs`
+L'interface lit ~15 fois par seconde ; chaque lecture remet le compteur à zéro (`swap`).
+```rust
+pub fn take(&self) -> LevelReading
+```
+
+### [AUD-11] `Loudness`
+**Fichier** : `crates/lens-audio/src/meter.rs`
+Mesure de sonie EBU R128 (crate `ebur128`), en LUFS. La cible courante pour le streaming est autour de −14 LUFS.
+```rust
+pub struct Loudness { inner: Mutex<Option<EbuR128>> }
+```
+
+### [AUD-12] Alimenter la mesure
+**Fichier** : `crates/lens-audio/src/meter.rs`
+Appelée depuis le thread audio avec `try_lock` : si l'interface lit au même moment, le bloc est sauté plutôt que de bloquer le son.
+```rust
+if let Ok(mut guard) = self.inner.try_lock()
+```
+
+### [AUD-13] Sonie momentanée
+**Fichier** : `crates/lens-audio/src/meter.rs`
+Sonie sur les 400 dernières millisecondes. `None` tant qu'il n'y a pas assez de son.
+```rust
+pub fn momentary(&self) -> Option<f64>
+```
+
+### [AUD-14] `Bus`
+**Fichier** : `crates/lens-audio/src/mixer.rs`
+A1, A2 : écoute (casque, enceintes). B1, B2 : sorties virtuelles (stream, enregistrement).
+```rust
+pub enum Bus { A1, A2, B1, B2 }
+```
+
+### [AUD-15] `BusSet`
+**Fichier** : `crates/lens-audio/src/mixer.rs`
+L'ensemble des bus d'une tranche, sur 4 bits.
+```rust
+pub struct BusSet(u8);
+```
+
+### [AUD-16] `ChannelRole`
+**Fichier** : `crates/lens-audio/src/mixer.rs`
+Rôle d'une tranche. Le rôle `Microphone` active la protection anti-retour.
+```rust
+pub enum ChannelRole { Microphone, Line, Desktop, Application, Aura }
+```
+
+### [AUD-17] `ChannelStrip`
+**Fichier** : `crates/lens-audio/src/mixer.rs`
+Une tranche du mélangeur. Les bus sont privés : on ne peut les changer que par `set_route` ou `restore`, qui appliquent la règle du micro.
+```rust
+pub struct ChannelStrip { pub id: String, pub role: ChannelRole, pub fader: u8, pub muted: bool, buses: BusSet }
+```
+
+### [AUD-18] Routage par défaut
+**Fichier** : `crates/lens-audio/src/mixer.rs`
+Micro → B1 + B2 seulement. Autres sources → A1 + B1 + B2.
+
+### [AUD-19] Restauration depuis la configuration
+**Fichier** : `crates/lens-audio/src/mixer.rs`
+Même si `config.json` a été modifié à la main pour envoyer le micro vers A1, la règle est réappliquée au chargement.
+```rust
+self.buses = Self::allowed(self.role, BusSet::from_bits(bits));
+```
+
+### [AUD-20] Règle du micro
+**Fichier** : `crates/lens-audio/src/mixer.rs`
+Ta règle : le micro part vers le stream, jamais dans tes enceintes ou ton casque.
+```rust
+if on && bus.is_monitor() && self.role == ChannelRole::Microphone {
+    return Err(AudioError::MicMonitorBlocked);
+}
+```
+
+### [AUD-21] Mixage d'un bloc
+**Fichier** : `crates/lens-audio/src/mixer.rs`
+Additionne chaque entrée (× son gain) dans les bus où elle est routée. La règle du micro y est appliquée une seconde fois (défense en profondeur). Fonction pure, prête pour le moteur temps réel.
+```rust
+pub fn mix_block(strips: &[ChannelStrip], inputs: &[&[f32]], outputs: &mut [Vec<f32>; 4])
+```
+
+### [AUD-22] `DeviceInfo`
+**Fichier** : `crates/lens-audio/src/devices.rs`
+Nom, nombre de canaux, fréquence, périphérique par défaut ou non.
+
+### [AUD-23] Liste des entrées
+**Fichier** : `crates/lens-audio/src/devices.rs`
+Via `cpal` (ALSA/PipeWire sous Linux, WASAPI sous Windows).
+```rust
+pub fn list_inputs() -> Vec<DeviceInfo>
+```
+
+### [AUD-24] Liste des sorties
+**Fichier** : `crates/lens-audio/src/devices.rs`
+Pour les bus A1/A2 (prochaine étape).
+```rust
+pub fn list_outputs() -> Vec<DeviceInfo>
+```
+
+### [AUD-25] `InputCapture`
+**Fichier** : `crates/lens-audio/src/devices.rs`
+Une capture en cours. Le flux `cpal` vit dans son propre thread (il ne peut pas changer de thread sur toutes les plateformes). Supprimer la capture (`Drop`) arrête le flux et attend la fin du thread.
+```rust
+impl Drop for InputCapture {
+    fn drop(&mut self) {
+        self.stop.take();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+```
+
+### [AUD-26] Démarrer une capture
+**Fichier** : `crates/lens-audio/src/devices.rs`
+Ouvre le périphérique demandé (ou celui par défaut) dans son format natif, attend que le flux ait vraiment démarré, et renvoie l'erreur sinon.
+```rust
+pub fn start(name: Option<&str>) -> Result<Self, AudioError>
+```
+
+### [AUD-27] Flux d'entrée générique
+**Fichier** : `crates/lens-audio/src/devices.rs`
+Un seul code pour `f32`, `i16`, `u16` et `i32` : chaque échantillon est converti en `f32`. Le tampon est réutilisé d'un bloc à l'autre (pas d'allocation dans le thread audio une fois lancé).
+```rust
+buffer.clear();
+buffer.extend(data.iter().map(|s| s.to_sample::<f32>()));
+```
+
 ---
 
 ## lens-modules (`MDL`)
@@ -1077,6 +1294,101 @@ function renderTwitch(v) {
 ev.listen("lens://event", (msg) => onPlatformEvent(msg.payload));
 ev.listen("lens://platforms", (msg) => renderTwitch(msg.payload));
 ```
+
+### [APP-46] Entrées audio
+**Fichier** : `crates/lens-app/src/state.rs`
+L'entrée par défaut (`defaut`) puis les entrées ajoutées.
+```rust
+pub fn audio_inputs(&self) -> Vec<String>
+```
+
+### [APP-47] Tranche d'une entrée
+**Fichier** : `crates/lens-app/src/state.rs`
+Reconstruit la tranche depuis la configuration. Toutes les entrées réelles ont le rôle Micro pour l'instant (protection maximale).
+```rust
+ChannelStrip::new(id, ChannelRole::Microphone).restore(saved.fader, saved.muted, saved.buses)
+```
+
+### [APP-48] Modifier une tranche
+**Fichier** : `crates/lens-app/src/state.rs`
+Refuse une entrée inconnue, applique le changement à travers `ChannelStrip` (donc avec la règle du micro), puis sauvegarde.
+```rust
+pub fn update_strip(&mut self, id: &str, change: impl FnOnce(&mut ChannelStrip) -> Result<(), String>) -> Result<(), String>
+```
+
+### [APP-49] Ajouter / retirer une entrée
+**Fichier** : `crates/lens-app/src/state.rs`
+128 caractères maximum pour le nom, 7 entrées en plus de celle par défaut.
+
+### [APP-50] `AudioManager`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Les captures en cours et les erreurs d'ouverture.
+
+### [APP-51] `AudioView`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Ce que reçoit le mélangeur : audio actif ou non, périphériques disponibles, tranches (fader, coupure, bus avec verrou A1/A2), erreurs.
+
+### [APP-52] `LevelView`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Niveaux envoyés ~15 fois par seconde : crête, RMS et LUFS, **après fader**.
+
+### [APP-53] Démarrer ou arrêter l'audio
+**Fichier** : `crates/lens-app/src/audio.rs`
+Les captures ne tournent que si « Mélangeur multi-bus » ou « Moniteur visuel » est chargé. Décharger le module ferme les périphériques.
+```rust
+if !want {
+    manager.captures.clear();
+```
+
+### [APP-54] Thread des vumètres
+**Fichier** : `crates/lens-app/src/audio.rs`
+Lit les niveaux, applique fader et coupure (le LUFS suit aussi : sonie + gain du fader), et émet `lens://audio`. Ne fait rien s'il n'y a aucune capture.
+```rust
+let lufs = lufs.filter(|_| !strip.muted && offset.is_finite()).map(|l| l + f64::from(offset));
+```
+
+### [APP-55] Vue du mélangeur
+**Fichier** : `crates/lens-app/src/audio.rs`
+La liste des périphériques n'est lue que si l'audio est actif.
+
+### [APP-56] Commande `audio_state`
+**Fichier** : `crates/lens-app/src/audio.rs`
+État complet du mélangeur.
+
+### [APP-57] Commande `audio_set_fader`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Position bornée à 100.
+
+### [APP-58] Commande `audio_set_mute`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Coupe ou rétablit une tranche.
+
+### [APP-59] Commande `audio_set_route`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Le nom du bus est vérifié (`A1`, `A2`, `B1`, `B2`) ; la règle du micro s'applique.
+
+### [APP-60] Commande `audio_add_input`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Le périphérique doit exister dans la liste du système avant d'être ajouté.
+
+### [APP-61] Commande `audio_remove_input`
+**Fichier** : `crates/lens-app/src/audio.rs`
+L'entrée par défaut ne peut pas être retirée.
+
+### [APP-62] Rendu du mélangeur
+**Fichier** : `crates/lens-app/ui/app.js`
+Une tranche par entrée : nom, vumètre, fader, valeur, bus A1/A2/B1/B2, Muet. Les boutons A1/A2 du micro sont désactivés, avec l'explication au survol. Le fader n'envoie sa valeur qu'au relâchement (`change`).
+
+### [APP-63] Vumètres (interface)
+**Fichier** : `crates/lens-app/ui/app.js`
+Hauteur du vumètre de −60 à +6 dB ; liseré rouge au-dessus de −1 dB ; affiche les LUFS dès qu'ils sont disponibles.
+```js
+return Math.max(0, Math.min(100, ((db + 60) / 66) * 100));
+```
+
+### [APP-64] Branchement de l'audio (interface)
+**Fichier** : `crates/lens-app/ui/app.js`
+Écoute `lens://audio` (niveaux) et `lens://audio-changed` (un module audio vient d'être chargé ou déchargé).
 
 ### Sécurité de la fenêtre (`tauri.conf.json` et `capabilities/default.json`)
 - **CSP stricte** : scripts et styles uniquement depuis l'application (`'self'`), aucun script en ligne, aucune ressource externe (pas de polices Google, pas de CDN, donc aucun appel réseau caché).

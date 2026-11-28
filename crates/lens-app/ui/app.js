@@ -168,15 +168,6 @@ function renderStudioDemo() {
   }));
   bar.append(...buttons);
 
-  document.getElementById("mixer").replaceChildren(
-    ...[["Micro", true], ["Bureau", false], ["Jeu", false], ["BLAST via Aura", false], ["Master B1", false]]
-      .map(([name, real]) => el("div", { class: "strip" }, [
-        el("strong", { text: name }),
-        el("span", { class: real ? "kind real" : "kind virtual", text: real ? "Entrée réelle" : "Entrée virtuelle" }),
-        el("input", { type: "range", min: "0", max: "100", value: "70", "aria-label": `Volume ${name}` }),
-      ])),
-  );
-
   document.getElementById("stats").replaceChildren(
     ...[["twitch", "Twitch"], ["youtube", "YouTube"], ["kick", "Kick"]].map(([key, label]) => el("div", { class: "stat", id: `stat-${key}` }, [
       el("div", { class: "label", text: label }),
@@ -299,6 +290,106 @@ function initPlatforms() {
   document.getElementById("tw-open").addEventListener("click", () => call("twitch_open_activation"));
 }
 
+const dbf = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+function formatDb(db) {
+  return db <= -99 ? "−∞ dB" : `${dbf.format(db).replace("-", "−")} dB`;
+}
+
+function meterPercent(db) {
+  return Math.max(0, Math.min(100, ((db + 60) / 66) * 100));
+}
+
+// [APP-62]
+function renderMixer(v) {
+  if (!v) return;
+  const mixer = document.getElementById("mixer");
+  if (!v.active) {
+    mixer.replaceChildren(el("p", { class: "muted", text: "Charge le module « Mélangeur multi-bus » dans le Catalogue pour activer l'audio." }));
+    return;
+  }
+  const strips = v.strips.map((s) => {
+    const fill = el("div", { class: "meter-fill" });
+    const db = el("span", { class: "db mono", text: formatDb(s.fader_db) });
+    const fader = el("input", { type: "range", min: "0", max: "100", value: String(s.fader), "aria-label": `Volume ${s.name}` });
+    fader.addEventListener("change", async () => renderMixer(await call("audio_set_fader", { id: s.id, fader: Number(fader.value) })));
+    const buses = s.buses.map((b) => {
+      const locked = b.locked;
+      const btn = el("button", {
+        type: "button",
+        class: b.on ? "bus on" : "bus",
+        text: b.bus,
+        title: locked ? "Micro : jamais renvoyé dans le casque ou les enceintes" : `Envoyer vers ${b.bus}`,
+        onclick: async () => renderMixer(await call("audio_set_route", { id: s.id, bus: b.bus, on: !b.on })),
+      });
+      if (locked && !b.on) btn.disabled = true;
+      return btn;
+    });
+    const foot = [el("button", {
+      type: "button",
+      class: s.muted ? "mute on" : "mute",
+      text: s.muted ? "Muet" : "Actif",
+      onclick: async () => renderMixer(await call("audio_set_mute", { id: s.id, muted: !s.muted })),
+    })];
+    if (s.id !== "defaut") {
+      foot.push(el("button", {
+        type: "button",
+        class: "mute",
+        text: "×",
+        "aria-label": `Retirer ${s.name}`,
+        onclick: async () => renderMixer(await call("audio_remove_input", { id: s.id })),
+      }));
+    }
+    return el("div", { class: s.running ? "strip" : "strip off", "data-id": s.id }, [
+      el("strong", { text: s.name, title: s.name }),
+      el("span", { class: "kind real", text: s.running ? "Entrée réelle · micro" : "Indisponible" }),
+      el("div", { class: "strip-mid" }, [el("div", { class: "meter" }, [fill]), fader]),
+      db,
+      el("div", { class: "buses" }, buses),
+      el("div", { class: "strip-foot" }, foot),
+    ]);
+  });
+
+  const used = new Set(v.strips.map((s) => s.id));
+  const free = v.devices.filter((d) => !used.has(d));
+  const children = [...strips];
+  if (free.length) {
+    const select = el("select", { "aria-label": "Ajouter une entrée audio" }, free.map((d) => el("option", { value: d, text: d })));
+    children.push(el("div", { class: "strip add" }, [
+      el("strong", { text: "Ajouter une entrée" }),
+      select,
+      el("button", { type: "button", class: "btn", text: "Ajouter", onclick: async () => renderMixer(await call("audio_add_input", { name: select.value })) }),
+    ]));
+  }
+  if (v.errors.length) {
+    children.push(el("p", { class: "muted audio-error", text: v.errors.join(" · ") }));
+  }
+  mixer.replaceChildren(...children);
+}
+
+// [APP-63]
+function onLevels(levels) {
+  for (const l of levels) {
+    const strip = document.querySelector(`.strip[data-id="${CSS.escape(l.id)}"]`);
+    if (!strip) continue;
+    strip.querySelector(".meter-fill").style.height = `${meterPercent(l.peak_db)}%`;
+    strip.querySelector(".meter").classList.toggle("clip", l.peak_db > -1);
+    strip.querySelector(".db").textContent = l.lufs !== null && l.lufs !== undefined
+      ? `${dbf.format(l.lufs).replace("-", "−")} LUFS`
+      : formatDb(l.peak_db);
+  }
+}
+
+// [APP-64]
+async function initAudio() {
+  const ev = window.__TAURI__ && window.__TAURI__.event;
+  if (ev) {
+    ev.listen("lens://audio", (msg) => onLevels(msg.payload));
+    ev.listen("lens://audio-changed", async () => renderMixer(await call("audio_state")));
+  }
+  renderMixer(await call("audio_state"));
+}
+
 // [APP-25]
 async function main() {
   for (const tab of document.querySelectorAll(".tab")) {
@@ -317,6 +408,7 @@ async function main() {
   initPlatforms();
   applyState(await call("get_state"));
   renderTwitch(await call("platforms_status"));
+  await initAudio();
 }
 
 main();

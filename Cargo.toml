@@ -22,9 +22,12 @@ tokio-tungstenite = { version = "0.26", features = ["native-tls"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 keyring = "4"
 open = "5"
+cpal = "0.15"
+ebur128 = "0.1"
 lens-core = { path = "crates/lens-core" }
 lens-modules = { path = "crates/lens-modules" }
 lens-platforms = { path = "crates/lens-platforms" }
+lens-audio = { path = "crates/lens-audio" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

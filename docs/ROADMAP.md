@@ -6,7 +6,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 |---|---|---|
 | **v0.1 — Fondations** | Squelette, contrat des modules, configuration, application Tauri qui tient toujours dans la fenêtre | Terminé |
 | **v0.2 — Comptes et plateformes** | Connexion Twitch, YouTube, Kick ; chat, stats et événements réels ; Gamebar branchée | En cours |
-| **v0.3 — Audio** | Mélangeur multi-bus, entrées réelles et virtuelles, vumètres, LUFS | À venir |
+| **v0.3 — Audio** | Mélangeur multi-bus, entrées réelles et virtuelles, vumètres, LUFS | En cours |
 | **v0.4 — Rendu et scènes** | Composition GPU, sources, aperçu/programme, mode studio, transitions | À venir |
 | **v0.5 — Diffusion et enregistrement** | Encodage matériel, RTMP/SRT, multi-diffusion, enregistrement, vraies métriques de la Status Bar | À venir |
 | **v0.6 — Entrées et dessin** | Clavier/souris/manettes, Input Display, Surface de dessin, raccourcis globaux | À venir |
@@ -40,6 +40,20 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [ ] YouTube
 - [ ] Kick
 - [ ] Gamebar branchée sur les vraies données
+
+## v0.3 — Audio
+
+- [x] Courbe de fader (−60 à +12 dB), gains, crête, RMS, LUFS (EBU R128)
+- [x] Bus A1/A2 (écoute) et B1/B2 (stream, enregistrement), mixage d'un bloc testé
+- [x] Règle du micro : jamais renvoyé dans le casque ou les enceintes (même avec une config modifiée à la main)
+- [x] Capture réelle des entrées (cpal), vumètres et LUFS en direct dans le Studio
+- [x] Fader, Muet, routage et entrées ajoutées mémorisés
+- [x] Audio actif seulement si Mélangeur ou Moniteur visuel est chargé
+- [ ] Testé avec un vrai micro (Kubuntu et Windows)
+- [ ] Moteur temps réel : mélange des entrées vers les bus, sortie A1 vers le casque
+- [ ] Entrées virtuelles (son du bureau, d'une application, BLAST via Aura)
+- [ ] Choix du rôle d'une entrée (Micro / Ligne)
+- [ ] Moniteur visuel : spectre et goniomètre
 
 ## Règle anti-éparpillement
 

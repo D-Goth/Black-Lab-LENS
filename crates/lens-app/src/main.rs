@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audio;
 mod catalog;
 mod commands;
 mod platforms;
@@ -23,6 +24,11 @@ fn main() -> anyhow::Result<()> {
             app.manage(tokio::sync::Mutex::new(PlatformManager::new(sink)));
             platforms::spawn_forwarder(app.handle().clone(), rx);
 
+            app.manage(Mutex::new(audio::AudioManager::default()));
+            audio::spawn_meter(app.handle().clone());
+            let audio_handle = app.handle().clone();
+            std::thread::spawn(move || audio::sync(&audio_handle));
+
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move { platforms::sync_and_notify(&handle).await });
             Ok(())
@@ -36,7 +42,13 @@ fn main() -> anyhow::Result<()> {
             platforms::twitch_login,
             platforms::twitch_open_activation,
             platforms::twitch_cancel,
-            platforms::twitch_disconnect
+            platforms::twitch_disconnect,
+            audio::audio_state,
+            audio::audio_set_fader,
+            audio::audio_set_mute,
+            audio::audio_set_route,
+            audio::audio_add_input,
+            audio::audio_remove_input
         ])
         .run(tauri::generate_context!())?;
     Ok(())
