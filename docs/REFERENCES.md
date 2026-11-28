@@ -113,6 +113,444 @@ pub fn to_json(&self) -> Result<String, ConfigError> {
 }
 ```
 
+### [COR-12] `ExternalText` sérialisable
+**Fichier** : `crates/lens-core/src/text.rs`
+Un `ExternalText` s'envoie à l'interface comme une simple chaîne JSON. Il a déjà été nettoyé ; l'interface l'affiche avec `textContent`.
+```rust
+impl serde::Serialize for ExternalText {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
+```
+
+### [COR-13] `PlatformsConfig`
+**Fichier** : `crates/lens-core/src/config.rs`
+Réglages non secrets des plateformes, stockés dans `config.json`. Les jetons, eux, ne passent jamais par ce fichier.
+```rust
+pub struct PlatformsConfig {
+    pub twitch: TwitchConfig,
+}
+```
+
+### [COR-14] `TwitchConfig`
+**Fichier** : `crates/lens-core/src/config.rs`
+Le Client ID de l'application Twitch de l'utilisateur. C'est un identifiant public, pas un secret.
+```rust
+pub struct TwitchConfig {
+    pub client_id: String,
+}
+```
+
+### [COR-15] Validation d'un Client ID
+**Fichier** : `crates/lens-core/src/config.rs`
+20 à 64 caractères, lettres et chiffres uniquement : tout le reste est refusé avant d'être enregistré ou envoyé.
+```rust
+pub fn is_valid_client_id(value: &str) -> bool {
+    (20..=64).contains(&value.len()) && value.chars().all(|c| c.is_ascii_alphanumeric())
+}
+```
+
+### [COR-16] `AudioConfig`
+**Fichier** : `crates/lens-core/src/config.rs`
+Entrées audio ajoutées par l'utilisateur (en plus de l'entrée par défaut) et réglages de chaque tranche.
+```rust
+pub struct AudioConfig {
+    pub inputs: Vec<String>,
+    pub strips: BTreeMap<String, StripConfig>,
+}
+```
+
+### [COR-17] `StripConfig`
+**Fichier** : `crates/lens-core/src/config.rs`
+Fader (0–100), coupure, bus (un bit par bus : A1, A2, B1, B2). Par défaut : position 0 dB, B1 + B2 (stream et enregistrement).
+```rust
+pub struct StripConfig { pub fader: u8, pub muted: bool, pub buses: u8 }
+```
+
+---
+
+## lens-audio (`AUD`)
+
+### [AUD-01] `AudioError`
+**Fichier** : `crates/lens-audio/src/lib.rs`
+Erreurs audio, dont le refus de renvoyer le micro dans le casque.
+```rust
+pub enum AudioError { MicMonitorBlocked, Device(String), NotFound(String) }
+```
+
+### [AUD-02] Plage du fader
+**Fichier** : `crates/lens-audio/src/dsp.rs`
+De −60 dB à +12 dB ; position 84 ≈ 0 dB (gain unité) ; position 0 = coupé.
+```rust
+pub const MIN_DB: f32 = -60.0;
+pub const MAX_DB: f32 = 12.0;
+pub const FADER_UNITY: u8 = 84;
+```
+
+### [AUD-03] Position → décibels
+**Fichier** : `crates/lens-audio/src/dsp.rs`
+Échelle linéaire en dB entre 1 et 100, comme sur une table de mixage.
+```rust
+MIN_DB + f32::from(p - 1) * (MAX_DB - MIN_DB) / f32::from(FADER_MAX - 1)
+```
+
+### [AUD-04] Décibels → position
+**Fichier** : `crates/lens-audio/src/dsp.rs`
+Inverse de `[AUD-03]` (aller-retour testé).
+```rust
+pub fn db_to_fader(db: f32) -> u8
+```
+
+### [AUD-05] Gain et décibels
+**Fichier** : `crates/lens-audio/src/dsp.rs`
+`gain = 10^(dB/20)`. Le silence est plafondé à −100 dB pour l'affichage.
+```rust
+pub fn db_to_gain(db: f32) -> f32
+pub fn gain_to_db(gain: f32) -> f32
+```
+
+### [AUD-06] Crête et RMS d'un bloc
+**Fichier** : `crates/lens-audio/src/meter.rs`
+Crête = plus grande valeur absolue ; RMS = racine de la moyenne des carrés (calculée en `f64`). Un échantillon corrompu (NaN, infini) compte comme 0.
+```rust
+pub fn block_levels(samples: &[f32]) -> (f32, f32)
+```
+
+### [AUD-07] `SharedLevels`
+**Fichier** : `crates/lens-audio/src/meter.rs`
+Niveaux partagés entre le thread audio et l'interface, **sans verrou** : deux entiers atomiques qui contiennent les bits d'un `f32`.
+```rust
+pub struct SharedLevels { peak: AtomicU32, rms: AtomicU32 }
+```
+
+### [AUD-08] `LevelReading`
+**Fichier** : `crates/lens-audio/src/meter.rs`
+Une lecture du vumètre, en dB.
+```rust
+pub struct LevelReading { pub peak_db: f32, pub rms_db: f32 }
+```
+
+### [AUD-09] Enregistrer un niveau
+**Fichier** : `crates/lens-audio/src/meter.rs`
+Garde le maximum depuis la dernière lecture. Astuce : pour des `f32` positifs, l'ordre de leurs bits est le même que l'ordre des nombres, donc `fetch_max` sur les bits marche.
+```rust
+self.peak.fetch_max(peak.max(0.0).to_bits(), Ordering::Relaxed);
+```
+
+### [AUD-10] Lire et remettre à zéro
+**Fichier** : `crates/lens-audio/src/meter.rs`
+L'interface lit ~15 fois par seconde ; chaque lecture remet le compteur à zéro (`swap`).
+```rust
+pub fn take(&self) -> LevelReading
+```
+
+### [AUD-11] `Loudness`
+**Fichier** : `crates/lens-audio/src/meter.rs`
+Mesure de sonie EBU R128 (crate `ebur128`), en LUFS. La cible courante pour le streaming est autour de −14 LUFS.
+```rust
+pub struct Loudness { inner: Mutex<Option<EbuR128>> }
+```
+
+### [AUD-12] Alimenter la mesure
+**Fichier** : `crates/lens-audio/src/meter.rs`
+Appelée depuis le thread audio avec `try_lock` : si l'interface lit au même moment, le bloc est sauté plutôt que de bloquer le son.
+```rust
+if let Ok(mut guard) = self.inner.try_lock()
+```
+
+### [AUD-13] Sonie momentanée
+**Fichier** : `crates/lens-audio/src/meter.rs`
+Sonie sur les 400 dernières millisecondes. `None` tant qu'il n'y a pas assez de son.
+```rust
+pub fn momentary(&self) -> Option<f64>
+```
+
+### [AUD-14] `Bus`
+**Fichier** : `crates/lens-audio/src/mixer.rs`
+A1, A2 : écoute (casque, enceintes). B1, B2 : sorties virtuelles (stream, enregistrement).
+```rust
+pub enum Bus { A1, A2, B1, B2 }
+```
+
+### [AUD-15] `BusSet`
+**Fichier** : `crates/lens-audio/src/mixer.rs`
+L'ensemble des bus d'une tranche, sur 4 bits.
+```rust
+pub struct BusSet(u8);
+```
+
+### [AUD-16] `ChannelRole`
+**Fichier** : `crates/lens-audio/src/mixer.rs`
+Rôle d'une tranche. Le rôle `Microphone` active la protection anti-retour.
+```rust
+pub enum ChannelRole { Microphone, Line, Desktop, Application, Aura }
+```
+
+### [AUD-17] `ChannelStrip`
+**Fichier** : `crates/lens-audio/src/mixer.rs`
+Une tranche du mélangeur. Les bus sont privés : on ne peut les changer que par `set_route` ou `restore`, qui appliquent la règle du micro.
+```rust
+pub struct ChannelStrip { pub id: String, pub role: ChannelRole, pub fader: u8, pub muted: bool, buses: BusSet }
+```
+
+### [AUD-18] Routage par défaut
+**Fichier** : `crates/lens-audio/src/mixer.rs`
+Micro → B1 + B2 seulement. Autres sources → A1 + B1 + B2.
+
+### [AUD-19] Restauration depuis la configuration
+**Fichier** : `crates/lens-audio/src/mixer.rs`
+Même si `config.json` a été modifié à la main pour envoyer le micro vers A1, la règle est réappliquée au chargement.
+```rust
+self.buses = Self::allowed(self.role, BusSet::from_bits(bits));
+```
+
+### [AUD-20] Règle du micro
+**Fichier** : `crates/lens-audio/src/mixer.rs`
+Ta règle : le micro part vers le stream, jamais dans tes enceintes ou ton casque.
+```rust
+if on && bus.is_monitor() && self.role == ChannelRole::Microphone {
+    return Err(AudioError::MicMonitorBlocked);
+}
+```
+
+### [AUD-21] Mixage d'un bloc
+**Fichier** : `crates/lens-audio/src/mixer.rs`
+Additionne chaque entrée (× son gain) dans les bus où elle est routée. La règle du micro y est appliquée une seconde fois (défense en profondeur). Fonction pure, prête pour le moteur temps réel.
+```rust
+pub fn mix_block(strips: &[ChannelStrip], inputs: &[&[f32]], outputs: &mut [Vec<f32>; 4])
+```
+
+### [AUD-22] `DeviceInfo`
+**Fichier** : `crates/lens-audio/src/devices.rs`
+Nom, nombre de canaux, fréquence, périphérique par défaut ou non.
+
+### [AUD-23] Liste des entrées
+**Fichier** : `crates/lens-audio/src/devices.rs`
+Via `cpal` (ALSA/PipeWire sous Linux, WASAPI sous Windows).
+```rust
+pub fn list_inputs() -> Vec<DeviceInfo>
+```
+
+### [AUD-24] Liste des sorties
+**Fichier** : `crates/lens-audio/src/devices.rs`
+Pour les bus A1/A2 (prochaine étape).
+```rust
+pub fn list_outputs() -> Vec<DeviceInfo>
+```
+
+### [AUD-25] `InputCapture`
+**Fichier** : `crates/lens-audio/src/devices.rs`
+Une capture en cours. Le flux `cpal` vit dans son propre thread (il ne peut pas changer de thread sur toutes les plateformes). Supprimer la capture (`Drop`) arrête le flux et attend la fin du thread.
+```rust
+impl Drop for InputCapture {
+    fn drop(&mut self) {
+        self.stop.take();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+```
+
+### [AUD-26] Démarrer une capture
+**Fichier** : `crates/lens-audio/src/devices.rs`
+Ouvre le périphérique demandé (ou celui par défaut) dans son format natif, attend que le flux ait vraiment démarré, et renvoie l'erreur sinon.
+```rust
+pub fn start(name: Option<&str>) -> Result<Self, AudioError>
+```
+
+### [AUD-27] Flux d'entrée générique
+**Fichier** : `crates/lens-audio/src/devices.rs`
+Un seul code pour `f32`, `i16`, `u16` et `i32` : chaque échantillon est converti en `f32`. Le tampon est réutilisé d'un bloc à l'autre (pas d'allocation dans le thread audio une fois lancé).
+```rust
+buffer.clear();
+buffer.extend(data.iter().map(|s| s.to_sample::<f32>()));
+```
+
+### [COR-18] `OutputConfig`
+**Fichier** : `crates/lens-core/src/config.rs`
+Réglages de diffusion non secrets : service, serveur, sources, résolution, images/s, encodeur, débits, dossier d'enregistrement, chemin de FFmpeg. Par défaut : Twitch, 1920×1080, 60 i/s, 6 000 kb/s, encodeur automatique, AAC 160 kb/s.
+
+---
+
+## lens-output (`OUT`)
+
+### [OUT-01] `OutputError`
+**Fichier** : `crates/lens-output/src/lib.rs`
+Erreurs de diffusion avec des messages en français prêts à afficher (FFmpeg absent, réseau, refus du serveur, TLS, adresse, clé…).
+
+### [OUT-02] `Service`
+**Fichier** : `crates/lens-output/src/service.rs`
+Twitch, YouTube (RTMPS), Kick, Personnalisé.
+```rust
+pub enum Service { Twitch, YouTube, Kick, Custom }
+```
+
+### [OUT-03] Serveurs par défaut
+**Fichier** : `crates/lens-output/src/service.rs`
+Twitch : serveur automatique `rtmp://live.twitch.tv/app` (Twitch choisit le meilleur point d'entrée). YouTube : RTMPS sur le port 443. Kick et Personnalisé : l'adresse vient de ton tableau de bord.
+```rust
+Service::Twitch => Some("rtmp://live.twitch.tv/app"),
+Service::YouTube => Some("rtmps://a.rtmps.youtube.com:443/live2"),
+```
+
+### [OUT-04] Validation d'une adresse de serveur
+**Fichier** : `crates/lens-output/src/service.rs`
+`rtmp://` ou `rtmps://` uniquement, 512 caractères max, aucun espace, guillemet ou antislash (rien qui puisse casser une commande), serveur non vide.
+```rust
+pub fn validate_server_url(url: &str) -> Result<(), OutputError>
+```
+
+### [OUT-05] Validation d'une clé de stream
+**Fichier** : `crates/lens-output/src/service.rs`
+1 à 256 caractères ASCII visibles (les `?bandwidthtest=true` de Twitch passent).
+```rust
+key.chars().all(|c| c.is_ascii_graphic())
+```
+
+### [OUT-06] Clé masquée
+**Fichier** : `crates/lens-output/src/service.rs`
+Seuls les 4 derniers caractères s'affichent : `••••••••abcd`.
+
+### [OUT-07] `StreamKeyVault`
+**Fichier** : `crates/lens-output/src/vault.rs`
+Une clé de stream par service dans le trousseau du système (`stream-key-twitch`, `stream-key-youtube`…). Jamais dans `config.json`.
+```rust
+keyring::Entry::new(VAULT_SERVICE, &format!("stream-key-{}", service.key()))
+```
+
+### [OUT-08] `FlvTag`
+**Fichier** : `crates/lens-output/src/flv.rs`
+Un bloc du flux FLV produit par FFmpeg : type (8 audio, 9 vidéo, 18 métadonnées), horodatage en ms, données.
+
+### [OUT-09] `FlvReader`
+**Fichier** : `crates/lens-output/src/flv.rs`
+Lit le flux FLV sur la sortie de FFmpeg. Refuse un flux qui ne commence pas par `FLV` et tout bloc de plus de 16 Mo.
+
+### [OUT-10] Lecture d'un bloc
+**Fichier** : `crates/lens-output/src/flv.rs`
+Taille sur 3 octets, horodatage sur 3 octets + 1 octet d'extension (placé en tête : c'est ainsi que le format FLV encode les durées de plus de 4 h 39).
+```rust
+let timestamp = u32::from_be_bytes([head[7], head[4], head[5], head[6]]);
+```
+
+### [OUT-11] `RtmpTarget`
+**Fichier** : `crates/lens-output/src/rtmp.rs`
+Adresse découpée : TLS ou non, serveur, port, application, `tcUrl`.
+
+### [OUT-12] Découpage d'une adresse
+**Fichier** : `crates/lens-output/src/rtmp.rs`
+Port par défaut 1935 (RTMP) ou 443 (RTMPS). Le `/` final des adresses Kick est ignoré. Une adresse sans application est refusée.
+```rust
+None => (authority, if tls { 443 } else { 1935 }),
+```
+
+### [OUT-13] `NetStats`
+**Fichier** : `crates/lens-output/src/rtmp.rs`
+Compteurs sans verrou : octets envoyés, temps passé bloqué à écrire sur le réseau (→ CONG), dernier horodatage, connecté ou non.
+
+### [OUT-14] Connexion TCP / TLS
+**Fichier** : `crates/lens-output/src/rtmp.rs`
+10 s pour se connecter, 15 s de délai de lecture/écriture, `nodelay` (pas de regroupement des petits paquets). RTMPS : TLS du système (OpenSSL sous Linux, SChannel sous Windows), certificat vérifié.
+
+### [OUT-15] Poignée de main RTMP
+**Fichier** : `crates/lens-output/src/rtmp.rs`
+Échange C0/C1/C2 ↔ S0/S1/S2 via `rml_rtmp`. Les octets reçus en trop sont transmis à la session.
+
+### [OUT-16] Attente d'une réponse du serveur
+**Fichier** : `crates/lens-output/src/rtmp.rs`
+Attend l'acceptation (connexion puis publication) ; un `onStatus` d'erreur (ex. `NetStream.Publish.BadName` = clé refusée) devient un message clair.
+
+### [OUT-17] Publication
+**Fichier** : `crates/lens-output/src/rtmp.rs`
+`connect` → `createStream` → `publish` avec la clé, puis chaque bloc FLV audio/vidéo est envoyé avec son horodatage. Entre deux blocs, LENS lit sans attendre les messages du serveur (accusés de réception, ping). **La clé n'existe qu'en mémoire, dans ce thread.**
+```rust
+FlvTag::VIDEO => p.session.publish_video_data(Bytes::from(tag.data), ts, false),
+FlvTag::AUDIO => p.session.publish_audio_data(Bytes::from(tag.data), ts, false),
+```
+
+### [OUT-18] `Encoder`
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+NVENC, Quick Sync, AMF, VA-API, x264, dans cet ordre de préférence (GPU d'abord).
+
+### [OUT-19] `VideoSource`
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Mire de test ou écran entier, en attendant le vrai rendu des scènes (`lens-render`).
+
+### [OUT-20] `AudioSource`
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Micro par défaut (sous Windows, son nom est nécessaire), bip de test, silence.
+
+### [OUT-21] `TargetOs`
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Linux ou Windows : permet de tester les deux constructions de commande sur n'importe quelle machine.
+
+### [OUT-22] `EncodeSettings`
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Résolution, images/s, débits, encodeur, sources.
+
+### [OUT-23] `Sink`
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Tuyau vers LENS (diffusion) ou fichier MKV (enregistrement).
+
+### [OUT-24] Arguments FFmpeg
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Construit la commande : progression sur `stderr`, sources, mise à l'échelle, débit constant (`-b:v = -maxrate`, tampon = 2×), image clé toutes les 2 s (exigé par Twitch), AAC 48 kHz stéréo, sortie FLV sur `pipe:1`. **Aucune adresse ni clé dans les arguments** (testé).
+```rust
+push(&mut a, &["-b:v", &kbps, "-maxrate", &kbps, "-bufsize", &buf, "-g", &gop, "-keyint_min", &gop]);
+```
+
+### [OUT-25] `FfProgress`
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Images, images/s, débit de l'encodeur, images dupliquées/perdues, vitesse, durée.
+
+### [OUT-26] Lecture de la progression
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Lit les lignes `clé=valeur` de `-progress`. `None` = ce n'est pas une ligne de progression (donc un message d'erreur à garder).
+
+### [OUT-27] `FfmpegInfo`
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Chemin et version de FFmpeg trouvés.
+
+### [OUT-28] Trouver FFmpeg
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Ordre : chemin indiqué dans les Paramètres, puis à côté de `lens(.exe)`, puis le `PATH`. Sous Windows, aucune fenêtre de console ne s'ouvre (`CREATE_NO_WINDOW`).
+
+### [OUT-29] Détecter les encodeurs
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Chaque encodeur est réellement essayé sur 5 images noires : un encodeur listé par FFmpeg mais sans la carte graphique correspondante est écarté.
+
+### [OUT-30] État partagé d'une sortie
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+Progression, 20 dernières lignes de journal de FFmpeg, erreur, fin, demande d'arrêt, statistiques réseau.
+
+### [OUT-31] `JobSnapshot`
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+Photo de l'état d'une sortie, lue chaque seconde pour la Status Bar.
+
+### [OUT-32] `OutputJob`
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+Une diffusion ou un enregistrement en cours : le processus FFmpeg et ses threads. Le supprimer arrête FFmpeg.
+
+### [OUT-33] Démarrer une diffusion
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+FFmpeg encode vers sa sortie standard ; un thread lit ce flux et le publie (`[OUT-17]`). Si la publication échoue, FFmpeg est arrêté et l'erreur gardée ; si FFmpeg s'arrête tout seul, sa dernière ligne de journal devient l'erreur.
+
+### [OUT-34] Démarrer un enregistrement
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+FFmpeg écrit directement le fichier MKV (format qui reste lisible même si l'enregistrement est coupé brutalement).
+
+### [OUT-35] Photo de l'état
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+```rust
+pub fn snapshot(&self) -> JobSnapshot
+```
+
+### [OUT-36] Arrêt propre
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+Envoie `q` à FFmpeg (il termine proprement le fichier ou le flux), attend 5 s maximum, puis force l'arrêt.
+
 ---
 
 ## lens-modules (`MDL`)
@@ -322,6 +760,347 @@ Coffre en mémoire, pour les tests et le développement. Rien n'est écrit sur l
 pub struct MemoryStore {
     secrets: BTreeMap<Platform, Secret>,
 }
+```
+
+### [PLT-06] `TokenSet`
+**Fichier** : `crates/lens-platforms/src/tokens.rs`
+Jeton d'accès, jeton de rafraîchissement, date d'expiration (secondes Unix) et autorisations accordées. Les deux jetons sont des `Secret` : rien ne fuit dans les journaux.
+```rust
+pub struct TokenSet {
+    pub access: Secret,
+    pub refresh: Option<Secret>,
+    pub expires_at: u64,
+    pub scopes: Vec<String>,
+}
+```
+
+### [PLT-07] Passage par le trousseau
+**Fichier** : `crates/lens-platforms/src/tokens.rs`
+Transforme le `TokenSet` en un seul `Secret` (JSON) pour le trousseau, et inversement.
+```rust
+pub fn to_secret(&self) -> Result<Secret, serde_json::Error>
+pub fn from_secret(secret: &Secret) -> Result<Self, serde_json::Error>
+```
+
+### [PLT-08] Expiration avec marge
+**Fichier** : `crates/lens-platforms/src/tokens.rs`
+Vrai si le jeton expire dans moins de `margin_secs`. LENS rafraîchit 5 minutes avant l'échéance.
+```rust
+pub fn expires_within(&self, now: u64, margin_secs: u64) -> bool {
+    now.saturating_add(margin_secs) >= self.expires_at
+}
+```
+
+### [PLT-09] `KeyringStore`
+**Fichier** : `crates/lens-platforms/src/keyring_store.rs`
+Le vrai coffre : trousseau du système via la crate `keyring` (Secret Service sous Linux, Gestionnaire d'identification sous Windows). Service `fr.black-lab.lens`, une entrée par plateforme. Une entrée absente n'est pas une erreur.
+```rust
+match Self::entry(platform)?.get_password() {
+    Ok(value) => Ok(Some(Secret::new(value))),
+    Err(keyring::Error::NoEntry) => Ok(None),
+    Err(err) => Err(map_error(err)),
+}
+```
+
+### [PLT-10] Erreurs du trousseau
+**Fichier** : `crates/lens-platforms/src/keyring_store.rs`
+Traduit les erreurs de `keyring` en `CredentialError`.
+```rust
+fn map_error(err: keyring::Error) -> CredentialError
+```
+
+### [PLT-11] `PlatformEvent`
+**Fichier** : `crates/lens-platforms/src/events.rs`
+Tout ce qu'une plateforme peut signaler à LENS : message de chat, follow, abonnement, raid, début/fin de stream, statistiques, état de connexion. Sérialisé avec un champ `kind` pour l'interface. Tous les textes sont des `ExternalText`.
+```rust
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PlatformEvent {
+    Chat { platform: Platform, user: ExternalText, text: ExternalText, color: Option<String> },
+    Follow { .. }, Subscribe { .. }, Raid { .. }, Live { .. }, Stats { .. }, Status { .. },
+}
+```
+
+### [PLT-12] `ConnectionStatus`
+**Fichier** : `crates/lens-platforms/src/events.rs`
+État d'une connexion : déconnecté, en cours, connecté (avec le pseudo), erreur (avec le message).
+```rust
+pub enum ConnectionStatus { Disconnected, Connecting, Connected { login: ExternalText }, Error { message: String } }
+```
+
+### [PLT-13] Couleur de pseudo
+**Fichier** : `crates/lens-platforms/src/events.rs`
+Seul un code `#RRGGBB` est accepté. Une couleur piégée (`red;background:url(…)`) est jetée.
+```rust
+pub fn sanitize_color(raw: &str) -> Option<String>
+```
+
+### [PLT-14] Adresses Twitch
+**Fichier** : `crates/lens-platforms/src/twitch/mod.rs`
+Les trois seules adresses que LENS contacte pour Twitch.
+```rust
+pub const AUTH_BASE: &str = "https://id.twitch.tv/oauth2";
+pub const HELIX_BASE: &str = "https://api.twitch.tv/helix";
+pub const EVENTSUB_URL: &str = "wss://eventsub.wss.twitch.tv/ws";
+```
+
+### [PLT-15] Autorisations demandées
+**Fichier** : `crates/lens-platforms/src/twitch/mod.rs`
+Le minimum pour le chat, les followers, les abonnements et la modification du titre. Détail dans `docs/TWITCH.md`.
+```rust
+pub const SCOPES: &[&str] = &["user:read:chat", "user:write:chat", "moderator:read:followers", "channel:read:subscriptions", "channel:manage:broadcast"];
+```
+
+### [PLT-16] `TwitchError`
+**Fichier** : `crates/lens-platforms/src/twitch/mod.rs`
+Erreurs Twitch avec des messages en français prêts à afficher. Les erreurs réseau ne contiennent jamais l'adresse complète (qui pourrait porter un jeton).
+```rust
+pub enum TwitchError { Http(String), Api { status: u16, message: String }, Parse(String), Expired, Denied, Unauthorized, UntrustedUrl(String), Credential(CredentialError) }
+```
+
+### [PLT-17] `DeviceAuthorization`
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+Réponse de Twitch au début de la connexion : le code à afficher (`user_code`), l'adresse d'activation, la durée de validité et l'intervalle d'interrogation. Le `device_code` est un `Secret` exclu du JSON envoyé à l'interface (`#[serde(skip)]`).
+```rust
+pub struct DeviceAuthorization {
+    #[serde(skip)]
+    pub device_code: Secret,
+    pub user_code: String,
+    pub verification_uri: String,
+    pub expires_in: u64,
+    pub interval: u64,
+}
+```
+
+### [PLT-18] `PollOutcome`
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+Résultat d'une interrogation : toujours en attente, ralentir, ou connexion accordée.
+```rust
+pub enum PollOutcome { Pending, SlowDown, Granted(TokenSet) }
+```
+
+### [PLT-19] `Identity`
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+Qui est connecté : pseudo, identifiant numérique, durée restante du jeton.
+```rust
+pub struct Identity { pub login: String, pub user_id: String, pub expires_in: u64 }
+```
+
+### [PLT-20] Adresse d'activation de confiance
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+LENS n'ouvre dans le navigateur qu'une adresse `twitch.tv/activate` ou `id.twitch.tv`. Une réponse piégée ne peut pas rediriger l'utilisateur ailleurs.
+```rust
+pub fn is_trusted_verification_uri(uri: &str) -> bool {
+    uri.starts_with("https://www.twitch.tv/activate") || uri.starts_with("https://id.twitch.tv/")
+}
+```
+
+### [PLT-21] Lecture du code d'activation
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+Vérifie l'adresse d'activation et le format du code (lettres, chiffres, tiret, 32 caractères max) avant de l'afficher. L'intervalle est borné entre 1 et 60 secondes.
+```rust
+pub fn parse_device_response(status: u16, body: &str) -> Result<DeviceAuthorization, TwitchError>
+```
+
+### [PLT-22] Lecture de la réponse « jeton »
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+Fonction pure (testée sans réseau) : 200 → jetons ; `authorization_pending` → attendre ; `slow_down` → ralentir ; `expired_token` → code expiré ; `access_denied` → refusé.
+```rust
+match message.as_str() {
+    "authorization_pending" => Ok(PollOutcome::Pending),
+    "slow_down" => Ok(PollOutcome::SlowDown),
+    "expired_token" | "invalid device code" => Err(TwitchError::Expired),
+    "access_denied" => Err(TwitchError::Denied),
+```
+
+### [PLT-23] Lecture de la validation
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+200 → identité ; 401 → jeton plus valable.
+```rust
+pub fn parse_validate_response(status: u16, body: &str) -> Result<Identity, TwitchError>
+```
+
+### [PLT-24] Demande de code d'activation
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+`POST /oauth2/device` avec le Client ID et les autorisations. Aucun secret.
+```rust
+pub async fn request_device_code(http: &reqwest::Client, client_id: &str) -> Result<DeviceAuthorization, TwitchError>
+```
+
+### [PLT-25] Interrogation
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+`POST /oauth2/token` avec `grant_type=urn:ietf:params:oauth:grant-type:device_code`, répété tant que l'utilisateur n'a pas validé.
+```rust
+pub async fn poll_token(http: &reqwest::Client, client_id: &str, device: &DeviceAuthorization, now: u64) -> Result<PollOutcome, TwitchError>
+```
+
+### [PLT-26] Rafraîchissement
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+Obtient un nouveau jeton avec le jeton de rafraîchissement, sans secret (client public). Un refus signifie qu'il faut reconnecter le compte.
+```rust
+pub async fn refresh(http: &reqwest::Client, client_id: &str, tokens: &TokenSet, now: u64) -> Result<TokenSet, TwitchError>
+```
+
+### [PLT-27] Validation
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+`GET /oauth2/validate` : vérifie le jeton et récupère l'identité.
+```rust
+pub async fn validate(http: &reqwest::Client, tokens: &TokenSet) -> Result<Identity, TwitchError>
+```
+
+### [PLT-28] Révocation
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+`POST /oauth2/revoke` à la déconnexion : le jeton devient inutilisable chez Twitch, même s'il avait été copié.
+```rust
+pub async fn revoke(http: &reqwest::Client, client_id: &str, tokens: &TokenSet) -> Result<(), TwitchError>
+```
+
+### [PLT-29] `StreamInfo`
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+Stream en cours : nombre de viewers et heure de début.
+```rust
+pub struct StreamInfo { pub viewers: u64, pub started_at: String }
+```
+
+### [PLT-30] Client Helix
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+Emprunte le client HTTP, le Client ID et le jeton le temps d'une requête (`'a` : rien n'est copié ni conservé).
+```rust
+pub struct Helix<'a> {
+    pub http: &'a reqwest::Client,
+    pub client_id: &'a str,
+    pub access: &'a Secret,
+}
+```
+
+### [PLT-31] Nombre de followers
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+`GET /channels/followers?broadcaster_id=…&first=1` : seul le champ `total` est lu.
+```rust
+pub async fn followers_total(&self, broadcaster_id: &str) -> Result<u64, TwitchError>
+```
+
+### [PLT-32] Stream en cours
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+`GET /streams?user_id=…` : `None` si la chaîne est hors ligne.
+```rust
+pub async fn stream(&self, user_id: &str) -> Result<Option<StreamInfo>, TwitchError>
+```
+
+### [PLT-33] Abonnement EventSub
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+`POST /eventsub/subscriptions` avec le transport WebSocket et l'identifiant de session. Twitch répond 202 si c'est accepté.
+```rust
+pub async fn subscribe(&self, session_id: &str, kind: &str, version: &str, condition: Value) -> Result<(), TwitchError>
+```
+
+### [PLT-34] Lecture du total de followers
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+Fonction pure, testée.
+```rust
+pub fn parse_followers_total(body: &Value) -> u64
+```
+
+### [PLT-35] Lecture du stream
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+Fonction pure : ne garde que `type = live`, coupe `started_at` à 40 caractères.
+```rust
+pub fn parse_stream(body: &Value) -> Option<StreamInfo>
+```
+
+### [PLT-36] `WsMessage`
+**Fichier** : `crates/lens-platforms/src/twitch/eventsub.rs`
+Les types de messages du WebSocket EventSub : bienvenue (identifiant de session), keepalive, notification, demande de reconnexion, révocation.
+```rust
+pub enum WsMessage { Welcome { session_id: String, keepalive_secs: u64 }, Keepalive, Notification(Option<PlatformEvent>), Reconnect { url: String }, Revocation { kind: String }, Unknown }
+```
+
+### [PLT-37] Reconnexion de confiance
+**Fichier** : `crates/lens-platforms/src/twitch/eventsub.rs`
+Twitch peut demander de se reconnecter ailleurs. LENS n'accepte qu'une adresse `wss://eventsub.wss.twitch.tv/`.
+```rust
+pub fn is_trusted_reconnect_url(url: &str) -> bool {
+    url.starts_with("wss://eventsub.wss.twitch.tv/")
+}
+```
+
+### [PLT-38] Lecture d'un message WebSocket
+**Fichier** : `crates/lens-platforms/src/twitch/eventsub.rs`
+Fonction pure : lit `metadata.message_type` et construit le `WsMessage`.
+```rust
+pub fn parse_ws_message(raw: &str) -> Result<WsMessage, TwitchError>
+```
+
+### [PLT-39] Notification → événement LENS
+**Fichier** : `crates/lens-platforms/src/twitch/eventsub.rs`
+Traduit `channel.chat.message`, `channel.follow`, `channel.subscribe`, `channel.raid`, `stream.online` et `stream.offline` en `PlatformEvent`. Chaque texte passe par `ExternalText`, chaque couleur par `sanitize_color`.
+```rust
+"channel.chat.message" => Some(PlatformEvent::Chat {
+    platform,
+    user: ExternalText::username(s("chatter_user_name")),
+    text: ExternalText::message(..),
+    color: sanitize_color(s("color")),
+}),
+```
+
+### [PLT-40] `TwitchSession`
+**Fichier** : `crates/lens-platforms/src/twitch/session.rs`
+Une connexion Twitch active, qui tourne en tâche de fond. La supprimer (`Drop`) l'arrête aussitôt, tâches filles comprises (`AbortOnDrop`).
+```rust
+impl Drop for TwitchSession {
+    fn drop(&mut self) {
+        self.handle.abort();
+    }
+}
+```
+
+### [PLT-41] Rafraîchir et mémoriser
+**Fichier** : `crates/lens-platforms/src/twitch/session.rs`
+Rafraîchit le jeton, l'enregistre dans le trousseau, puis le remplace en mémoire.
+```rust
+async fn refresh_tokens(&self) -> Result<(), TwitchError>
+```
+
+### [PLT-42] Identité au démarrage
+**Fichier** : `crates/lens-platforms/src/twitch/session.rs`
+Rafraîchit si le jeton expire bientôt, valide, et retente une fois après rafraîchissement si Twitch répond 401.
+```rust
+async fn identity(&self) -> Result<Identity, TwitchError>
+```
+
+### [PLT-43] Déroulé d'une session
+**Fichier** : `crates/lens-platforms/src/twitch/session.rs`
+Connexion → identité → statistiques en parallèle → boucle EventSub. Chaque étape est signalée à l'interface par un événement `Status`.
+```rust
+async fn run(ctx: Arc<Ctx>)
+```
+
+### [PLT-44] Boucle des statistiques
+**Fichier** : `crates/lens-platforms/src/twitch/session.rs`
+Toutes les 30 secondes : followers et stream. Un 401 déclenche un rafraîchissement ; une coupure réseau est simplement retentée au tour suivant.
+```rust
+async fn stats_loop(ctx: Arc<Ctx>, user_id: String)
+```
+
+### [PLT-45] Boucle EventSub
+**Fichier** : `crates/lens-platforms/src/twitch/session.rs`
+Se reconnecte sans fin, avec une attente progressive de 5, 5, 10, 10 puis 30 secondes (comme ta Status Bar). Ne s'arrête que si le compte doit être reconnecté.
+```rust
+const BACKOFF_SECS: [u64; 5] = [5, 5, 10, 10, 30];
+```
+
+### [PLT-46] Abonnements EventSub
+**Fichier** : `crates/lens-platforms/src/twitch/session.rs`
+Les six événements suivis pour la chaîne connectée.
+```rust
+("channel.chat.message", "1", json!({ "broadcaster_user_id": user_id, "user_id": user_id })),
+("channel.follow", "2", json!({ "broadcaster_user_id": user_id, "moderator_user_id": user_id })),
+```
+
+### [PLT-47] Une connexion WebSocket
+**Fichier** : `crates/lens-platforms/src/twitch/session.rs`
+Connexion, attente du message de bienvenue (15 s max), abonnements, puis lecture. Si Twitch se tait plus longtemps que `keepalive + 10` secondes, la connexion est considérée morte et relancée.
+```rust
+let silence = Duration::from_secs(keepalive_secs.saturating_add(10));
 ```
 
 ---
@@ -563,6 +1342,330 @@ Branche les onglets, la recherche et l'interrupteur Glassmorphisme, puis demande
 renderStudioDemo();
 applyState(await call("get_state"));
 ```
+
+### [APP-26] Client ID Twitch
+**Fichier** : `crates/lens-app/src/state.rs`
+Enregistre le Client ID après validation (`[COR-15]`). Une chaîne vide efface le réglage.
+```rust
+pub fn set_twitch_client_id(&mut self, client_id: &str) -> Result<(), String>
+```
+
+### [APP-27] Module chargé ?
+**Fichier** : `crates/lens-app/src/state.rs`
+Utilisé pour décider si la connexion Twitch doit tourner et quels événements transmettre.
+```rust
+pub fn is_loaded(&self, id: &str) -> bool
+```
+
+### [APP-28] `TwitchView`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Ce que l'écran Comptes reçoit : Client ID, état (`disconnected`, `pending`, `connecting`, `connected`, `paused`), pseudo, code d'activation, message d'erreur. Aucun jeton.
+```rust
+pub struct TwitchView { pub client_id: String, pub state: &'static str, pub login: Option<String>, pub user_code: Option<String>, pub message: Option<String> }
+```
+
+### [APP-29] `PlatformManager`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Tient le client HTTP, le trousseau, le canal d'événements et la phase de la connexion Twitch (`Idle`, `Pending` pendant l'activation, `Active` avec une session).
+```rust
+pub struct PlatformManager { http, store, sink, phase, login, message }
+```
+
+### [APP-30] Démarrer ou mettre en pause
+**Fichier** : `crates/lens-app/src/platforms.rs`
+La session ne tourne que si un Client ID est valide, qu'un compte est enregistré et qu'au moins un module Chat, Statistiques ou Gamebar est chargé. Sinon elle est arrêtée : règle 1 de l'architecture.
+```rust
+match (client_id, wanted, running) {
+    (Some(client_id), true, false) => { /* démarre si un jeton est dans le trousseau */ }
+    (_, false, true) | (None, _, true) => self.phase = Phase::Idle,
+    _ => {}
+}
+```
+
+### [APP-31] Synchroniser et prévenir l'interface
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Appelé au démarrage, après la case d'un module et après un changement de Client ID. Émet `lens://platforms`.
+```rust
+pub async fn sync_and_notify(app: &AppHandle)
+```
+
+### [APP-32] Quel module reçoit quoi
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Le chat ne passe que si le module Chat est chargé ; les stats si Statistiques ou Gamebar l'est. Règle 3 : un module n'obtient que ce dont il a besoin.
+```rust
+PlatformEvent::Chat { .. } => &["chat"],
+PlatformEvent::Live { .. } | PlatformEvent::Stats { .. } => &["stats", "gamebar"],
+```
+
+### [APP-33] Relais des événements
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Lit les événements des plateformes, met à jour l'état de connexion, et transmet le reste à l'interface (`lens://event`) si un module concerné est chargé.
+```rust
+pub fn spawn_forwarder(app: AppHandle, mut rx: mpsc::UnboundedReceiver<PlatformEvent>)
+```
+
+### [APP-34] Attente de la validation
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Interroge Twitch à l'intervalle demandé (+5 s sur `slow_down`), jusqu'à l'accord, au refus ou à l'expiration. En cas d'accord, le jeton va dans le trousseau et la session démarre.
+```rust
+async fn poll_until_granted(app: AppHandle, client_id: String, auth: DeviceAuthorization)
+```
+
+### [APP-35] Commande `platforms_status`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+État de l'écran Comptes au démarrage de l'interface.
+
+### [APP-36] Commande `twitch_set_client_id`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Longueur bornée à 128 caractères avant même la validation, puis enregistrement et synchronisation.
+
+### [APP-37] Commande `twitch_login`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Demande un code d'activation et lance l'attente en tâche de fond. Un second clic pendant l'attente ne relance rien.
+
+### [APP-38] Commande `twitch_open_activation`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Ouvre le navigateur sur l'adresse d'activation **reçue de Twitch et vérifiée** (`[PLT-20]`). L'interface ne peut pas faire ouvrir une autre adresse.
+```rust
+if !is_trusted_verification_uri(&auth.verification_uri) {
+    return Err("Adresse d'activation non reconnue".to_owned());
+}
+open::that_detached(&auth.verification_uri)
+```
+
+### [APP-39] Commande `twitch_cancel`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Abandonne une activation en cours.
+
+### [APP-40] Commande `twitch_disconnect`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Arrête la session, révoque le jeton chez Twitch (au mieux), puis le supprime du trousseau.
+
+### [APP-41] Ajout d'une ligne de chat
+**Fichier** : `crates/lens-app/ui/app.js`
+200 lignes maximum ; défilement automatique seulement si l'on était déjà en bas (on peut remonter lire sans être ramené en bas).
+```js
+const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+```
+
+### [APP-42] Événements des plateformes (interface)
+**Fichier** : `crates/lens-app/ui/app.js`
+Chat, follow, abonnement, raid → lignes du chat ; stats et début/fin de stream → tuiles Statistiques. Tout en `textContent`.
+```js
+function onPlatformEvent(e) {
+  switch (e.kind) {
+```
+
+### [APP-43] Tuile de statistiques
+**Fichier** : `crates/lens-app/ui/app.js`
+Viewers si en direct, sinon « Hors ligne » ; followers en dessous ; bordure rouge pendant le direct.
+```js
+tile.querySelector(".value").textContent = s.live ? nf.format(s.viewers ?? 0) : "Hors ligne";
+```
+
+### [APP-44] Carte Twitch (interface)
+**Fichier** : `crates/lens-app/ui/app.js`
+Affiche l'état, le code d'activation pendant l'attente, et les bons boutons. Le champ Client ID n'est pas réécrit pendant qu'on tape dedans.
+```js
+function renderTwitch(v) {
+```
+
+### [APP-45] Branchement de l'écran Comptes
+**Fichier** : `crates/lens-app/ui/app.js`
+Écoute `lens://event` et `lens://platforms`, relie les boutons aux commandes.
+```js
+ev.listen("lens://event", (msg) => onPlatformEvent(msg.payload));
+ev.listen("lens://platforms", (msg) => renderTwitch(msg.payload));
+```
+
+### [APP-46] Entrées audio
+**Fichier** : `crates/lens-app/src/state.rs`
+L'entrée par défaut (`defaut`) puis les entrées ajoutées.
+```rust
+pub fn audio_inputs(&self) -> Vec<String>
+```
+
+### [APP-47] Tranche d'une entrée
+**Fichier** : `crates/lens-app/src/state.rs`
+Reconstruit la tranche depuis la configuration. Toutes les entrées réelles ont le rôle Micro pour l'instant (protection maximale).
+```rust
+ChannelStrip::new(id, ChannelRole::Microphone).restore(saved.fader, saved.muted, saved.buses)
+```
+
+### [APP-48] Modifier une tranche
+**Fichier** : `crates/lens-app/src/state.rs`
+Refuse une entrée inconnue, applique le changement à travers `ChannelStrip` (donc avec la règle du micro), puis sauvegarde.
+```rust
+pub fn update_strip(&mut self, id: &str, change: impl FnOnce(&mut ChannelStrip) -> Result<(), String>) -> Result<(), String>
+```
+
+### [APP-49] Ajouter / retirer une entrée
+**Fichier** : `crates/lens-app/src/state.rs`
+128 caractères maximum pour le nom, 7 entrées en plus de celle par défaut.
+
+### [APP-50] `AudioManager`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Les captures en cours et les erreurs d'ouverture.
+
+### [APP-51] `AudioView`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Ce que reçoit le mélangeur : audio actif ou non, périphériques disponibles, tranches (fader, coupure, bus avec verrou A1/A2), erreurs.
+
+### [APP-52] `LevelView`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Niveaux envoyés ~15 fois par seconde : crête, RMS et LUFS, **après fader**.
+
+### [APP-53] Démarrer ou arrêter l'audio
+**Fichier** : `crates/lens-app/src/audio.rs`
+Les captures ne tournent que si « Mélangeur multi-bus » ou « Moniteur visuel » est chargé. Décharger le module ferme les périphériques.
+```rust
+if !want {
+    manager.captures.clear();
+```
+
+### [APP-54] Thread des vumètres
+**Fichier** : `crates/lens-app/src/audio.rs`
+Lit les niveaux, applique fader et coupure (le LUFS suit aussi : sonie + gain du fader), et émet `lens://audio`. Ne fait rien s'il n'y a aucune capture.
+```rust
+let lufs = lufs.filter(|_| !strip.muted && offset.is_finite()).map(|l| l + f64::from(offset));
+```
+
+### [APP-55] Vue du mélangeur
+**Fichier** : `crates/lens-app/src/audio.rs`
+La liste des périphériques n'est lue que si l'audio est actif.
+
+### [APP-56] Commande `audio_state`
+**Fichier** : `crates/lens-app/src/audio.rs`
+État complet du mélangeur.
+
+### [APP-57] Commande `audio_set_fader`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Position bornée à 100.
+
+### [APP-58] Commande `audio_set_mute`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Coupe ou rétablit une tranche.
+
+### [APP-59] Commande `audio_set_route`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Le nom du bus est vérifié (`A1`, `A2`, `B1`, `B2`) ; la règle du micro s'applique.
+
+### [APP-60] Commande `audio_add_input`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Le périphérique doit exister dans la liste du système avant d'être ajouté.
+
+### [APP-61] Commande `audio_remove_input`
+**Fichier** : `crates/lens-app/src/audio.rs`
+L'entrée par défaut ne peut pas être retirée.
+
+### [APP-62] Rendu du mélangeur
+**Fichier** : `crates/lens-app/ui/app.js`
+Une tranche par entrée : nom, vumètre, fader, valeur, bus A1/A2/B1/B2, Muet. Les boutons A1/A2 du micro sont désactivés, avec l'explication au survol. Le fader n'envoie sa valeur qu'au relâchement (`change`).
+
+### [APP-63] Vumètres (interface)
+**Fichier** : `crates/lens-app/ui/app.js`
+Hauteur du vumètre de −60 à +6 dB ; liseré rouge au-dessus de −1 dB ; affiche les LUFS dès qu'ils sont disponibles.
+```js
+return Math.max(0, Math.min(100, ((db + 60) / 66) * 100));
+```
+
+### [APP-64] Branchement de l'audio (interface)
+**Fichier** : `crates/lens-app/ui/app.js`
+Écoute `lens://audio` (niveaux) et `lens://audio-changed` (un module audio vient d'être chargé ou déchargé).
+
+### [APP-65] Lire les réglages de diffusion
+**Fichier** : `crates/lens-app/src/state.rs`
+
+### [APP-66] Enregistrer les réglages de diffusion
+**Fichier** : `crates/lens-app/src/state.rs`
+Validés par `[APP-68]` avant d'être écrits.
+
+### [APP-67] `OutputManager`
+**Fichier** : `crates/lens-app/src/output.rs`
+Diffusion et enregistrement en cours, FFmpeg et encodeurs détectés, dernière erreur, compteurs pour calculer le débit réseau.
+
+### [APP-68] Validation des réglages
+**Fichier** : `crates/lens-app/src/output.rs`
+Service connu, adresse valide (obligatoire pour Kick et Personnalisé), sources connues, résolution proposée, 30 ou 60 i/s, encodeur connu, 500 à 20 000 kb/s, débit audio proposé, chemins de 1 024 caractères max.
+
+### [APP-69] `OutputView`
+**Fichier** : `crates/lens-app/src/output.rs`
+Ce que reçoit l'écran Diffusion. La clé n'y figure que masquée.
+
+### [APP-70] `OutputStatus`
+**Fichier** : `crates/lens-app/src/output.rs`
+Envoyé chaque seconde pendant une diffusion/un enregistrement : durées, images/s, NET, CONG, DROP, ENC, erreur.
+
+### [APP-71] Détection paresseuse
+**Fichier** : `crates/lens-app/src/output.rs`
+FFmpeg et les encodeurs ne sont détectés qu'à la première ouverture de l'écran Diffusion ou au premier démarrage (ça prend quelques secondes).
+
+### [APP-72] Réglages → encodage
+**Fichier** : `crates/lens-app/src/output.rs`
+Encodeur choisi s'il est utilisable, sinon le meilleur détecté, sinon x264. Micro : nom de l'entrée par défaut (nécessaire sous Windows).
+
+### [APP-73] Chemin de l'enregistrement
+**Fichier** : `crates/lens-app/src/output.rs`
+Dossier choisi, sinon Vidéos, sinon `~/Videos`, sinon le dossier de données de LENS.
+
+### [APP-74] Horodatage du fichier
+**Fichier** : `crates/lens-app/src/output.rs`
+Date UTC calculée sans dépendance (algorithme « jours → date civile »), ex. `LENS 2026-11-28 04-22-57 UTC.mkv`.
+
+### [APP-75] Surveillance
+**Fichier** : `crates/lens-app/src/output.rs`
+Chaque seconde : photo des sorties, nettoyage d'une sortie terminée (avec son erreur), émission de `lens://output`.
+
+### [APP-76] Calcul des métriques
+**Fichier** : `crates/lens-app/src/output.rs`
+NET = octets envoyés en 1 s × 8 ; CONG = part de la seconde passée bloquée à écrire sur le réseau ; DROP = images perdues / images ; ENC = retard de l'encodeur (vitesse < 1×).
+```rust
+status.cong_pct = (blocked as f32 / 1e9 * 100.0).clamp(0.0, 100.0);
+```
+
+### [APP-77] Commande `output_state`
+**Fichier** : `crates/lens-app/src/output.rs`
+
+### [APP-78] Commande `output_detect`
+**Fichier** : `crates/lens-app/src/output.rs`
+Relance la détection de FFmpeg et des encodeurs.
+
+### [APP-79] Commande `output_save`
+**Fichier** : `crates/lens-app/src/output.rs`
+
+### [APP-80] Commande `output_set_key`
+**Fichier** : `crates/lens-app/src/output.rs`
+Range la clé (espaces retirés) dans le trousseau, pour le service choisi.
+
+### [APP-81] Commande `output_clear_key`
+**Fichier** : `crates/lens-app/src/output.rs`
+
+### [APP-82] Commande `output_start_stream`
+**Fichier** : `crates/lens-app/src/output.rs`
+Vérifie réglages, adresse et présence de la clé, puis démarre. La clé est lue dans le trousseau au dernier moment et confiée au thread de publication.
+
+### [APP-83] Commande `output_stop_stream`
+**Fichier** : `crates/lens-app/src/output.rs`
+
+### [APP-84] Commande `output_start_record`
+**Fichier** : `crates/lens-app/src/output.rs`
+
+### [APP-85] Commande `output_stop_record`
+**Fichier** : `crates/lens-app/src/output.rs`
+
+### [APP-86] Écran Diffusion (interface)
+**Fichier** : `crates/lens-app/ui/app.js`
+Remplit le formulaire (service, serveur avec l'adresse automatique en indication, clé masquée, vidéo, audio, FFmpeg).
+
+### [APP-87] Boutons Stream / Enregistrer
+**Fichier** : `crates/lens-app/ui/app.js`
+
+### [APP-88] Statut en direct
+**Fichier** : `crates/lens-app/ui/app.js`
+Pastille `LIVE hh:mm:ss` / `REC hh:mm:ss` et Status Bar ENC, DROP, NET, CONG colorées avec les seuils de ta Status Bar (15/50 %, 25/60 % pour CONG).
+
+### [APP-89] Branchement de la diffusion (interface)
+**Fichier** : `crates/lens-app/ui/app.js`
 
 ### Sécurité de la fenêtre (`tauri.conf.json` et `capabilities/default.json`)
 - **CSP stricte** : scripts et styles uniquement depuis l'application (`'self'`), aucun script en ligne, aucune ressource externe (pas de polices Google, pas de CDN, donc aucun appel réseau caché).

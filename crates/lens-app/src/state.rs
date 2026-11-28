@@ -1,11 +1,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use lens_core::UserConfig;
+use lens_audio::{ChannelRole, ChannelStrip};
+use lens_core::{OutputConfig, StripConfig, UserConfig, is_valid_client_id};
 use lens_modules::{Capability, ModuleState, Registry};
 use serde::Serialize;
 
 use crate::catalog::{BuiltinModule, CATALOG, CatalogEntry, category_label};
+
+pub const DEFAULT_INPUT: &str = "defaut";
+const MAX_DEVICE_NAME: usize = 128;
+const MAX_EXTRA_INPUTS: usize = 7;
 
 // [APP-06]
 pub struct AppState {
@@ -95,6 +100,106 @@ impl AppState {
     // [APP-10]
     pub fn set_glass(&mut self, enabled: bool) -> Result<(), String> {
         self.config.appearance.glass = enabled;
+        self.save()
+    }
+
+    // [APP-26]
+    pub fn set_twitch_client_id(&mut self, client_id: &str) -> Result<(), String> {
+        let client_id = client_id.trim();
+        if !client_id.is_empty() && !is_valid_client_id(client_id) {
+            return Err("Client ID invalide : 20 à 64 lettres ou chiffres".to_owned());
+        }
+        self.config.platforms.twitch.client_id = client_id.to_owned();
+        self.save()
+    }
+
+    pub fn twitch_client_id(&self) -> Option<String> {
+        let id = &self.config.platforms.twitch.client_id;
+        is_valid_client_id(id).then(|| id.clone())
+    }
+
+    // [APP-27]
+    pub fn is_loaded(&self, id: &str) -> bool {
+        self.registry.state(id) == Some(ModuleState::Loaded)
+    }
+
+    // [APP-46]
+    pub fn audio_inputs(&self) -> Vec<String> {
+        std::iter::once(DEFAULT_INPUT.to_owned())
+            .chain(self.config.audio.inputs.iter().cloned())
+            .collect()
+    }
+
+    // [APP-47]
+    pub fn audio_strip(&self, id: &str) -> ChannelStrip {
+        let saved = self
+            .config
+            .audio
+            .strips
+            .get(id)
+            .cloned()
+            .unwrap_or_default();
+        ChannelStrip::new(id, ChannelRole::Microphone).restore(
+            saved.fader,
+            saved.muted,
+            saved.buses,
+        )
+    }
+
+    // [APP-48]
+    pub fn update_strip(
+        &mut self,
+        id: &str,
+        change: impl FnOnce(&mut ChannelStrip) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if !self.audio_inputs().iter().any(|i| i == id) {
+            return Err("entrée audio inconnue".to_owned());
+        }
+        let mut strip = self.audio_strip(id);
+        change(&mut strip)?;
+        self.config.audio.strips.insert(
+            id.to_owned(),
+            StripConfig {
+                fader: strip.fader,
+                muted: strip.muted,
+                buses: strip.buses().bits(),
+            },
+        );
+        self.save()
+    }
+
+    // [APP-49]
+    pub fn add_audio_input(&mut self, name: &str) -> Result<(), String> {
+        if name.is_empty() || name.len() > MAX_DEVICE_NAME || name == DEFAULT_INPUT {
+            return Err("nom de périphérique invalide".to_owned());
+        }
+        if self.config.audio.inputs.iter().any(|i| i == name) {
+            return Ok(());
+        }
+        if self.config.audio.inputs.len() >= MAX_EXTRA_INPUTS {
+            return Err(format!(
+                "{MAX_EXTRA_INPUTS} entrées supplémentaires au maximum"
+            ));
+        }
+        self.config.audio.inputs.push(name.to_owned());
+        self.save()
+    }
+
+    pub fn remove_audio_input(&mut self, id: &str) -> Result<(), String> {
+        self.config.audio.inputs.retain(|i| i != id);
+        self.config.audio.strips.remove(id);
+        self.save()
+    }
+
+    // [APP-65]
+    pub fn output_config(&self) -> OutputConfig {
+        self.config.output.clone()
+    }
+
+    // [APP-66]
+    pub fn set_output_config(&mut self, output: OutputConfig) -> Result<(), String> {
+        crate::output::validate_config(&output)?;
+        self.config.output = output;
         self.save()
     }
 
@@ -210,6 +315,60 @@ mod tests {
         assert!(state.view().read_only);
         state.set_glass(false).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    }
+
+    #[test]
+    fn client_id_twitch_valide_et_memorise() {
+        let path = temp_path("clientid");
+        let mut state = AppState::init(Some(path.clone()));
+        assert!(state.set_twitch_client_id("pas valide !").is_err());
+        state
+            .set_twitch_client_id("abcdefghij0123456789abcdefghij")
+            .unwrap();
+        let relu = AppState::init(Some(path));
+        assert_eq!(
+            relu.twitch_client_id().as_deref(),
+            Some("abcdefghij0123456789abcdefghij")
+        );
+    }
+
+    #[test]
+    fn le_micro_ne_peut_pas_etre_route_vers_le_casque() {
+        let mut state = AppState::init(None);
+        let err = state.update_strip(DEFAULT_INPUT, |s| {
+            s.set_route(lens_audio::Bus::A1, true)
+                .map_err(|e| e.to_string())
+        });
+        assert!(err.is_err());
+        assert!(
+            !state
+                .audio_strip(DEFAULT_INPUT)
+                .buses()
+                .contains(lens_audio::Bus::A1)
+        );
+    }
+
+    #[test]
+    fn reglages_d_une_tranche_memorises() {
+        let path = temp_path("audio");
+        let mut state = AppState::init(Some(path.clone()));
+        state
+            .update_strip(DEFAULT_INPUT, |s| {
+                s.fader = 50;
+                s.muted = true;
+                Ok(())
+            })
+            .unwrap();
+        let relu = AppState::init(Some(path));
+        let strip = relu.audio_strip(DEFAULT_INPUT);
+        assert_eq!(strip.fader, 50);
+        assert!(strip.muted);
+    }
+
+    #[test]
+    fn une_entree_inconnue_est_refusee() {
+        let mut state = AppState::init(None);
+        assert!(state.update_strip("pirate", |_| Ok(())).is_err());
     }
 
     #[test]

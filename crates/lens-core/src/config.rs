@@ -21,6 +21,92 @@ pub struct UserConfig {
     pub version: u32,
     pub appearance: Appearance,
     pub modules: BTreeMap<String, ModuleConfig>,
+    pub platforms: PlatformsConfig,
+    pub audio: AudioConfig,
+    pub output: OutputConfig,
+}
+
+// [COR-18]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OutputConfig {
+    pub service: String,
+    pub server: String,
+    pub video_source: String,
+    pub audio_source: String,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub encoder: String,
+    pub video_kbps: u32,
+    pub audio_kbps: u32,
+    pub record_dir: String,
+    pub ffmpeg_path: String,
+}
+
+impl Default for OutputConfig {
+    fn default() -> Self {
+        Self {
+            service: "twitch".to_owned(),
+            server: String::new(),
+            video_source: "test".to_owned(),
+            audio_source: "mic".to_owned(),
+            width: 1920,
+            height: 1080,
+            fps: 60,
+            encoder: "auto".to_owned(),
+            video_kbps: 6000,
+            audio_kbps: 160,
+            record_dir: String::new(),
+            ffmpeg_path: String::new(),
+        }
+    }
+}
+
+// [COR-16]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AudioConfig {
+    pub inputs: Vec<String>,
+    pub strips: BTreeMap<String, StripConfig>,
+}
+
+// [COR-17]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StripConfig {
+    pub fader: u8,
+    pub muted: bool,
+    pub buses: u8,
+}
+
+impl Default for StripConfig {
+    fn default() -> Self {
+        Self {
+            fader: 84,
+            muted: false,
+            buses: 0b1100,
+        }
+    }
+}
+
+// [COR-13]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlatformsConfig {
+    pub twitch: TwitchConfig,
+}
+
+// [COR-14]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TwitchConfig {
+    pub client_id: String,
+}
+
+// [COR-15]
+pub fn is_valid_client_id(value: &str) -> bool {
+    (20..=64).contains(&value.len()) && value.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
 // [COR-08]
@@ -46,6 +132,9 @@ impl Default for UserConfig {
             version: CONFIG_VERSION,
             appearance: Appearance::default(),
             modules: BTreeMap::new(),
+            platforms: PlatformsConfig::default(),
+            audio: AudioConfig::default(),
+            output: OutputConfig::default(),
         }
     }
 }
@@ -102,6 +191,13 @@ mod tests {
     fn une_configuration_trop_recente_est_refusee_sans_etre_ecrasee() {
         let err = UserConfig::from_json(r#"{ "version": 99 }"#).unwrap_err();
         assert!(matches!(err, ConfigError::TooRecent { found: 99, .. }));
+    }
+
+    #[test]
+    fn identifiant_client_twitch_valide() {
+        assert!(is_valid_client_id("abcdefghij0123456789abcdefghij"));
+        assert!(!is_valid_client_id("trop-court"));
+        assert!(!is_valid_client_id("abcdefghij0123456789<script>"));
     }
 
     #[test]

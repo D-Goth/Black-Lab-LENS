@@ -168,34 +168,371 @@ function renderStudioDemo() {
   }));
   bar.append(...buttons);
 
-  document.getElementById("mixer").replaceChildren(
-    ...[["Micro", true], ["Bureau", false], ["Jeu", false], ["BLAST via Aura", false], ["Master B1", false]]
-      .map(([name, real]) => el("div", { class: "strip" }, [
-        el("strong", { text: name }),
-        el("span", { class: real ? "kind real" : "kind virtual", text: real ? "Entrée réelle" : "Entrée virtuelle" }),
-        el("input", { type: "range", min: "0", max: "100", value: "70", "aria-label": `Volume ${name}` }),
-      ])),
-  );
-
   document.getElementById("stats").replaceChildren(
-    ...["Twitch", "YouTube", "Kick"].map((p) => el("div", { class: "stat" }, [
-      el("div", { class: "label", text: p }),
+    ...[["twitch", "Twitch"], ["youtube", "YouTube"], ["kick", "Kick"]].map(([key, label]) => el("div", { class: "stat", id: `stat-${key}` }, [
+      el("div", { class: "label", text: label }),
       el("div", { class: "value mono", text: "—" }),
+      el("div", { class: "sub", text: "" }),
     ])),
   );
 
   document.getElementById("metrics").replaceChildren(
     ...["CPU", "GPU", "RAM", "ENC", "DROP", "NET", "CONG"].map((id) =>
-      el("div", { class: "metric mono" }, [el("b", { text: id }), el("span", { class: "muted", text: "—" })])),
+      el("div", { class: "metric mono" }, [el("b", { text: id }), el("span", { class: "muted", id: `m-${id}`, text: "—" })])),
   );
+}
 
-  let live = false;
-  const stream = document.getElementById("btn-stream");
-  stream.addEventListener("click", () => {
-    live = !live;
-    stream.textContent = live ? "Arrêter le stream" : "Commencer le stream";
-    stream.className = live ? "btn danger" : "btn primary";
+const PLATFORM_BADGE = { twitch: ["T", "pf pf-twitch"], youtube: ["Y", "pf pf-youtube"], kick: ["K", "pf pf-kick"] };
+const MAX_CHAT_LINES = 200;
+const nf = new Intl.NumberFormat("fr-FR");
+
+// [APP-41]
+function pushChatLine(node) {
+  const list = document.getElementById("chat-list");
+  document.getElementById("chat-empty").hidden = true;
+  const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+  list.append(node);
+  while (list.children.length > MAX_CHAT_LINES) list.firstElementChild.remove();
+  if (atBottom) list.scrollTop = list.scrollHeight;
+}
+
+function badge(platform) {
+  const [letter, cls] = PLATFORM_BADGE[platform] || ["?", "pf"];
+  return el("span", { class: cls, text: letter });
+}
+
+// [APP-42]
+function onPlatformEvent(e) {
+  switch (e.kind) {
+    case "chat": {
+      const who = el("span", { class: "who", text: e.user });
+      if (e.color) who.style.color = e.color;
+      pushChatLine(el("li", { class: "chat-line" }, [badge(e.platform), who, el("span", { text: e.text })]));
+      break;
+    }
+    case "follow":
+      pushChatLine(el("li", { class: "chat-line system" }, [badge(e.platform), el("span", { text: `${e.user} suit la chaîne` })]));
+      break;
+    case "subscribe":
+      pushChatLine(el("li", { class: "chat-line system" }, [badge(e.platform), el("span", { text: `${e.user} s'abonne (${e.tier})` })]));
+      break;
+    case "raid":
+      pushChatLine(el("li", { class: "chat-line system" }, [badge(e.platform), el("span", { text: `Raid de ${e.from} avec ${nf.format(e.viewers)} viewers` })]));
+      break;
+    case "live":
+      setStat(e.platform, { live: e.live });
+      break;
+    case "stats":
+      setStat(e.platform, e);
+      break;
+  }
+}
+
+// [APP-43]
+function setStat(platform, s) {
+  const tile = document.getElementById(`stat-${platform}`);
+  if (!tile) return;
+  tile.classList.toggle("live", !!s.live);
+  tile.querySelector(".value").textContent = s.live ? nf.format(s.viewers ?? 0) : "Hors ligne";
+  if (s.followers !== undefined && s.followers !== null) {
+    tile.querySelector(".sub").textContent = `${nf.format(s.followers)} followers`;
+  }
+}
+
+// [APP-44]
+function renderTwitch(v) {
+  if (!v) return;
+  const labels = {
+    disconnected: "Non connecté",
+    pending: "En attente de validation",
+    connecting: "Connexion…",
+    connected: `Connecté · ${v.login || ""}`,
+    paused: "Compte enregistré · en pause (charge Chat, Statistiques ou Gamebar)",
+  };
+  document.getElementById("tw-state").textContent = labels[v.state] || v.state;
+  const input = document.getElementById("tw-client");
+  if (document.activeElement !== input) input.value = v.client_id || "";
+  document.getElementById("tw-pending").hidden = v.state !== "pending";
+  document.getElementById("tw-code").textContent = v.user_code || "";
+  const linked = ["connected", "connecting", "paused"].includes(v.state);
+  document.getElementById("tw-login").hidden = linked || v.state === "pending";
+  document.getElementById("tw-logout").hidden = !linked;
+  const msg = document.getElementById("tw-msg");
+  msg.textContent = v.message || "";
+  msg.hidden = !v.message;
+  const empty = document.getElementById("chat-empty");
+  if (v.state === "connected" && document.getElementById("chat-list").children.length === 0) {
+    empty.textContent = "Connecté à Twitch. Les messages s'afficheront ici.";
+  }
+}
+
+// [APP-45]
+function initPlatforms() {
+  const ev = window.__TAURI__ && window.__TAURI__.event;
+  if (ev) {
+    ev.listen("lens://event", (msg) => onPlatformEvent(msg.payload));
+    ev.listen("lens://platforms", (msg) => renderTwitch(msg.payload));
+  }
+  const run = async (command, args) => renderTwitch(await call(command, args));
+  document.getElementById("tw-save").addEventListener("click", () =>
+    run("twitch_set_client_id", { clientId: document.getElementById("tw-client").value }));
+  document.getElementById("tw-login").addEventListener("click", () => run("twitch_login"));
+  document.getElementById("tw-cancel").addEventListener("click", () => run("twitch_cancel"));
+  document.getElementById("tw-logout").addEventListener("click", () => run("twitch_disconnect"));
+  document.getElementById("tw-open").addEventListener("click", () => call("twitch_open_activation"));
+}
+
+const dbf = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+function formatDb(db) {
+  return db <= -99 ? "−∞ dB" : `${dbf.format(db).replace("-", "−")} dB`;
+}
+
+function meterPercent(db) {
+  return Math.max(0, Math.min(100, ((db + 60) / 66) * 100));
+}
+
+// [APP-62]
+function renderMixer(v) {
+  if (!v) return;
+  const mixer = document.getElementById("mixer");
+  if (!v.active) {
+    mixer.replaceChildren(el("p", { class: "muted", text: "Charge le module « Mélangeur multi-bus » dans le Catalogue pour activer l'audio." }));
+    return;
+  }
+  const strips = v.strips.map((s) => {
+    const fill = el("div", { class: "meter-fill" });
+    const db = el("span", { class: "db mono", text: formatDb(s.fader_db) });
+    const fader = el("input", { type: "range", min: "0", max: "100", value: String(s.fader), "aria-label": `Volume ${s.name}` });
+    fader.addEventListener("change", async () => renderMixer(await call("audio_set_fader", { id: s.id, fader: Number(fader.value) })));
+    const buses = s.buses.map((b) => {
+      const locked = b.locked;
+      const btn = el("button", {
+        type: "button",
+        class: b.on ? "bus on" : "bus",
+        text: b.bus,
+        title: locked ? "Micro : jamais renvoyé dans le casque ou les enceintes" : `Envoyer vers ${b.bus}`,
+        onclick: async () => renderMixer(await call("audio_set_route", { id: s.id, bus: b.bus, on: !b.on })),
+      });
+      if (locked && !b.on) btn.disabled = true;
+      return btn;
+    });
+    const foot = [el("button", {
+      type: "button",
+      class: s.muted ? "mute on" : "mute",
+      text: s.muted ? "Muet" : "Actif",
+      onclick: async () => renderMixer(await call("audio_set_mute", { id: s.id, muted: !s.muted })),
+    })];
+    if (s.id !== "defaut") {
+      foot.push(el("button", {
+        type: "button",
+        class: "mute",
+        text: "×",
+        "aria-label": `Retirer ${s.name}`,
+        onclick: async () => renderMixer(await call("audio_remove_input", { id: s.id })),
+      }));
+    }
+    return el("div", { class: s.running ? "strip" : "strip off", "data-id": s.id }, [
+      el("strong", { text: s.name, title: s.name }),
+      el("span", { class: "kind real", text: s.running ? "Entrée réelle · micro" : "Indisponible" }),
+      el("div", { class: "strip-mid" }, [el("div", { class: "meter" }, [fill]), fader]),
+      db,
+      el("div", { class: "buses" }, buses),
+      el("div", { class: "strip-foot" }, foot),
+    ]);
   });
+
+  const used = new Set(v.strips.map((s) => s.id));
+  const free = v.devices.filter((d) => !used.has(d));
+  const children = [...strips];
+  if (free.length) {
+    const select = el("select", { "aria-label": "Ajouter une entrée audio" }, free.map((d) => el("option", { value: d, text: d })));
+    children.push(el("div", { class: "strip add" }, [
+      el("strong", { text: "Ajouter une entrée" }),
+      select,
+      el("button", { type: "button", class: "btn", text: "Ajouter", onclick: async () => renderMixer(await call("audio_add_input", { name: select.value })) }),
+    ]));
+  }
+  if (v.errors.length) {
+    children.push(el("p", { class: "muted audio-error", text: v.errors.join(" · ") }));
+  }
+  mixer.replaceChildren(...children);
+}
+
+// [APP-63]
+function onLevels(levels) {
+  for (const l of levels) {
+    const strip = document.querySelector(`.strip[data-id="${CSS.escape(l.id)}"]`);
+    if (!strip) continue;
+    strip.querySelector(".meter-fill").style.height = `${meterPercent(l.peak_db)}%`;
+    strip.querySelector(".meter").classList.toggle("clip", l.peak_db > -1);
+    strip.querySelector(".db").textContent = l.lufs !== null && l.lufs !== undefined
+      ? `${dbf.format(l.lufs).replace("-", "−")} LUFS`
+      : formatDb(l.peak_db);
+  }
+}
+
+// [APP-64]
+async function initAudio() {
+  const ev = window.__TAURI__ && window.__TAURI__.event;
+  if (ev) {
+    ev.listen("lens://audio", (msg) => onLevels(msg.payload));
+    ev.listen("lens://audio-changed", async () => renderMixer(await call("audio_state")));
+  }
+  renderMixer(await call("audio_state"));
+}
+
+const out = { view: null, streaming: false, recording: false };
+
+function fillSelect(id, items, selected) {
+  const select = document.getElementById(id);
+  select.replaceChildren(...items.map(([value, label]) => el("option", { value: String(value), text: label })));
+  select.value = String(selected);
+}
+
+// [APP-86]
+function renderOutput(v) {
+  if (!v) return;
+  out.view = v;
+  const s = v.settings;
+  fillSelect("out-service", v.services.map((x) => [x.key, x.label]), s.service);
+  const svc = v.services.find((x) => x.key === s.service);
+  const server = document.getElementById("out-server");
+  server.value = s.server;
+  server.placeholder = svc && svc.server ? `Automatique : ${svc.server}` : "rtmp(s)://… copié depuis le tableau de bord";
+  document.getElementById("out-key-hint").textContent = v.key_hint
+    ? `Clé enregistrée dans le trousseau : ${v.key_hint}`
+    : "Aucune clé enregistrée pour ce service.";
+  document.getElementById("out-key-clear").hidden = !v.key_hint;
+  fillSelect("out-video", [["test", "Mire de test"], ["screen", "Écran entier (X11 ou Windows)"]], s.video_source);
+  fillSelect("out-res", v.resolutions.map((r) => [r, r.replace("x", " × ")]), `${s.width}x${s.height}`);
+  fillSelect("out-fps", [[30, "30"], [60, "60"]], s.fps);
+  fillSelect("out-encoder", [["auto", "Automatique (meilleur disponible)"], ...v.encoders.map((e) => [e.key, e.label])],
+    v.encoders.some((e) => e.key === s.encoder) ? s.encoder : "auto");
+  document.getElementById("out-vkbps").value = s.video_kbps;
+  fillSelect("out-audio", [["mic", "Micro par défaut"], ["tone", "Bip de test (440 Hz)"], ["none", "Aucun son"]], s.audio_source);
+  fillSelect("out-akbps", v.audio_kbps.map((k) => [k, String(k)]), s.audio_kbps);
+  document.getElementById("out-recdir").value = s.record_dir;
+  document.getElementById("out-ffmpeg").value = s.ffmpeg_path;
+  document.getElementById("out-ffmpeg-state").textContent = v.ffmpeg
+    ? `FFmpeg ${v.ffmpeg.version} trouvé · ${v.encoders.length} encodeur(s) utilisable(s)`
+    : v.detected ? "FFmpeg introuvable : installe-le ou indique son chemin." : "Détection…";
+  setLiveButtons(v.streaming, v.recording);
+  if (v.error) showBanner(v.error);
+}
+
+function readOutputForm() {
+  const [w, h] = document.getElementById("out-res").value.split("x").map(Number);
+  return {
+    service: document.getElementById("out-service").value,
+    server: document.getElementById("out-server").value.trim(),
+    video_source: document.getElementById("out-video").value,
+    audio_source: document.getElementById("out-audio").value,
+    width: w,
+    height: h,
+    fps: Number(document.getElementById("out-fps").value),
+    encoder: document.getElementById("out-encoder").value,
+    video_kbps: Number(document.getElementById("out-vkbps").value),
+    audio_kbps: Number(document.getElementById("out-akbps").value),
+    record_dir: document.getElementById("out-recdir").value.trim(),
+    ffmpeg_path: document.getElementById("out-ffmpeg").value.trim(),
+  };
+}
+
+function formatUptime(s) {
+  const h = String(Math.floor(s / 3600)).padStart(2, "0");
+  const m = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+  const sec = String(s % 60).padStart(2, "0");
+  return `${h}:${m}:${sec}`;
+}
+
+// [APP-87]
+function setLiveButtons(streaming, recording) {
+  out.streaming = streaming;
+  out.recording = recording;
+  const stream = document.getElementById("btn-stream");
+  stream.textContent = streaming ? "Arrêter le stream" : "Commencer le stream";
+  stream.className = streaming ? "btn danger" : "btn primary";
+  const rec = document.getElementById("btn-rec");
+  rec.textContent = recording ? "Arrêter l'enregistrement" : "Enregistrer";
+  rec.className = recording ? "btn danger" : "btn";
+  if (!streaming && !recording) {
+    document.getElementById("live-pill").hidden = true;
+    for (const id of ["ENC", "DROP", "NET", "CONG"]) setMetric(id, "—", "");
+  }
+}
+
+function setMetric(id, text, level) {
+  const node = document.getElementById(`m-${id}`);
+  if (!node) return;
+  node.textContent = text;
+  node.className = level || "muted";
+}
+
+function level(value, warn, bad) {
+  return value >= bad ? "bad" : value >= warn ? "warn" : "good";
+}
+
+// [APP-88]
+function onOutputStatus(s) {
+  if (s.streaming !== out.streaming || s.recording !== out.recording) setLiveButtons(s.streaming, s.recording);
+  const pill = document.getElementById("live-pill");
+  pill.hidden = !(s.streaming || s.recording);
+  const parts = [];
+  if (s.streaming) parts.push(`${s.connected ? "LIVE" : "Connexion…"} ${formatUptime(s.uptime_s)}`);
+  if (s.recording) parts.push(`REC ${formatUptime(s.record_uptime_s)}`);
+  pill.textContent = parts.join(" · ");
+  setMetric("ENC", `${dbf.format(s.enc_pct)} %`, level(s.enc_pct, 15, 50));
+  setMetric("DROP", `${dbf.format(s.drop_pct)} %`, level(s.drop_pct, 15, 50));
+  setMetric("NET", s.streaming ? `${nf.format(Math.round(s.net_kbps))} kb/s` : "—", s.streaming ? "good" : "muted");
+  setMetric("CONG", s.streaming ? `${dbf.format(s.cong_pct)} %` : "—", s.streaming ? level(s.cong_pct, 25, 60) : "muted");
+  if (s.error) showBanner(s.error);
+}
+
+// [APP-89]
+async function initOutput() {
+  const ev = window.__TAURI__ && window.__TAURI__.event;
+  if (ev) {
+    ev.listen("lens://output", (msg) => onOutputStatus(msg.payload));
+    ev.listen("lens://output-changed", async () => renderOutput(await call("output_state")));
+  }
+  const run = async (command, args) => renderOutput(await call(command, args));
+  document.getElementById("out-save").addEventListener("click", async () => {
+    const v = await call("output_save", { settings: readOutputForm() });
+    if (v) {
+      renderOutput(v);
+      document.getElementById("out-saved").textContent = "Réglages enregistrés.";
+      setTimeout(() => { document.getElementById("out-saved").textContent = ""; }, 2500);
+    }
+  });
+  document.getElementById("out-service").addEventListener("change", async () => {
+    const v = await call("output_save", { settings: { ...readOutputForm(), server: "" } });
+    if (v) renderOutput(v);
+  });
+  document.getElementById("out-key-save").addEventListener("click", async () => {
+    const input = document.getElementById("out-key");
+    const v = await call("output_set_key", { key: input.value });
+    if (v) { input.value = ""; renderOutput(v); }
+  });
+  document.getElementById("out-key-clear").addEventListener("click", () => run("output_clear_key"));
+  document.getElementById("out-detect").addEventListener("click", async () => {
+    document.getElementById("out-ffmpeg-state").textContent = "Détection…";
+    const saved = await call("output_save", { settings: readOutputForm() });
+    if (saved) renderOutput(await call("output_detect"));
+  });
+  const streamBtn = document.getElementById("btn-stream");
+  streamBtn.addEventListener("click", async () => {
+    streamBtn.disabled = true;
+    await run(out.streaming ? "output_stop_stream" : "output_start_stream");
+    streamBtn.disabled = false;
+  });
+  const recBtn = document.getElementById("btn-rec");
+  recBtn.addEventListener("click", async () => {
+    recBtn.disabled = true;
+    await run(out.recording ? "output_stop_record" : "output_start_record");
+    recBtn.disabled = false;
+  });
+  renderOutput(await call("output_state"));
 }
 
 // [APP-25]
@@ -213,7 +550,11 @@ async function main() {
   });
 
   renderStudioDemo();
+  initPlatforms();
   applyState(await call("get_state"));
+  renderTwitch(await call("platforms_status"));
+  await initAudio();
+  await initOutput();
 }
 
 main();

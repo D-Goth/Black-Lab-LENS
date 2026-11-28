@@ -1,0 +1,587 @@
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use lens_core::OutputConfig;
+use lens_output::{
+    AudioSource, EncodeSettings, Encoder, FfmpegInfo, JobSnapshot, OutputJob, Service,
+    StreamKeyVault, VideoSource, detect_encoders, locate_ffmpeg, mask_key, parse_target,
+    validate_server_url,
+};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::state::AppState;
+
+type Shared = Mutex<OutputManager>;
+type AppShared = Mutex<AppState>;
+
+pub const STATUS_CHANNEL: &str = "lens://output";
+const RESOLUTIONS: [(u32, u32); 4] = [(1920, 1080), (1600, 900), (1280, 720), (854, 480)];
+const AUDIO_KBPS: [u32; 6] = [96, 128, 160, 192, 256, 320];
+
+// [APP-67]
+#[derive(Default)]
+pub struct OutputManager {
+    stream: Option<OutputJob>,
+    record: Option<OutputJob>,
+    ffmpeg: Option<FfmpegInfo>,
+    encoders: Vec<Encoder>,
+    detected: bool,
+    last_error: Option<String>,
+    last_sent: u64,
+    last_blocked: u64,
+}
+
+// [APP-68]
+pub fn validate_config(c: &OutputConfig) -> Result<(), String> {
+    let service = Service::parse(&c.service).ok_or("service inconnu")?;
+    if service.default_server().is_none() || !c.server.trim().is_empty() {
+        validate_server_url(&c.server).map_err(|e| e.to_string())?;
+    }
+    if !matches!(c.video_source.as_str(), "test" | "screen") {
+        return Err("source vidéo inconnue".to_owned());
+    }
+    if !matches!(c.audio_source.as_str(), "mic" | "tone" | "none") {
+        return Err("source audio inconnue".to_owned());
+    }
+    if !RESOLUTIONS.contains(&(c.width, c.height)) {
+        return Err("résolution non proposée".to_owned());
+    }
+    if !matches!(c.fps, 30 | 60) {
+        return Err("30 ou 60 images par seconde".to_owned());
+    }
+    if c.encoder != "auto" && Encoder::parse(&c.encoder).is_none() {
+        return Err("encodeur inconnu".to_owned());
+    }
+    if !(500..=20_000).contains(&c.video_kbps) {
+        return Err("débit vidéo entre 500 et 20 000 kb/s".to_owned());
+    }
+    if !AUDIO_KBPS.contains(&c.audio_kbps) {
+        return Err("débit audio non proposé".to_owned());
+    }
+    if c.record_dir.len() > 1024 || c.ffmpeg_path.len() > 1024 {
+        return Err("chemin trop long".to_owned());
+    }
+    Ok(())
+}
+
+#[derive(Debug, Serialize)]
+struct Choice {
+    key: &'static str,
+    label: &'static str,
+    server: Option<&'static str>,
+}
+
+// [APP-69]
+#[derive(Debug, Serialize)]
+pub struct OutputView {
+    settings: OutputConfig,
+    services: Vec<Choice>,
+    encoders: Vec<Choice>,
+    resolutions: Vec<String>,
+    audio_kbps: Vec<u32>,
+    key_hint: Option<String>,
+    ffmpeg: Option<FfmpegInfo>,
+    detected: bool,
+    streaming: bool,
+    recording: bool,
+    error: Option<String>,
+}
+
+// [APP-70]
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct OutputStatus {
+    streaming: bool,
+    connected: bool,
+    recording: bool,
+    uptime_s: u64,
+    record_uptime_s: u64,
+    fps: f32,
+    net_kbps: f32,
+    cong_pct: f32,
+    drop_pct: f32,
+    enc_pct: f32,
+    error: Option<String>,
+}
+
+fn config(app: &AppHandle) -> Result<OutputConfig, String> {
+    Ok(app
+        .state::<AppShared>()
+        .lock()
+        .map_err(|_| "état interne indisponible".to_owned())?
+        .output_config())
+}
+
+fn service(c: &OutputConfig) -> Result<Service, String> {
+    Service::parse(&c.service).ok_or_else(|| "service inconnu".to_owned())
+}
+
+fn view(app: &AppHandle) -> Result<OutputView, String> {
+    let settings = config(app)?;
+    let key_hint = service(&settings)
+        .ok()
+        .and_then(|s| StreamKeyVault::get(s).ok().flatten())
+        .map(|k| mask_key(&k));
+    let manager = app.state::<Shared>();
+    let m = manager
+        .lock()
+        .map_err(|_| "diffusion indisponible".to_owned())?;
+    Ok(OutputView {
+        services: Service::ALL
+            .iter()
+            .map(|s| Choice {
+                key: s.key(),
+                label: s.label(),
+                server: s.default_server(),
+            })
+            .collect(),
+        encoders: m
+            .encoders
+            .iter()
+            .map(|e| Choice {
+                key: e.key(),
+                label: e.label(),
+                server: None,
+            })
+            .collect(),
+        resolutions: RESOLUTIONS
+            .iter()
+            .map(|(w, h)| format!("{w}x{h}"))
+            .collect(),
+        audio_kbps: AUDIO_KBPS.to_vec(),
+        key_hint,
+        ffmpeg: m.ffmpeg.clone(),
+        detected: m.detected,
+        streaming: m.stream.is_some(),
+        recording: m.record.is_some(),
+        error: m.last_error.clone(),
+        settings,
+    })
+}
+
+// [APP-71]
+fn ensure_detected(app: &AppHandle, ffmpeg_path: &str) {
+    let needed = app
+        .state::<Shared>()
+        .lock()
+        .map(|m| !m.detected)
+        .unwrap_or(false);
+    if needed {
+        detect(app, ffmpeg_path);
+    }
+}
+
+fn detect(app: &AppHandle, ffmpeg_path: &str) {
+    let info = locate_ffmpeg(ffmpeg_path);
+    let encoders = info
+        .as_ref()
+        .map(|i| detect_encoders(&i.path))
+        .unwrap_or_default();
+    if let Ok(mut m) = app.state::<Shared>().lock() {
+        m.ffmpeg = info;
+        m.encoders = encoders;
+        m.detected = true;
+    }
+}
+
+// [APP-72]
+fn encode_settings(c: &OutputConfig, encoders: &[Encoder]) -> EncodeSettings {
+    let encoder = Encoder::parse(&c.encoder)
+        .filter(|e| encoders.contains(e))
+        .or_else(|| encoders.first().copied())
+        .unwrap_or(Encoder::X264);
+    let audio = match c.audio_source.as_str() {
+        "tone" => AudioSource::Tone,
+        "none" => AudioSource::Silence,
+        _ => AudioSource::Microphone(
+            lens_audio::list_inputs()
+                .into_iter()
+                .find(|d| d.is_default)
+                .map(|d| d.name),
+        ),
+    };
+    EncodeSettings {
+        width: c.width,
+        height: c.height,
+        fps: c.fps,
+        video_kbps: c.video_kbps,
+        audio_kbps: c.audio_kbps,
+        encoder,
+        video: if c.video_source == "screen" {
+            VideoSource::Screen
+        } else {
+            VideoSource::Test
+        },
+        audio,
+        display: std::env::var("DISPLAY").unwrap_or_else(|_| ":0.0".to_owned()),
+    }
+}
+
+// [APP-73]
+fn recording_path(app: &AppHandle, c: &OutputConfig) -> Result<PathBuf, String> {
+    let dir = if c.record_dir.trim().is_empty() {
+        let paths = app.path();
+        paths
+            .video_dir()
+            .or_else(|_| paths.home_dir().map(|h| h.join("Videos")))
+            .or_else(|_| paths.app_data_dir().map(|d| d.join("enregistrements")))
+            .map_err(|_| {
+                "aucun dossier d'enregistrement trouvé : indique-le dans Paramètres › Diffusion"
+                    .to_owned()
+            })?
+    } else {
+        PathBuf::from(c.record_dir.trim())
+    };
+    std::fs::create_dir_all(&dir).map_err(|e| format!("dossier d'enregistrement : {e}"))?;
+    Ok(dir.join(format!("LENS {}.mkv", utc_stamp())))
+}
+
+// [APP-74]
+fn utc_stamp() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}-{:02}-{:02} UTC",
+        rem / 3600,
+        (rem % 3600) / 60,
+        rem % 60
+    )
+}
+
+fn notify(app: &AppHandle) {
+    let _ = app.emit("lens://output-changed", ());
+}
+
+// [APP-75]
+pub fn spawn_monitor(app: AppHandle) {
+    let _ = thread::Builder::new()
+        .name("lens-output-monitor".to_owned())
+        .spawn(move || {
+            loop {
+                thread::sleep(Duration::from_secs(1));
+                let Some(shared) = app.try_state::<Shared>() else {
+                    continue;
+                };
+                let (status, changed) = {
+                    let Ok(mut m) = shared.lock() else {
+                        continue;
+                    };
+                    if m.stream.is_none() && m.record.is_none() {
+                        continue;
+                    }
+                    let stream = m.stream.as_ref().map(OutputJob::snapshot);
+                    let record = m.record.as_ref().map(OutputJob::snapshot);
+                    let mut changed = false;
+
+                    if let Some(s) = &stream
+                        && !s.running
+                    {
+                        m.last_error = s.error.clone();
+                        if let Some(job) = m.stream.take() {
+                            job.stop();
+                        }
+                        changed = true;
+                    }
+                    if let Some(r) = &record
+                        && !r.running
+                    {
+                        m.last_error = r.error.clone().or(m.last_error.take());
+                        if let Some(job) = m.record.take() {
+                            job.stop();
+                        }
+                        changed = true;
+                    }
+
+                    let status = compute_status(&mut m, stream.as_ref(), record.as_ref());
+                    (status, changed)
+                };
+                let _ = app.emit(STATUS_CHANNEL, status);
+                if changed {
+                    notify(&app);
+                }
+            }
+        });
+}
+
+// [APP-76]
+fn compute_status(
+    m: &mut OutputManager,
+    stream: Option<&JobSnapshot>,
+    record: Option<&JobSnapshot>,
+) -> OutputStatus {
+    let main = stream.or(record);
+    let mut status = OutputStatus {
+        streaming: m.stream.is_some(),
+        recording: m.record.is_some(),
+        record_uptime_s: record.map(|r| r.uptime_s).unwrap_or(0),
+        error: m.last_error.clone(),
+        ..OutputStatus::default()
+    };
+    if let Some(s) = stream {
+        status.connected = s.connected;
+        status.uptime_s = s.uptime_s;
+        let sent = s.sent_bytes.saturating_sub(m.last_sent);
+        let blocked = s.blocked_ns.saturating_sub(m.last_blocked);
+        m.last_sent = s.sent_bytes;
+        m.last_blocked = s.blocked_ns;
+        status.net_kbps = sent as f32 * 8.0 / 1000.0;
+        status.cong_pct = (blocked as f32 / 1e9 * 100.0).clamp(0.0, 100.0);
+    }
+    if let Some(p) = main {
+        status.fps = p.fps;
+        status.drop_pct = if p.frames > 0 {
+            p.drop_frames as f32 * 100.0 / p.frames as f32
+        } else {
+            0.0
+        };
+        status.enc_pct = if p.speed > 0.0 {
+            ((1.0 - p.speed) * 100.0).clamp(0.0, 100.0)
+        } else {
+            0.0
+        };
+    }
+    status
+}
+
+// [APP-77]
+#[tauri::command]
+pub async fn output_state(app: AppHandle) -> Result<OutputView, String> {
+    let path = config(&app)?.ffmpeg_path;
+    let detect_app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || ensure_detected(&detect_app, &path))
+        .await
+        .map_err(|e| e.to_string())?;
+    view(&app)
+}
+
+// [APP-78]
+#[tauri::command]
+pub async fn output_detect(app: AppHandle) -> Result<OutputView, String> {
+    let path = config(&app)?.ffmpeg_path;
+    let detect_app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || detect(&detect_app, &path))
+        .await
+        .map_err(|e| e.to_string())?;
+    view(&app)
+}
+
+// [APP-79]
+#[tauri::command]
+pub fn output_save(app: AppHandle, settings: OutputConfig) -> Result<OutputView, String> {
+    app.state::<AppShared>()
+        .lock()
+        .map_err(|_| "état interne indisponible".to_owned())?
+        .set_output_config(settings)?;
+    view(&app)
+}
+
+// [APP-80]
+#[tauri::command]
+pub fn output_set_key(app: AppHandle, key: String) -> Result<OutputView, String> {
+    let svc = service(&config(&app)?)?;
+    StreamKeyVault::set(svc, key.trim()).map_err(|e| e.to_string())?;
+    view(&app)
+}
+
+// [APP-81]
+#[tauri::command]
+pub fn output_clear_key(app: AppHandle) -> Result<OutputView, String> {
+    let svc = service(&config(&app)?)?;
+    StreamKeyVault::delete(svc).map_err(|e| e.to_string())?;
+    view(&app)
+}
+
+// [APP-82]
+#[tauri::command]
+pub async fn output_start_stream(app: AppHandle) -> Result<OutputView, String> {
+    let c = config(&app)?;
+    validate_config(&c)?;
+    let svc = service(&c)?;
+    let server = if c.server.trim().is_empty() {
+        svc.default_server()
+            .ok_or("indique l'adresse du serveur")?
+            .to_owned()
+    } else {
+        c.server.trim().to_owned()
+    };
+    let target = parse_target(&server).map_err(|e| e.to_string())?;
+    let key = StreamKeyVault::get(svc)
+        .map_err(|e| e.to_string())?
+        .ok_or("aucune clé de stream enregistrée pour ce service")?;
+
+    let job_app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        ensure_detected(&job_app, &c.ffmpeg_path);
+        let shared = job_app.state::<Shared>();
+        let mut m = shared
+            .lock()
+            .map_err(|_| "diffusion indisponible".to_owned())?;
+        if m.stream.is_some() {
+            return Ok(());
+        }
+        let ffmpeg = m
+            .ffmpeg
+            .clone()
+            .ok_or_else(|| lens_output::OutputError::FfmpegMissing.to_string())?;
+        let settings = encode_settings(&c, &m.encoders);
+        let job = OutputJob::start_stream(&ffmpeg.path, &settings, target, key)
+            .map_err(|e| e.to_string())?;
+        m.stream = Some(job);
+        m.last_error = None;
+        m.last_sent = 0;
+        m.last_blocked = 0;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    notify(&app);
+    view(&app)
+}
+
+// [APP-83]
+#[tauri::command]
+pub async fn output_stop_stream(app: AppHandle) -> Result<OutputView, String> {
+    let job = app
+        .state::<Shared>()
+        .lock()
+        .map_err(|_| "diffusion indisponible".to_owned())?
+        .stream
+        .take();
+    if let Some(job) = job {
+        tauri::async_runtime::spawn_blocking(move || job.stop())
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    notify(&app);
+    view(&app)
+}
+
+// [APP-84]
+#[tauri::command]
+pub async fn output_start_record(app: AppHandle) -> Result<OutputView, String> {
+    let c = config(&app)?;
+    validate_config(&c)?;
+    let path = recording_path(&app, &c)?;
+    let job_app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        ensure_detected(&job_app, &c.ffmpeg_path);
+        let shared = job_app.state::<Shared>();
+        let mut m = shared
+            .lock()
+            .map_err(|_| "diffusion indisponible".to_owned())?;
+        if m.record.is_some() {
+            return Ok(());
+        }
+        let ffmpeg = m
+            .ffmpeg
+            .clone()
+            .ok_or_else(|| lens_output::OutputError::FfmpegMissing.to_string())?;
+        let settings = encode_settings(&c, &m.encoders);
+        m.record = Some(
+            OutputJob::start_record(&ffmpeg.path, &settings, &path).map_err(|e| e.to_string())?,
+        );
+        m.last_error = None;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    notify(&app);
+    view(&app)
+}
+
+// [APP-85]
+#[tauri::command]
+pub async fn output_stop_record(app: AppHandle) -> Result<OutputView, String> {
+    let job = app
+        .state::<Shared>()
+        .lock()
+        .map_err(|_| "diffusion indisponible".to_owned())?
+        .record
+        .take();
+    if let Some(job) = job {
+        tauri::async_runtime::spawn_blocking(move || job.stop())
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    notify(&app);
+    view(&app)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn configuration_par_defaut_valide() {
+        assert!(validate_config(&OutputConfig::default()).is_ok());
+    }
+
+    #[test]
+    fn kick_exige_une_adresse() {
+        let c = OutputConfig {
+            service: "kick".to_owned(),
+            ..OutputConfig::default()
+        };
+        assert!(validate_config(&c).is_err());
+        let c = OutputConfig {
+            service: "kick".to_owned(),
+            server: "rtmps://fa723fc1b171.global-contribute.live-video.net:443/app/".to_owned(),
+            ..OutputConfig::default()
+        };
+        assert!(validate_config(&c).is_ok());
+    }
+
+    #[test]
+    fn valeurs_hors_bornes_refusees() {
+        let c = OutputConfig {
+            video_kbps: 100_000,
+            ..OutputConfig::default()
+        };
+        assert!(validate_config(&c).is_err());
+        let c = OutputConfig {
+            width: 1234,
+            ..OutputConfig::default()
+        };
+        assert!(validate_config(&c).is_err());
+        let c = OutputConfig {
+            encoder: "inconnu".to_owned(),
+            ..OutputConfig::default()
+        };
+        assert!(validate_config(&c).is_err());
+    }
+
+    #[test]
+    fn horodatage_utc() {
+        let s = utc_stamp();
+        assert_eq!(s.len(), "2026-11-28 05-16-00 UTC".len());
+        assert!(s.ends_with(" UTC"));
+    }
+
+    #[test]
+    fn mire_et_encodeur_de_secours() {
+        let c = OutputConfig {
+            encoder: "nvenc".to_owned(),
+            audio_source: "tone".to_owned(),
+            ..OutputConfig::default()
+        };
+        let s = encode_settings(&c, &[]);
+        assert_eq!(s.encoder, Encoder::X264);
+        assert_eq!(s.audio, AudioSource::Tone);
+        assert_eq!(s.video, VideoSource::Test);
+    }
+}

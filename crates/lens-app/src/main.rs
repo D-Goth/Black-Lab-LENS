@@ -1,13 +1,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audio;
 mod catalog;
 mod commands;
+mod output;
+mod platforms;
 mod state;
 
 use std::sync::Mutex;
 
 use tauri::Manager;
 
+use crate::platforms::PlatformManager;
 use crate::state::AppState;
 
 // [APP-01]
@@ -16,12 +20,48 @@ fn main() -> anyhow::Result<()> {
         .setup(|app| {
             let config_path = app.path().app_config_dir()?.join("config.json");
             app.manage(Mutex::new(AppState::init(Some(config_path))));
+
+            let (sink, rx) = tokio::sync::mpsc::unbounded_channel();
+            app.manage(tokio::sync::Mutex::new(PlatformManager::new(sink)));
+            platforms::spawn_forwarder(app.handle().clone(), rx);
+
+            app.manage(Mutex::new(output::OutputManager::default()));
+            output::spawn_monitor(app.handle().clone());
+
+            app.manage(Mutex::new(audio::AudioManager::default()));
+            audio::spawn_meter(app.handle().clone());
+            let audio_handle = app.handle().clone();
+            std::thread::spawn(move || audio::sync(&audio_handle));
+
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move { platforms::sync_and_notify(&handle).await });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
             commands::set_module_loaded,
-            commands::set_glass
+            commands::set_glass,
+            platforms::platforms_status,
+            platforms::twitch_set_client_id,
+            platforms::twitch_login,
+            platforms::twitch_open_activation,
+            platforms::twitch_cancel,
+            platforms::twitch_disconnect,
+            audio::audio_state,
+            audio::audio_set_fader,
+            audio::audio_set_mute,
+            audio::audio_set_route,
+            audio::audio_add_input,
+            audio::audio_remove_input,
+            output::output_state,
+            output::output_detect,
+            output::output_save,
+            output::output_set_key,
+            output::output_clear_key,
+            output::output_start_stream,
+            output::output_stop_stream,
+            output::output_start_record,
+            output::output_stop_record
         ])
         .run(tauri::generate_context!())?;
     Ok(())
