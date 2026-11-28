@@ -63,5 +63,6 @@ LENS envoie une image clé toutes les 2 secondes, en débit constant (exigé par
 
 ## Limites de cette version
 
+- **Écran entier sous Windows** : avec FFmpeg 6 ou plus (la version gyan.dev convient), LENS capture l'écran par la carte graphique (`ddagrab`), comme OBS. Avec un FFmpeg plus ancien, il revient à `gdigrab`, plus lent : 1080p60 peut alors être instable.
 - **Écran entier sous Kubuntu** : la capture passe par X11. Sous **Wayland** (le mode par défaut de Plasma 6), l'image sera noire ou refusée : utilise la mire de test pour l'instant. La capture Wayland (portail PipeWire) est prévue.
 - GPU de la Status Bar : seulement les cartes NVIDIA pour l'instant (« — » sinon).

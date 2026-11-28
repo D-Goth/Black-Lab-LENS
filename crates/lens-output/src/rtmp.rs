@@ -9,12 +9,14 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use rml_rtmp::handshake::{Handshake, HandshakeProcessResult, PeerType};
 use rml_rtmp::sessions::{
-    ClientSession, ClientSessionConfig, ClientSessionEvent, ClientSessionResult, PublishRequestType,
+    ClientSession, ClientSessionConfig, ClientSessionEvent, ClientSessionResult,
+    PublishRequestType, StreamMetadata,
 };
 use rml_rtmp::time::RtmpTimestamp;
 
+use crate::ffmpeg::EncodeSettings;
 use crate::flv::FlvTag;
-use crate::hub::{Subscription, TagHub};
+use crate::hub::TagHub;
 use crate::{OutputError, validate_server_url};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -328,7 +330,8 @@ fn status_code(detail: &str) -> String {
 fn publish_session(
     target: &RtmpTarget,
     stream_key: &str,
-    sub: Subscription,
+    meta: &StreamMetadata,
+    hub: &TagHub,
     stats: &Arc<NetStats>,
     stop: &AtomicBool,
 ) -> Result<(), OutputError> {
@@ -362,9 +365,14 @@ fn publish_session(
         .map_err(protocol)?;
     p.send(request)?;
     p.wait_for(|e| matches!(e, ClientSessionEvent::PublishRequestAccepted))?;
+    let Some(sub) = hub.subscribe(crate::hub::DEFAULT_CAPACITY) else {
+        return Ok(());
+    };
     stats.connected.store(true, Ordering::Relaxed);
     stats.set_error(None);
 
+    let request = p.session.publish_metadata(meta).map_err(protocol)?;
+    p.send(request)?;
     for header in &sub.headers {
         p.publish(header, 0)?;
     }
@@ -425,20 +433,39 @@ fn publish_session(
     result
 }
 
+// [OUT-48]
+pub fn stream_metadata(settings: &EncodeSettings) -> StreamMetadata {
+    let mut meta = StreamMetadata::new();
+    meta.video_width = Some(settings.width);
+    meta.video_height = Some(settings.height);
+    meta.video_codec_id = Some(7);
+    meta.video_frame_rate = Some(settings.fps as f32);
+    meta.video_bitrate_kbps = Some(settings.video_kbps);
+    meta.audio_codec_id = Some(10);
+    meta.audio_bitrate_kbps = Some(settings.audio_kbps);
+    meta.audio_sample_rate = Some(48_000);
+    meta.audio_channels = Some(2);
+    meta.audio_is_stereo = Some(true);
+    let software = settings.software.trim();
+    meta.encoder = (!software.is_empty()).then(|| software.to_owned());
+    meta
+}
+
 // [OUT-44]
 pub fn publish_loop(
     target: &RtmpTarget,
     stream_key: &str,
+    meta: &StreamMetadata,
     hub: &TagHub,
     stats: &Arc<NetStats>,
     stop: &AtomicBool,
 ) {
     let mut attempt = 0usize;
     while !stop.load(Ordering::Relaxed) {
-        let Some(sub) = hub.subscribe(crate::hub::DEFAULT_CAPACITY) else {
+        if hub.is_closed() {
             return;
-        };
-        match publish_session(target, stream_key, sub, stats, stop) {
+        }
+        match publish_session(target, stream_key, meta, hub, stats, stop) {
             Ok(()) => return,
             Err(err) => {
                 stats.connected.store(false, Ordering::Relaxed);

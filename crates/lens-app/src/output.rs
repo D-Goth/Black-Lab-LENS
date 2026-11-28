@@ -269,7 +269,11 @@ fn detect(app: &AppHandle, ffmpeg_path: &str) {
 }
 
 // [APP-72]
-fn encode_settings(c: &OutputConfig, encoders: &[Encoder]) -> EncodeSettings {
+fn encode_settings(
+    c: &OutputConfig,
+    encoders: &[Encoder],
+    ffmpeg: Option<&FfmpegInfo>,
+) -> EncodeSettings {
     let encoder = Encoder::parse(&c.encoder)
         .filter(|e| encoders.contains(e))
         .or_else(|| encoders.first().copied())
@@ -298,6 +302,8 @@ fn encode_settings(c: &OutputConfig, encoders: &[Encoder]) -> EncodeSettings {
         },
         audio,
         display: std::env::var("DISPLAY").unwrap_or_else(|_| ":0.0".to_owned()),
+        desktop_duplication: ffmpeg.is_some_and(|f| f.desktop_duplication),
+        software: format!("Black-Lab LENS {}", env!("CARGO_PKG_VERSION")),
     }
 }
 
@@ -536,7 +542,7 @@ pub async fn output_start_stream(app: AppHandle) -> Result<OutputView, String> {
             .ffmpeg
             .clone()
             .ok_or_else(|| lens_output::OutputError::FfmpegMissing.to_string())?;
-        let settings = encode_settings(&c, &m.encoders);
+        let settings = encode_settings(&c, &m.encoders, Some(&ffmpeg));
         let job =
             OutputJob::start_stream(&ffmpeg.path, &settings, targets).map_err(|e| e.to_string())?;
         m.stream = Some(job);
@@ -616,7 +622,7 @@ pub async fn output_start_record(app: AppHandle) -> Result<OutputView, String> {
             .ffmpeg
             .clone()
             .ok_or_else(|| lens_output::OutputError::FfmpegMissing.to_string())?;
-        let settings = encode_settings(&c, &m.encoders);
+        let settings = encode_settings(&c, &m.encoders, Some(&ffmpeg));
         m.record = Some(
             OutputJob::start_record(&ffmpeg.path, &settings, &path).map_err(|e| e.to_string())?,
         );
@@ -736,7 +742,7 @@ mod tests {
             audio_source: "tone".to_owned(),
             ..OutputConfig::default()
         };
-        let s = encode_settings(&c, &[]);
+        let s = encode_settings(&c, &[], None);
         assert_eq!(s.encoder, Encoder::X264);
         assert_eq!(s.audio, AudioSource::Tone);
         assert_eq!(s.video, VideoSource::Test);

@@ -103,6 +103,8 @@ pub struct EncodeSettings {
     pub video: VideoSource,
     pub audio: AudioSource,
     pub display: String,
+    pub desktop_duplication: bool,
+    pub software: String,
 }
 
 // [OUT-23]
@@ -154,6 +156,12 @@ pub fn build_args(s: &EncodeSettings, sink: &Sink, os: TargetOs) -> Vec<String> 
                     &s.display,
                 ],
             ),
+            TargetOs::Windows if s.desktop_duplication => {
+                let src = format!(
+                    "ddagrab=output_idx=0:framerate={fps}:draw_mouse=1,hwdownload,format=bgra"
+                );
+                push(&mut a, &["-f", "lavfi", "-i", &src]);
+            }
             TargetOs::Windows => push(
                 &mut a,
                 &[
@@ -205,7 +213,7 @@ pub fn build_args(s: &EncodeSettings, sink: &Sink, os: TargetOs) -> Vec<String> 
     push(&mut a, &["-vf", &filter, "-r", &fps]);
 
     let kbps = format!("{}k", s.video_kbps);
-    let buf = format!("{}k", s.video_kbps.saturating_mul(2));
+    let buf = kbps.clone();
     let gop = (s.fps * 2).to_string();
     push(&mut a, &["-c:v", s.encoder.ffmpeg_name()]);
     match s.encoder {
@@ -322,6 +330,22 @@ impl FfProgress {
 pub struct FfmpegInfo {
     pub path: PathBuf,
     pub version: String,
+    pub desktop_duplication: bool,
+}
+
+// [OUT-47]
+fn has_filter(path: &Path, name: &str) -> bool {
+    command(path)
+        .args(["-hide_banner", "-filters"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map(|out| {
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .any(|l| l.split_whitespace().nth(1) == Some(name))
+        })
+        .unwrap_or(false)
 }
 
 pub(crate) fn command(path: &Path) -> Command {
@@ -375,7 +399,12 @@ pub fn locate_ffmpeg(configured: &str) -> Option<FfmpegInfo> {
             .chars()
             .take(40)
             .collect();
-        Some(FfmpegInfo { path, version })
+        let desktop_duplication = cfg!(windows) && has_filter(&path, "ddagrab");
+        Some(FfmpegInfo {
+            path,
+            version,
+            desktop_duplication,
+        })
     })
 }
 
@@ -430,6 +459,8 @@ mod tests {
             video: VideoSource::Test,
             audio: AudioSource::Tone,
             display: ":0.0".to_owned(),
+            desktop_duplication: false,
+            software: String::new(),
         }
     }
 
@@ -443,7 +474,7 @@ mod tests {
     #[test]
     fn debit_et_images_cles() {
         let args = build_args(&settings(), &Sink::Pipe, TargetOs::Linux).join(" ");
-        assert!(args.contains("-b:v 4500k -maxrate 4500k -bufsize 9000k -g 60"));
+        assert!(args.contains("-b:v 4500k -maxrate 4500k -bufsize 4500k -g 60"));
         assert!(args.contains("-c:a aac -b:a 160k"));
     }
 
@@ -461,6 +492,12 @@ mod tests {
                 .join(" ")
                 .contains("-f gdigrab")
         );
+        s.desktop_duplication = true;
+        let dda = build_args(&s, &Sink::Pipe, TargetOs::Windows).join(" ");
+        assert!(dda.contains(
+            "-f lavfi -i ddagrab=output_idx=0:framerate=30:draw_mouse=1,hwdownload,format=bgra"
+        ));
+        assert!(!dda.contains("gdigrab"));
     }
 
     #[test]

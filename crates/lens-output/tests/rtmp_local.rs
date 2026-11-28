@@ -21,6 +21,8 @@ fn settings() -> EncodeSettings {
         video: VideoSource::Test,
         audio: AudioSource::Tone,
         display: String::new(),
+        desktop_duplication: false,
+        software: "Black-Lab LENS test".to_owned(),
     }
 }
 
