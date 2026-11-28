@@ -32,6 +32,7 @@ pub struct OutputManager {
     detected: bool,
     last_error: Option<String>,
     counters: HashMap<String, (u64, u64)>,
+    journal: Option<crate::journal::StreamJournal>,
 }
 
 // [APP-68]
@@ -395,6 +396,12 @@ pub fn spawn_monitor(app: AppHandle) {
                         changed = true;
                     }
 
+                    if let (Some(j), Some(s)) = (m.journal.as_mut(), stream.as_ref()) {
+                        j.write(s);
+                    }
+                    if m.stream.is_none() {
+                        m.journal = None;
+                    }
                     let status = compute_status(&mut m, stream.as_ref(), record.as_ref());
                     (status, changed)
                 };
@@ -506,6 +513,18 @@ pub fn output_clear_key(app: AppHandle) -> Result<OutputView, String> {
     view(&app)
 }
 
+// [APP-125]
+#[tauri::command]
+pub fn output_open_journals(app: AppHandle) -> Result<(), String> {
+    let dir = app
+        .path()
+        .app_log_dir()
+        .map_err(|e| e.to_string())?
+        .join("diffusion");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    open::that_detached(&dir).map_err(|e| e.to_string())
+}
+
 // [APP-82]
 #[tauri::command]
 pub async fn output_start_stream(app: AppHandle) -> Result<OutputView, String> {
@@ -528,6 +547,7 @@ pub async fn output_start_stream(app: AppHandle) -> Result<OutputView, String> {
         });
     }
 
+    let journal_dir = app.path().app_log_dir().ok().map(|d| d.join("diffusion"));
     let job_app = app.clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
         ensure_detected(&job_app, &c.ffmpeg_path);
@@ -548,6 +568,8 @@ pub async fn output_start_stream(app: AppHandle) -> Result<OutputView, String> {
         m.stream = Some(job);
         m.last_error = None;
         m.counters.clear();
+        m.journal = journal_dir
+            .and_then(|dir| crate::journal::StreamJournal::create(&dir, &utc_stamp(), &settings));
         Ok(())
     })
     .await
