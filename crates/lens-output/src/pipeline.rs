@@ -13,7 +13,7 @@ use crate::OutputError;
 use crate::ffmpeg::{EncodeSettings, FfProgress, Sink, TargetOs, build_args, command};
 use crate::flv::FlvReader;
 use crate::hub::TagHub;
-use crate::rtmp::{NetStats, RtmpTarget, publish_loop};
+use crate::rtmp::{NetStats, RtmpTarget, publish_loop, stream_metadata};
 
 const LOG_LINES: usize = 20;
 
@@ -178,8 +178,9 @@ impl OutputJob {
             let net = Arc::new(NetStats::default());
             stats.push((t.label.clone(), net.clone()));
             let (hub, shared) = (hub.clone(), shared.clone());
+            let meta = stream_metadata(settings);
             threads.push(thread::spawn(move || {
-                publish_loop(&t.target, &t.key, &hub, &net, &shared.stop);
+                publish_loop(&t.target, &t.key, &meta, &hub, &net, &shared.stop);
                 drop(t);
             }));
         }

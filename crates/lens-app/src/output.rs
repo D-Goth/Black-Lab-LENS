@@ -303,6 +303,7 @@ fn encode_settings(
         audio,
         display: std::env::var("DISPLAY").unwrap_or_else(|_| ":0.0".to_owned()),
         desktop_duplication: ffmpeg.is_some_and(|f| f.desktop_duplication),
+        software: format!("Black-Lab LENS {}", env!("CARGO_PKG_VERSION")),
     }
 }
 

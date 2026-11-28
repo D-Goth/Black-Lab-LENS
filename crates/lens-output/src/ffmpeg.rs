@@ -104,6 +104,7 @@ pub struct EncodeSettings {
     pub audio: AudioSource,
     pub display: String,
     pub desktop_duplication: bool,
+    pub software: String,
 }
 
 // [OUT-23]
@@ -459,6 +460,7 @@ mod tests {
             audio: AudioSource::Tone,
             display: ":0.0".to_owned(),
             desktop_duplication: false,
+            software: String::new(),
         }
     }
 
