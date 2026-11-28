@@ -498,7 +498,7 @@ Attend l'acceptation (connexion puis publication) ; un `onStatus` d'erreur (ex. 
 
 ### [OUT-17] Publication
 **Fichier** : `crates/lens-output/src/rtmp.rs`
-`connect` → `createStream` → `publish` avec la clé, puis chaque bloc FLV audio/vidéo est envoyé avec son horodatage. Entre deux blocs, LENS lit sans attendre les messages du serveur (accusés de réception, ping). **La clé n'existe qu'en mémoire, dans ce thread.**
+`connect` → `createStream` → `publish` avec la clé. LENS ne s'abonne au flux qu'une fois la publication acceptée : rien ne s'accumule pendant la connexion, donc aucune rafale envoyée d'un coup au démarrage (Twitch Inspector la signalait comme « unstable »). Ensuite, chaque bloc FLV audio/vidéo est envoyé avec son horodatage. Entre deux blocs, LENS lit sans attendre les messages du serveur (accusés de réception, ping). **La clé n'existe qu'en mémoire, dans ce thread.**
 ```rust
 FlvTag::VIDEO => p.session.publish_video_data(Bytes::from(tag.data), ts, false),
 FlvTag::AUDIO => p.session.publish_audio_data(Bytes::from(tag.data), ts, false),
@@ -530,7 +530,7 @@ Tuyau vers LENS (diffusion) ou fichier MKV (enregistrement).
 
 ### [OUT-24] Arguments FFmpeg
 **Fichier** : `crates/lens-output/src/ffmpeg.rs`
-Construit la commande : progression sur `stderr`, sources, mise à l'échelle, débit constant (`-b:v = -maxrate`, tampon = 2×), image clé toutes les 2 s (exigé par Twitch), AAC 48 kHz stéréo, sortie FLV sur `pipe:1`. **Aucune adresse ni clé dans les arguments** (testé).
+Construit la commande : progression sur `stderr`, sources, mise à l'échelle, débit constant (`-b:v = -maxrate = -bufsize`, tampon d'une seconde comme OBS : un tampon plus grand laisse passer des pointes que Twitch signale comme débit trop élevé), image clé toutes les 2 s (exigé par Twitch), AAC 48 kHz stéréo, sortie FLV sur `pipe:1`. **Aucune adresse ni clé dans les arguments** (testé).
 ```rust
 push(&mut a, &["-b:v", &kbps, "-maxrate", &kbps, "-bufsize", &buf, "-g", &gop, "-keyint_min", &gop]);
 ```
@@ -624,6 +624,13 @@ Vide la liste des abonnés : leurs canaux se ferment et les threads de publicati
 Boucle autour de `[OUT-17]` : si la connexion tombe, on réessaie après 5, 5, 10, 10 puis 30 s, tant que le stream n'est pas arrêté. Chaque tentative incrémente `reconnects` et garde le dernier message d'erreur pour l'interface. Les horodatages sont recalés à chaque session pour que le serveur reparte de zéro proprement.
 ```rust
 pub fn publish_loop(target: &RtmpTarget, stream_key: &str, hub: &TagHub, stats: &Arc<NetStats>, stop: &AtomicBool)
+```
+
+### [OUT-47] Capture d'écran Windows par la carte graphique
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Vérifie si FFmpeg contient le filtre `ddagrab` (Desktop Duplication, FFmpeg 6 et plus). Si oui, l'écran est capturé par la carte graphique, comme OBS, au lieu de `gdigrab` qui passe par le processeur et n'arrive pas à tenir 1080p60 (images irrégulières → « Unstable » dans Twitch Inspector).
+```rust
+ddagrab=output_idx=0:framerate=60:draw_mouse=1,hwdownload,format=bgra
 ```
 
 ### [OUT-45] `StreamTarget`

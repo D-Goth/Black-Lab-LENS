@@ -21,6 +21,7 @@ fn settings() -> EncodeSettings {
         video: VideoSource::Test,
         audio: AudioSource::Tone,
         display: String::new(),
+        desktop_duplication: false,
     }
 }
 

@@ -544,7 +544,7 @@ function renderOutput(v) {
   document.getElementById("out-recdir").value = s.record_dir;
   document.getElementById("out-ffmpeg").value = s.ffmpeg_path;
   document.getElementById("out-ffmpeg-state").textContent = v.ffmpeg
-    ? `FFmpeg ${v.ffmpeg.version} trouvé · ${v.encoders.length} encodeur(s) utilisable(s)`
+    ? `FFmpeg ${v.ffmpeg.version} trouvé · ${v.encoders.length} encodeur(s) utilisable(s)${v.ffmpeg.desktop_duplication ? " · capture d'écran par la carte graphique" : ""}`
     : v.detected ? "FFmpeg introuvable : installe-le ou indique son chemin." : "Détection…";
   setLiveButtons(v.streaming, v.recording);
   if (v.error) showBanner(v.error);

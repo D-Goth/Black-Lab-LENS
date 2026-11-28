@@ -14,7 +14,7 @@ use rml_rtmp::sessions::{
 use rml_rtmp::time::RtmpTimestamp;
 
 use crate::flv::FlvTag;
-use crate::hub::{Subscription, TagHub};
+use crate::hub::TagHub;
 use crate::{OutputError, validate_server_url};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -328,7 +328,7 @@ fn status_code(detail: &str) -> String {
 fn publish_session(
     target: &RtmpTarget,
     stream_key: &str,
-    sub: Subscription,
+    hub: &TagHub,
     stats: &Arc<NetStats>,
     stop: &AtomicBool,
 ) -> Result<(), OutputError> {
@@ -362,6 +362,9 @@ fn publish_session(
         .map_err(protocol)?;
     p.send(request)?;
     p.wait_for(|e| matches!(e, ClientSessionEvent::PublishRequestAccepted))?;
+    let Some(sub) = hub.subscribe(crate::hub::DEFAULT_CAPACITY) else {
+        return Ok(());
+    };
     stats.connected.store(true, Ordering::Relaxed);
     stats.set_error(None);
 
@@ -435,10 +438,10 @@ pub fn publish_loop(
 ) {
     let mut attempt = 0usize;
     while !stop.load(Ordering::Relaxed) {
-        let Some(sub) = hub.subscribe(crate::hub::DEFAULT_CAPACITY) else {
+        if hub.is_closed() {
             return;
-        };
-        match publish_session(target, stream_key, sub, stats, stop) {
+        }
+        match publish_session(target, stream_key, hub, stats, stop) {
             Ok(()) => return,
             Err(err) => {
                 stats.connected.store(false, Ordering::Relaxed);
