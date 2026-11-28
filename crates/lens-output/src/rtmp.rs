@@ -72,6 +72,9 @@ pub struct NetStats {
     pub bytes_sent: AtomicU64,
     pub blocked_ns: AtomicU64,
     pub last_timestamp_ms: AtomicU64,
+    pub video_ts_ms: AtomicU64,
+    pub audio_ts_ms: AtomicU64,
+    pub skipped_tags: AtomicU64,
     pub connected: AtomicBool,
     pub reconnects: AtomicU64,
     pub last_error: Mutex<Option<String>>,
@@ -408,6 +411,7 @@ fn publish_session(
         }
         if waiting_keyframe {
             if !tag.is_keyframe() {
+                stats.skipped_tags.fetch_add(1, Ordering::Relaxed);
                 continue;
             }
             waiting_keyframe = false;
@@ -421,6 +425,12 @@ fn publish_session(
         stats
             .last_timestamp_ms
             .store(u64::from(tag.timestamp), Ordering::Relaxed);
+        let sent = if tag.kind == FlvTag::VIDEO {
+            &stats.video_ts_ms
+        } else {
+            &stats.audio_ts_ms
+        };
+        sent.store(u64::from(ts), Ordering::Relaxed);
         if let Err(e) = p.receive(false) {
             break Err(e);
         }

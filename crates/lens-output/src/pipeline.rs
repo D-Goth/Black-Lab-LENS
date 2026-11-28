@@ -56,6 +56,9 @@ pub struct TargetSnapshot {
     pub sent_bytes: u64,
     pub blocked_ns: u64,
     pub reconnects: u64,
+    pub video_ts_ms: u64,
+    pub audio_ts_ms: u64,
+    pub skipped_tags: u64,
     pub error: Option<String>,
 }
 
@@ -269,6 +272,9 @@ impl OutputJob {
                     sent_bytes: n.bytes_sent.load(Ordering::Relaxed),
                     blocked_ns: n.blocked_ns.load(Ordering::Relaxed),
                     reconnects: n.reconnects.load(Ordering::Relaxed),
+                    video_ts_ms: n.video_ts_ms.load(Ordering::Relaxed),
+                    audio_ts_ms: n.audio_ts_ms.load(Ordering::Relaxed),
+                    skipped_tags: n.skipped_tags.load(Ordering::Relaxed),
                     error: n.last_error.lock().ok().and_then(|e| e.clone()),
                 })
                 .collect(),

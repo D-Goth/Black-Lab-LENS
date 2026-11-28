@@ -723,6 +723,7 @@ async function initOutput() {
     const v = await call("output_save", { settings: readOutputForm() });
     if (v) renderOutput(v);
   });
+  document.getElementById("out-journals").addEventListener("click", () => call("output_open_journals"));
   document.getElementById("out-targets").addEventListener("change", async () => {
     const v = await call("output_save", { settings: readOutputForm() });
     renderOutput(v || await call("output_state"));

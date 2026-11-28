@@ -2043,6 +2043,18 @@ Vérifie que la sortie existe, enregistre puis resynchronise l'audio.
 **Fichier** : `crates/lens-app/ui/app.js`
 Vumètres des quatre bus (`bus:A1`… dans l'événement `lens://audio`), case « Casque (A1) » et choix de la sortie.
 
+### [APP-123] `StreamJournal`
+**Fichier** : `crates/lens-app/src/journal.rs`
+Journal de diffusion : un fichier CSV par stream dans le dossier des journaux de LENS (`…/logs/diffusion`), les 10 derniers sont gardés. En-tête : réglages (définition, débits, encodeur, sources), jamais la clé ni l'adresse.
+
+### [APP-124] Ligne du journal
+**Fichier** : `crates/lens-app/src/journal.rs`
+Chaque seconde et par destination : images/s et vitesse de FFmpeg, images perdues, connexion, débit réellement envoyé, horodatage vidéo et audio envoyé, paquets ignorés en attendant une image clé, reconnexions. Si l'horodatage avance moins vite que `temps_s` alors que le débit grimpe, c'est l'encodage ou la capture qui prend du retard ; si l'horodatage suit mais que le débit fait des pics, c'est l'envoi.
+
+### [APP-125] Commande `output_open_journals`
+**Fichier** : `crates/lens-app/src/output.rs`
+Ouvre le dossier des journaux (bouton « Journaux de diffusion » dans Paramètres › Diffusion).
+
 ### Sécurité de la fenêtre (`tauri.conf.json` et `capabilities/default.json`)
 - **CSP stricte** : scripts et styles uniquement depuis l'application (`'self'`), aucun script en ligne, aucune ressource externe (pas de polices Google, pas de CDN, donc aucun appel réseau caché).
 - **Permissions** : la fenêtre n'a que `core:default`. Pas d'accès au système de fichiers, au shell ni au réseau depuis l'interface ; tout passe par les commandes Rust listées dans `[APP-01]`.

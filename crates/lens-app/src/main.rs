@@ -3,6 +3,7 @@
 mod audio;
 mod catalog;
 mod commands;
+mod journal;
 mod output;
 mod platforms;
 mod state;
@@ -68,6 +69,7 @@ fn main() -> anyhow::Result<()> {
             output::output_set_key,
             output::output_clear_key,
             output::output_start_stream,
+            output::output_open_journals,
             output::output_stop_stream,
             output::output_start_record,
             output::output_stop_record
