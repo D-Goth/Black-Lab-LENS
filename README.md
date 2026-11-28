@@ -43,6 +43,8 @@ cargo run -p lens-app
 cargo test --workspace
 ```
 
+Pour diffuser ou enregistrer, LENS a besoin de **FFmpeg** (`sudo apt install ffmpeg` sous Kubuntu, voir `docs/DIFFUSION.md` pour Windows).
+
 La configuration est enregistrée dans `~/.config/fr.black-lab.lens/config.json` (Linux) ou `%APPDATA%\fr.black-lab.lens\config.json` (Windows).
 
 Cibles : Linux (Kubuntu) et Windows.
@@ -51,6 +53,7 @@ Cibles : Linux (Kubuntu) et Windows.
 
 - Feuille de route et jalons : [`docs/ROADMAP.md`](docs/ROADMAP.md)
 - Connecter Twitch : [`docs/TWITCH.md`](docs/TWITCH.md)
+- Diffuser (version de test) : [`docs/DIFFUSION.md`](docs/DIFFUSION.md)
 - Codes de référence du code source : [`docs/REFERENCES.md`](docs/REFERENCES.md)
 
 ## Licence

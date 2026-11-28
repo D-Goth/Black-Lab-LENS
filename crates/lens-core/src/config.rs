@@ -23,6 +23,44 @@ pub struct UserConfig {
     pub modules: BTreeMap<String, ModuleConfig>,
     pub platforms: PlatformsConfig,
     pub audio: AudioConfig,
+    pub output: OutputConfig,
+}
+
+// [COR-18]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OutputConfig {
+    pub service: String,
+    pub server: String,
+    pub video_source: String,
+    pub audio_source: String,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub encoder: String,
+    pub video_kbps: u32,
+    pub audio_kbps: u32,
+    pub record_dir: String,
+    pub ffmpeg_path: String,
+}
+
+impl Default for OutputConfig {
+    fn default() -> Self {
+        Self {
+            service: "twitch".to_owned(),
+            server: String::new(),
+            video_source: "test".to_owned(),
+            audio_source: "mic".to_owned(),
+            width: 1920,
+            height: 1080,
+            fps: 60,
+            encoder: "auto".to_owned(),
+            video_kbps: 6000,
+            audio_kbps: 160,
+            record_dir: String::new(),
+            ffmpeg_path: String::new(),
+        }
+    }
 }
 
 // [COR-16]
@@ -96,6 +134,7 @@ impl Default for UserConfig {
             modules: BTreeMap::new(),
             platforms: PlatformsConfig::default(),
             audio: AudioConfig::default(),
+            output: OutputConfig::default(),
         }
     }
 }

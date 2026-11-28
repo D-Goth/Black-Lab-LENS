@@ -21,6 +21,7 @@
   </nav>
   <div class="spacer"></div>
   <span class="pill" id="aura-status">Aura · BLAST non connecté</span>
+  <span class="pill on-air live-timer" id="live-pill" hidden></span>
   <button type="button" class="btn primary" id="btn-stream">Commencer le stream</button>
   <button type="button" class="btn" id="btn-rec">Enregistrer</button>
 </header>
@@ -101,6 +102,64 @@
       </div>
       <p class="banner" id="readonly" hidden>Ta configuration a été créée par une version plus récente de LENS. Elle est laissée intacte et rien n'est sauvegardé pendant cette session.</p>
     </section>
+    <section class="panel" id="output-panel">
+      <h1>Diffusion</h1>
+      <p class="muted">Où et comment LENS envoie ton stream. La clé de stream est rangée dans le trousseau du système et n'apparaît jamais dans une ligne de commande.</p>
+      <div class="form-grid">
+        <h2 class="form-title">Service</h2>
+        <label for="out-service">Service</label>
+        <select id="out-service"></select>
+        <label for="out-server">Serveur</label>
+        <input id="out-server" type="text" spellcheck="false" autocomplete="off" maxlength="512">
+        <label for="out-key">Clé de stream</label>
+        <div class="inline">
+          <input id="out-key" type="password" spellcheck="false" autocomplete="off" maxlength="256" placeholder="Colle ta clé de stream">
+          <button type="button" class="btn" id="out-key-save">Enregistrer la clé</button>
+          <button type="button" class="btn" id="out-key-clear" hidden>Supprimer</button>
+        </div>
+        <span></span><span class="muted small" id="out-key-hint"></span>
+
+        <h2 class="form-title">Vidéo</h2>
+        <label for="out-video">Source</label>
+        <select id="out-video">
+          <option value="test">Mire de test</option>
+          <option value="screen">Écran entier (X11 ou Windows)</option>
+        </select>
+        <label for="out-res">Résolution de sortie</label>
+        <select id="out-res"></select>
+        <label for="out-fps">Images par seconde</label>
+        <select id="out-fps"><option value="30">30</option><option value="60">60</option></select>
+        <label for="out-encoder">Encodeur</label>
+        <select id="out-encoder"></select>
+        <label for="out-vkbps">Débit vidéo (kb/s)</label>
+        <input id="out-vkbps" type="number" min="500" max="20000" step="100">
+
+        <h2 class="form-title">Audio</h2>
+        <label for="out-audio">Source</label>
+        <select id="out-audio">
+          <option value="mic">Micro par défaut</option>
+          <option value="tone">Bip de test (440 Hz)</option>
+          <option value="none">Aucun son</option>
+        </select>
+        <label for="out-akbps">Débit audio (kb/s)</label>
+        <select id="out-akbps"></select>
+
+        <h2 class="form-title">Enregistrement et FFmpeg</h2>
+        <label for="out-recdir">Dossier d'enregistrement</label>
+        <input id="out-recdir" type="text" spellcheck="false" autocomplete="off" maxlength="1024" placeholder="Dossier Vidéos par défaut">
+        <label for="out-ffmpeg">Chemin de FFmpeg</label>
+        <div class="inline">
+          <input id="out-ffmpeg" type="text" spellcheck="false" autocomplete="off" maxlength="1024" placeholder="Automatique (PATH ou à côté de LENS)">
+          <button type="button" class="btn" id="out-detect">Détecter</button>
+        </div>
+        <span></span><span class="muted small" id="out-ffmpeg-state"></span>
+      </div>
+      <div class="inline">
+        <button type="button" class="btn primary" id="out-save">Enregistrer les réglages</button>
+        <span class="muted small" id="out-saved"></span>
+      </div>
+    </section>
+
     <section class="panel">
       <h1>Comptes et plateformes</h1>
       <p class="muted">Une seule connexion par plateforme : chat, statistiques et Gamebar lisent ces comptes. Les jetons sont rangés dans le trousseau du système, jamais en clair.</p>

@@ -22,6 +22,7 @@ tauri = { version = "2", features = [] }
 lens-audio.workspace = true
 lens-core.workspace = true
 lens-modules.workspace = true
+lens-output.workspace = true
 lens-platforms.workspace = true
 open.workspace = true
 reqwest.workspace = true

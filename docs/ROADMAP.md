@@ -8,7 +8,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 | **v0.2 — Comptes et plateformes** | Connexion Twitch, YouTube, Kick ; chat, stats et événements réels ; Gamebar branchée | En cours |
 | **v0.3 — Audio** | Mélangeur multi-bus, entrées réelles et virtuelles, vumètres, LUFS | En cours |
 | **v0.4 — Rendu et scènes** | Composition GPU, sources, aperçu/programme, mode studio, transitions | À venir |
-| **v0.5 — Diffusion et enregistrement** | Encodage matériel, RTMP/SRT, multi-diffusion, enregistrement, vraies métriques de la Status Bar | À venir |
+| **v0.5 — Diffusion et enregistrement** | Encodage matériel, RTMP/SRT, multi-diffusion, enregistrement, vraies métriques de la Status Bar | En cours (version de test) |
 | **v0.6 — Entrées et dessin** | Clavier/souris/manettes, Input Display, Surface de dessin, raccourcis globaux | À venir |
 | **v0.7 — Aura** | Liaison avec BLAST Broadcaster | À venir |
 | **v1.0 — Stabilisation** | Refactorisation, performances, modules restants, vérification de mise à jour, dévoilement | À venir |
@@ -54,6 +54,23 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [ ] Entrées virtuelles (son du bureau, d'une application, BLAST via Aura)
 - [ ] Choix du rôle d'une entrée (Micro / Ligne)
 - [ ] Moniteur visuel : spectre et goniomètre
+
+## v0.5 — Diffusion et enregistrement (version de test)
+
+- [x] Services Twitch (serveur auto), YouTube (RTMPS), Kick, Personnalisé
+- [x] Clé de stream dans le trousseau, jamais dans une ligne de commande ni dans config.json
+- [x] FFmpeg pour l'encodage (NVENC, Quick Sync, AMF, VA-API, x264 détectés en vrai)
+- [x] Publication RTMP / RTMPS faite par LENS en Rust (FLV → rml_rtmp)
+- [x] Mire de test ou écran entier, micro / bip / silence
+- [x] Enregistrement MKV
+- [x] Status Bar : ENC, DROP, NET, CONG réels
+- [x] Testé de bout en bout vers un serveur RTMP local (diffusion et enregistrement)
+- [ ] Testé vers Twitch / YouTube / Kick pour de vrai (Kubuntu et Windows)
+- [ ] Capture d'écran sous Wayland (portail PipeWire)
+- [ ] Reconnexion automatique
+- [ ] CPU / GPU / RAM dans la Status Bar
+- [ ] Multi-diffusion (plusieurs services en même temps)
+- [ ] Flux venant du rendu des scènes (v0.4)
 
 ## Règle anti-éparpillement
 

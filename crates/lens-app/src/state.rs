@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use lens_audio::{ChannelRole, ChannelStrip};
-use lens_core::{StripConfig, UserConfig, is_valid_client_id};
+use lens_core::{OutputConfig, StripConfig, UserConfig, is_valid_client_id};
 use lens_modules::{Capability, ModuleState, Registry};
 use serde::Serialize;
 
@@ -188,6 +188,18 @@ impl AppState {
     pub fn remove_audio_input(&mut self, id: &str) -> Result<(), String> {
         self.config.audio.inputs.retain(|i| i != id);
         self.config.audio.strips.remove(id);
+        self.save()
+    }
+
+    // [APP-65]
+    pub fn output_config(&self) -> OutputConfig {
+        self.config.output.clone()
+    }
+
+    // [APP-66]
+    pub fn set_output_config(&mut self, output: OutputConfig) -> Result<(), String> {
+        crate::output::validate_config(&output)?;
+        self.config.output = output;
         self.save()
     }
 

@@ -178,16 +178,8 @@ function renderStudioDemo() {
 
   document.getElementById("metrics").replaceChildren(
     ...["CPU", "GPU", "RAM", "ENC", "DROP", "NET", "CONG"].map((id) =>
-      el("div", { class: "metric mono" }, [el("b", { text: id }), el("span", { class: "muted", text: "—" })])),
+      el("div", { class: "metric mono" }, [el("b", { text: id }), el("span", { class: "muted", id: `m-${id}`, text: "—" })])),
   );
-
-  let live = false;
-  const stream = document.getElementById("btn-stream");
-  stream.addEventListener("click", () => {
-    live = !live;
-    stream.textContent = live ? "Arrêter le stream" : "Commencer le stream";
-    stream.className = live ? "btn danger" : "btn primary";
-  });
 }
 
 const PLATFORM_BADGE = { twitch: ["T", "pf pf-twitch"], youtube: ["Y", "pf pf-youtube"], kick: ["K", "pf pf-kick"] };
@@ -390,6 +382,159 @@ async function initAudio() {
   renderMixer(await call("audio_state"));
 }
 
+const out = { view: null, streaming: false, recording: false };
+
+function fillSelect(id, items, selected) {
+  const select = document.getElementById(id);
+  select.replaceChildren(...items.map(([value, label]) => el("option", { value: String(value), text: label })));
+  select.value = String(selected);
+}
+
+// [APP-86]
+function renderOutput(v) {
+  if (!v) return;
+  out.view = v;
+  const s = v.settings;
+  fillSelect("out-service", v.services.map((x) => [x.key, x.label]), s.service);
+  const svc = v.services.find((x) => x.key === s.service);
+  const server = document.getElementById("out-server");
+  server.value = s.server;
+  server.placeholder = svc && svc.server ? `Automatique : ${svc.server}` : "rtmp(s)://… copié depuis le tableau de bord";
+  document.getElementById("out-key-hint").textContent = v.key_hint
+    ? `Clé enregistrée dans le trousseau : ${v.key_hint}`
+    : "Aucune clé enregistrée pour ce service.";
+  document.getElementById("out-key-clear").hidden = !v.key_hint;
+  fillSelect("out-video", [["test", "Mire de test"], ["screen", "Écran entier (X11 ou Windows)"]], s.video_source);
+  fillSelect("out-res", v.resolutions.map((r) => [r, r.replace("x", " × ")]), `${s.width}x${s.height}`);
+  fillSelect("out-fps", [[30, "30"], [60, "60"]], s.fps);
+  fillSelect("out-encoder", [["auto", "Automatique (meilleur disponible)"], ...v.encoders.map((e) => [e.key, e.label])],
+    v.encoders.some((e) => e.key === s.encoder) ? s.encoder : "auto");
+  document.getElementById("out-vkbps").value = s.video_kbps;
+  fillSelect("out-audio", [["mic", "Micro par défaut"], ["tone", "Bip de test (440 Hz)"], ["none", "Aucun son"]], s.audio_source);
+  fillSelect("out-akbps", v.audio_kbps.map((k) => [k, String(k)]), s.audio_kbps);
+  document.getElementById("out-recdir").value = s.record_dir;
+  document.getElementById("out-ffmpeg").value = s.ffmpeg_path;
+  document.getElementById("out-ffmpeg-state").textContent = v.ffmpeg
+    ? `FFmpeg ${v.ffmpeg.version} trouvé · ${v.encoders.length} encodeur(s) utilisable(s)`
+    : v.detected ? "FFmpeg introuvable : installe-le ou indique son chemin." : "Détection…";
+  setLiveButtons(v.streaming, v.recording);
+  if (v.error) showBanner(v.error);
+}
+
+function readOutputForm() {
+  const [w, h] = document.getElementById("out-res").value.split("x").map(Number);
+  return {
+    service: document.getElementById("out-service").value,
+    server: document.getElementById("out-server").value.trim(),
+    video_source: document.getElementById("out-video").value,
+    audio_source: document.getElementById("out-audio").value,
+    width: w,
+    height: h,
+    fps: Number(document.getElementById("out-fps").value),
+    encoder: document.getElementById("out-encoder").value,
+    video_kbps: Number(document.getElementById("out-vkbps").value),
+    audio_kbps: Number(document.getElementById("out-akbps").value),
+    record_dir: document.getElementById("out-recdir").value.trim(),
+    ffmpeg_path: document.getElementById("out-ffmpeg").value.trim(),
+  };
+}
+
+function formatUptime(s) {
+  const h = String(Math.floor(s / 3600)).padStart(2, "0");
+  const m = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+  const sec = String(s % 60).padStart(2, "0");
+  return `${h}:${m}:${sec}`;
+}
+
+// [APP-87]
+function setLiveButtons(streaming, recording) {
+  out.streaming = streaming;
+  out.recording = recording;
+  const stream = document.getElementById("btn-stream");
+  stream.textContent = streaming ? "Arrêter le stream" : "Commencer le stream";
+  stream.className = streaming ? "btn danger" : "btn primary";
+  const rec = document.getElementById("btn-rec");
+  rec.textContent = recording ? "Arrêter l'enregistrement" : "Enregistrer";
+  rec.className = recording ? "btn danger" : "btn";
+  if (!streaming && !recording) {
+    document.getElementById("live-pill").hidden = true;
+    for (const id of ["ENC", "DROP", "NET", "CONG"]) setMetric(id, "—", "");
+  }
+}
+
+function setMetric(id, text, level) {
+  const node = document.getElementById(`m-${id}`);
+  if (!node) return;
+  node.textContent = text;
+  node.className = level || "muted";
+}
+
+function level(value, warn, bad) {
+  return value >= bad ? "bad" : value >= warn ? "warn" : "good";
+}
+
+// [APP-88]
+function onOutputStatus(s) {
+  if (s.streaming !== out.streaming || s.recording !== out.recording) setLiveButtons(s.streaming, s.recording);
+  const pill = document.getElementById("live-pill");
+  pill.hidden = !(s.streaming || s.recording);
+  const parts = [];
+  if (s.streaming) parts.push(`${s.connected ? "LIVE" : "Connexion…"} ${formatUptime(s.uptime_s)}`);
+  if (s.recording) parts.push(`REC ${formatUptime(s.record_uptime_s)}`);
+  pill.textContent = parts.join(" · ");
+  setMetric("ENC", `${dbf.format(s.enc_pct)} %`, level(s.enc_pct, 15, 50));
+  setMetric("DROP", `${dbf.format(s.drop_pct)} %`, level(s.drop_pct, 15, 50));
+  setMetric("NET", s.streaming ? `${nf.format(Math.round(s.net_kbps))} kb/s` : "—", s.streaming ? "good" : "muted");
+  setMetric("CONG", s.streaming ? `${dbf.format(s.cong_pct)} %` : "—", s.streaming ? level(s.cong_pct, 25, 60) : "muted");
+  if (s.error) showBanner(s.error);
+}
+
+// [APP-89]
+async function initOutput() {
+  const ev = window.__TAURI__ && window.__TAURI__.event;
+  if (ev) {
+    ev.listen("lens://output", (msg) => onOutputStatus(msg.payload));
+    ev.listen("lens://output-changed", async () => renderOutput(await call("output_state")));
+  }
+  const run = async (command, args) => renderOutput(await call(command, args));
+  document.getElementById("out-save").addEventListener("click", async () => {
+    const v = await call("output_save", { settings: readOutputForm() });
+    if (v) {
+      renderOutput(v);
+      document.getElementById("out-saved").textContent = "Réglages enregistrés.";
+      setTimeout(() => { document.getElementById("out-saved").textContent = ""; }, 2500);
+    }
+  });
+  document.getElementById("out-service").addEventListener("change", async () => {
+    const v = await call("output_save", { settings: { ...readOutputForm(), server: "" } });
+    if (v) renderOutput(v);
+  });
+  document.getElementById("out-key-save").addEventListener("click", async () => {
+    const input = document.getElementById("out-key");
+    const v = await call("output_set_key", { key: input.value });
+    if (v) { input.value = ""; renderOutput(v); }
+  });
+  document.getElementById("out-key-clear").addEventListener("click", () => run("output_clear_key"));
+  document.getElementById("out-detect").addEventListener("click", async () => {
+    document.getElementById("out-ffmpeg-state").textContent = "Détection…";
+    const saved = await call("output_save", { settings: readOutputForm() });
+    if (saved) renderOutput(await call("output_detect"));
+  });
+  const streamBtn = document.getElementById("btn-stream");
+  streamBtn.addEventListener("click", async () => {
+    streamBtn.disabled = true;
+    await run(out.streaming ? "output_stop_stream" : "output_start_stream");
+    streamBtn.disabled = false;
+  });
+  const recBtn = document.getElementById("btn-rec");
+  recBtn.addEventListener("click", async () => {
+    recBtn.disabled = true;
+    await run(out.recording ? "output_stop_record" : "output_start_record");
+    recBtn.disabled = false;
+  });
+  renderOutput(await call("output_state"));
+}
+
 // [APP-25]
 async function main() {
   for (const tab of document.querySelectorAll(".tab")) {
@@ -409,6 +554,7 @@ async function main() {
   applyState(await call("get_state"));
   renderTwitch(await call("platforms_status"));
   await initAudio();
+  await initOutput();
 }
 
 main();

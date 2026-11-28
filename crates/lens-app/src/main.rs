@@ -3,6 +3,7 @@
 mod audio;
 mod catalog;
 mod commands;
+mod output;
 mod platforms;
 mod state;
 
@@ -23,6 +24,9 @@ fn main() -> anyhow::Result<()> {
             let (sink, rx) = tokio::sync::mpsc::unbounded_channel();
             app.manage(tokio::sync::Mutex::new(PlatformManager::new(sink)));
             platforms::spawn_forwarder(app.handle().clone(), rx);
+
+            app.manage(Mutex::new(output::OutputManager::default()));
+            output::spawn_monitor(app.handle().clone());
 
             app.manage(Mutex::new(audio::AudioManager::default()));
             audio::spawn_meter(app.handle().clone());
@@ -48,7 +52,16 @@ fn main() -> anyhow::Result<()> {
             audio::audio_set_mute,
             audio::audio_set_route,
             audio::audio_add_input,
-            audio::audio_remove_input
+            audio::audio_remove_input,
+            output::output_state,
+            output::output_detect,
+            output::output_save,
+            output::output_set_key,
+            output::output_clear_key,
+            output::output_start_stream,
+            output::output_stop_stream,
+            output::output_start_record,
+            output::output_stop_record
         ])
         .run(tauri::generate_context!())?;
     Ok(())

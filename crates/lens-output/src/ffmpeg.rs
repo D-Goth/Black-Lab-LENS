@@ -1,0 +1,512 @@
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use serde::{Deserialize, Serialize};
+
+// [OUT-18]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Encoder {
+    Nvenc,
+    Qsv,
+    Amf,
+    Vaapi,
+    X264,
+}
+
+impl Encoder {
+    pub const PREFERENCE: [Encoder; 5] = [
+        Encoder::Nvenc,
+        Encoder::Qsv,
+        Encoder::Amf,
+        Encoder::Vaapi,
+        Encoder::X264,
+    ];
+
+    pub fn ffmpeg_name(self) -> &'static str {
+        match self {
+            Encoder::Nvenc => "h264_nvenc",
+            Encoder::Qsv => "h264_qsv",
+            Encoder::Amf => "h264_amf",
+            Encoder::Vaapi => "h264_vaapi",
+            Encoder::X264 => "libx264",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Encoder::Nvenc => "NVIDIA NVENC H.264 (GPU)",
+            Encoder::Qsv => "Intel Quick Sync H.264 (GPU)",
+            Encoder::Amf => "AMD AMF H.264 (GPU)",
+            Encoder::Vaapi => "VA-API H.264 (GPU Linux)",
+            Encoder::X264 => "x264 (processeur)",
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Encoder::Nvenc => "nvenc",
+            Encoder::Qsv => "qsv",
+            Encoder::Amf => "amf",
+            Encoder::Vaapi => "vaapi",
+            Encoder::X264 => "x264",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        Encoder::PREFERENCE.into_iter().find(|e| e.key() == raw)
+    }
+}
+
+// [OUT-19]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VideoSource {
+    Test,
+    Screen,
+}
+
+// [OUT-20]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AudioSource {
+    Microphone(Option<String>),
+    Tone,
+    Silence,
+}
+
+// [OUT-21]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetOs {
+    Linux,
+    Windows,
+}
+
+impl TargetOs {
+    pub fn current() -> Self {
+        if cfg!(windows) {
+            TargetOs::Windows
+        } else {
+            TargetOs::Linux
+        }
+    }
+}
+
+// [OUT-22]
+#[derive(Debug, Clone, PartialEq)]
+pub struct EncodeSettings {
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub video_kbps: u32,
+    pub audio_kbps: u32,
+    pub encoder: Encoder,
+    pub video: VideoSource,
+    pub audio: AudioSource,
+    pub display: String,
+}
+
+// [OUT-23]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Sink {
+    Pipe,
+    File(PathBuf),
+}
+
+fn push(args: &mut Vec<String>, items: &[&str]) {
+    args.extend(items.iter().map(|s| (*s).to_owned()));
+}
+
+// [OUT-24]
+pub fn build_args(s: &EncodeSettings, sink: &Sink, os: TargetOs) -> Vec<String> {
+    let mut a = Vec::new();
+    push(
+        &mut a,
+        &[
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-nostats",
+            "-progress",
+            "pipe:2",
+        ],
+    );
+    if s.encoder == Encoder::Vaapi {
+        push(&mut a, &["-vaapi_device", "/dev/dri/renderD128"]);
+    }
+
+    let fps = s.fps.to_string();
+    match s.video {
+        VideoSource::Test => {
+            let src = format!("testsrc2=size={}x{}:rate={}", s.width, s.height, s.fps);
+            push(&mut a, &["-re", "-f", "lavfi", "-i", &src]);
+        }
+        VideoSource::Screen => match os {
+            TargetOs::Linux => push(
+                &mut a,
+                &[
+                    "-f",
+                    "x11grab",
+                    "-framerate",
+                    &fps,
+                    "-draw_mouse",
+                    "1",
+                    "-i",
+                    &s.display,
+                ],
+            ),
+            TargetOs::Windows => push(
+                &mut a,
+                &[
+                    "-f",
+                    "gdigrab",
+                    "-framerate",
+                    &fps,
+                    "-draw_mouse",
+                    "1",
+                    "-i",
+                    "desktop",
+                ],
+            ),
+        },
+    }
+
+    let silence = "anullsrc=channel_layout=stereo:sample_rate=48000";
+    match (&s.audio, os) {
+        (AudioSource::Tone, _) => push(
+            &mut a,
+            &[
+                "-re",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=48000",
+            ],
+        ),
+        (AudioSource::Microphone(_), TargetOs::Linux) => {
+            push(&mut a, &["-f", "pulse", "-i", "default"])
+        }
+        (AudioSource::Microphone(Some(name)), TargetOs::Windows) => {
+            let device = format!("audio={name}");
+            push(&mut a, &["-f", "dshow", "-i", &device]);
+        }
+        (AudioSource::Microphone(None), TargetOs::Windows) | (AudioSource::Silence, _) => {
+            push(&mut a, &["-re", "-f", "lavfi", "-i", silence]);
+        }
+    }
+
+    push(&mut a, &["-map", "0:v:0", "-map", "1:a:0"]);
+
+    let scale = format!("scale={}:{}:flags=bicubic", s.width, s.height);
+    let filter = if s.encoder == Encoder::Vaapi {
+        format!("{scale},format=nv12,hwupload")
+    } else {
+        format!("{scale},format=yuv420p")
+    };
+    push(&mut a, &["-vf", &filter, "-r", &fps]);
+
+    let kbps = format!("{}k", s.video_kbps);
+    let buf = format!("{}k", s.video_kbps.saturating_mul(2));
+    let gop = (s.fps * 2).to_string();
+    push(&mut a, &["-c:v", s.encoder.ffmpeg_name()]);
+    match s.encoder {
+        Encoder::X264 => push(
+            &mut a,
+            &[
+                "-preset",
+                "veryfast",
+                "-profile:v",
+                "high",
+                "-sc_threshold",
+                "0",
+            ],
+        ),
+        Encoder::Nvenc => push(
+            &mut a,
+            &[
+                "-preset",
+                "p5",
+                "-tune",
+                "hq",
+                "-rc",
+                "cbr",
+                "-profile:v",
+                "high",
+            ],
+        ),
+        Encoder::Qsv => push(&mut a, &["-preset", "veryfast", "-profile:v", "high"]),
+        Encoder::Amf => push(
+            &mut a,
+            &["-usage", "transcoding", "-rc", "cbr", "-profile:v", "high"],
+        ),
+        Encoder::Vaapi => push(&mut a, &["-rc_mode", "CBR", "-profile:v", "high"]),
+    }
+    push(
+        &mut a,
+        &[
+            "-b:v",
+            &kbps,
+            "-maxrate",
+            &kbps,
+            "-bufsize",
+            &buf,
+            "-g",
+            &gop,
+            "-keyint_min",
+            &gop,
+        ],
+    );
+
+    let akbps = format!("{}k", s.audio_kbps);
+    push(
+        &mut a,
+        &["-c:a", "aac", "-b:a", &akbps, "-ar", "48000", "-ac", "2"],
+    );
+
+    match sink {
+        Sink::Pipe => push(
+            &mut a,
+            &["-f", "flv", "-flvflags", "no_duration_filesize", "pipe:1"],
+        ),
+        Sink::File(path) => {
+            push(&mut a, &["-f", "matroska"]);
+            a.push(path.to_string_lossy().into_owned());
+        }
+    }
+    a
+}
+
+// [OUT-25]
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FfProgress {
+    pub frame: u64,
+    pub fps: f32,
+    pub bitrate_kbps: f32,
+    pub dup_frames: u64,
+    pub drop_frames: u64,
+    pub speed: f32,
+    pub out_time_ms: u64,
+}
+
+impl FfProgress {
+    // [OUT-26]
+    pub fn apply_line(&mut self, line: &str) -> Option<bool> {
+        let (key, value) = line.trim().split_once('=')?;
+        let value = value.trim();
+        match key {
+            "frame" => self.frame = value.parse().unwrap_or(self.frame),
+            "fps" => self.fps = value.parse().unwrap_or(self.fps),
+            "bitrate" => {
+                self.bitrate_kbps = value
+                    .trim_end_matches("kbits/s")
+                    .parse()
+                    .unwrap_or(self.bitrate_kbps);
+            }
+            "dup_frames" => self.dup_frames = value.parse().unwrap_or(self.dup_frames),
+            "drop_frames" => self.drop_frames = value.parse().unwrap_or(self.drop_frames),
+            "speed" => self.speed = value.trim_end_matches('x').parse().unwrap_or(self.speed),
+            "out_time_us" | "out_time_ms" => {
+                self.out_time_ms = value
+                    .parse::<u64>()
+                    .map(|us| us / 1000)
+                    .unwrap_or(self.out_time_ms);
+            }
+            "progress" => return Some(value == "end"),
+            _ => return None,
+        }
+        Some(false)
+    }
+}
+
+// [OUT-27]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FfmpegInfo {
+    pub path: PathBuf,
+    pub version: String,
+}
+
+pub(crate) fn command(path: &Path) -> Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut cmd = Command::new(path);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    cmd
+}
+
+// [OUT-28]
+pub fn locate_ffmpeg(configured: &str) -> Option<FfmpegInfo> {
+    let exe = if cfg!(windows) {
+        "ffmpeg.exe"
+    } else {
+        "ffmpeg"
+    };
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if !configured.trim().is_empty() {
+        candidates.push(PathBuf::from(configured.trim()));
+    }
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+    {
+        candidates.push(dir.join(exe));
+    }
+    candidates.push(PathBuf::from(exe));
+
+    candidates.into_iter().find_map(|path| {
+        let out = command(&path)
+            .args(["-hide_banner", "-version"])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let first = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .next()?
+            .to_owned();
+        let version = first
+            .split_whitespace()
+            .nth(2)
+            .unwrap_or("?")
+            .chars()
+            .take(40)
+            .collect();
+        Some(FfmpegInfo { path, version })
+    })
+}
+
+// [OUT-29]
+pub fn detect_encoders(ffmpeg: &Path) -> Vec<Encoder> {
+    Encoder::PREFERENCE
+        .into_iter()
+        .filter(|e| *e != Encoder::Vaapi || cfg!(target_os = "linux"))
+        .filter(|e| probe(ffmpeg, *e))
+        .collect()
+}
+
+fn probe(ffmpeg: &Path, encoder: Encoder) -> bool {
+    let mut cmd = command(ffmpeg);
+    cmd.args(["-hide_banner", "-loglevel", "error"]);
+    if encoder == Encoder::Vaapi {
+        cmd.args(["-vaapi_device", "/dev/dri/renderD128"]);
+    }
+    cmd.args(["-f", "lavfi", "-i", "color=c=black:s=640x360:r=30:d=0.3"]);
+    if encoder == Encoder::Vaapi {
+        cmd.args(["-vf", "format=nv12,hwupload"]);
+    }
+    cmd.args([
+        "-frames:v",
+        "5",
+        "-c:v",
+        encoder.ffmpeg_name(),
+        "-f",
+        "null",
+        "-",
+    ])
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null())
+    .status()
+    .map(|s| s.success())
+    .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settings() -> EncodeSettings {
+        EncodeSettings {
+            width: 1280,
+            height: 720,
+            fps: 30,
+            video_kbps: 4500,
+            audio_kbps: 160,
+            encoder: Encoder::X264,
+            video: VideoSource::Test,
+            audio: AudioSource::Tone,
+            display: ":0.0".to_owned(),
+        }
+    }
+
+    #[test]
+    fn la_sortie_en_tuyau_ne_contient_aucune_adresse_ni_cle() {
+        let args = build_args(&settings(), &Sink::Pipe, TargetOs::Linux);
+        assert_eq!(args.last().map(String::as_str), Some("pipe:1"));
+        assert!(!args.iter().any(|a| a.starts_with("rtmp")));
+    }
+
+    #[test]
+    fn debit_et_images_cles() {
+        let args = build_args(&settings(), &Sink::Pipe, TargetOs::Linux).join(" ");
+        assert!(args.contains("-b:v 4500k -maxrate 4500k -bufsize 9000k -g 60"));
+        assert!(args.contains("-c:a aac -b:a 160k"));
+    }
+
+    #[test]
+    fn capture_d_ecran_selon_le_systeme() {
+        let mut s = settings();
+        s.video = VideoSource::Screen;
+        assert!(
+            build_args(&s, &Sink::Pipe, TargetOs::Linux)
+                .join(" ")
+                .contains("-f x11grab")
+        );
+        assert!(
+            build_args(&s, &Sink::Pipe, TargetOs::Windows)
+                .join(" ")
+                .contains("-f gdigrab")
+        );
+    }
+
+    #[test]
+    fn micro_windows_par_son_nom() {
+        let mut s = settings();
+        s.audio = AudioSource::Microphone(Some("Microphone (2- Auna Mic CM900)".to_owned()));
+        let args = build_args(&s, &Sink::Pipe, TargetOs::Windows);
+        assert!(args.contains(&"audio=Microphone (2- Auna Mic CM900)".to_owned()));
+    }
+
+    #[test]
+    fn nvenc_en_debit_constant() {
+        let mut s = settings();
+        s.encoder = Encoder::Nvenc;
+        let args = build_args(&s, &Sink::Pipe, TargetOs::Windows).join(" ");
+        assert!(args.contains("-c:v h264_nvenc -preset p5 -tune hq -rc cbr"));
+    }
+
+    #[test]
+    fn enregistrement_en_mkv() {
+        let args = build_args(
+            &settings(),
+            &Sink::File(PathBuf::from("/tmp/a.mkv")),
+            TargetOs::Linux,
+        );
+        assert_eq!(&args[args.len() - 3..], ["-f", "matroska", "/tmp/a.mkv"]);
+    }
+
+    #[test]
+    fn lecture_de_la_progression() {
+        let mut p = FfProgress::default();
+        for line in [
+            "frame=120",
+            "fps=59.9",
+            "bitrate=4512.3kbits/s",
+            "drop_frames=2",
+            "speed=1.01x",
+            "out_time_us=2000000",
+        ] {
+            assert_eq!(p.apply_line(line), Some(false));
+        }
+        assert_eq!(p.apply_line("progress=continue"), Some(false));
+        assert_eq!(p.apply_line("progress=end"), Some(true));
+        assert_eq!(p.apply_line("Connection refused"), None);
+        assert_eq!((p.frame, p.drop_frames, p.out_time_ms), (120, 2, 2000));
+        assert!((p.bitrate_kbps - 4512.3).abs() < 0.01);
+        assert!((p.speed - 1.01).abs() < 0.001);
+    }
+}

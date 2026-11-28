@@ -368,6 +368,189 @@ buffer.clear();
 buffer.extend(data.iter().map(|s| s.to_sample::<f32>()));
 ```
 
+### [COR-18] `OutputConfig`
+**Fichier** : `crates/lens-core/src/config.rs`
+Réglages de diffusion non secrets : service, serveur, sources, résolution, images/s, encodeur, débits, dossier d'enregistrement, chemin de FFmpeg. Par défaut : Twitch, 1920×1080, 60 i/s, 6 000 kb/s, encodeur automatique, AAC 160 kb/s.
+
+---
+
+## lens-output (`OUT`)
+
+### [OUT-01] `OutputError`
+**Fichier** : `crates/lens-output/src/lib.rs`
+Erreurs de diffusion avec des messages en français prêts à afficher (FFmpeg absent, réseau, refus du serveur, TLS, adresse, clé…).
+
+### [OUT-02] `Service`
+**Fichier** : `crates/lens-output/src/service.rs`
+Twitch, YouTube (RTMPS), Kick, Personnalisé.
+```rust
+pub enum Service { Twitch, YouTube, Kick, Custom }
+```
+
+### [OUT-03] Serveurs par défaut
+**Fichier** : `crates/lens-output/src/service.rs`
+Twitch : serveur automatique `rtmp://live.twitch.tv/app` (Twitch choisit le meilleur point d'entrée). YouTube : RTMPS sur le port 443. Kick et Personnalisé : l'adresse vient de ton tableau de bord.
+```rust
+Service::Twitch => Some("rtmp://live.twitch.tv/app"),
+Service::YouTube => Some("rtmps://a.rtmps.youtube.com:443/live2"),
+```
+
+### [OUT-04] Validation d'une adresse de serveur
+**Fichier** : `crates/lens-output/src/service.rs`
+`rtmp://` ou `rtmps://` uniquement, 512 caractères max, aucun espace, guillemet ou antislash (rien qui puisse casser une commande), serveur non vide.
+```rust
+pub fn validate_server_url(url: &str) -> Result<(), OutputError>
+```
+
+### [OUT-05] Validation d'une clé de stream
+**Fichier** : `crates/lens-output/src/service.rs`
+1 à 256 caractères ASCII visibles (les `?bandwidthtest=true` de Twitch passent).
+```rust
+key.chars().all(|c| c.is_ascii_graphic())
+```
+
+### [OUT-06] Clé masquée
+**Fichier** : `crates/lens-output/src/service.rs`
+Seuls les 4 derniers caractères s'affichent : `••••••••abcd`.
+
+### [OUT-07] `StreamKeyVault`
+**Fichier** : `crates/lens-output/src/vault.rs`
+Une clé de stream par service dans le trousseau du système (`stream-key-twitch`, `stream-key-youtube`…). Jamais dans `config.json`.
+```rust
+keyring::Entry::new(VAULT_SERVICE, &format!("stream-key-{}", service.key()))
+```
+
+### [OUT-08] `FlvTag`
+**Fichier** : `crates/lens-output/src/flv.rs`
+Un bloc du flux FLV produit par FFmpeg : type (8 audio, 9 vidéo, 18 métadonnées), horodatage en ms, données.
+
+### [OUT-09] `FlvReader`
+**Fichier** : `crates/lens-output/src/flv.rs`
+Lit le flux FLV sur la sortie de FFmpeg. Refuse un flux qui ne commence pas par `FLV` et tout bloc de plus de 16 Mo.
+
+### [OUT-10] Lecture d'un bloc
+**Fichier** : `crates/lens-output/src/flv.rs`
+Taille sur 3 octets, horodatage sur 3 octets + 1 octet d'extension (placé en tête : c'est ainsi que le format FLV encode les durées de plus de 4 h 39).
+```rust
+let timestamp = u32::from_be_bytes([head[7], head[4], head[5], head[6]]);
+```
+
+### [OUT-11] `RtmpTarget`
+**Fichier** : `crates/lens-output/src/rtmp.rs`
+Adresse découpée : TLS ou non, serveur, port, application, `tcUrl`.
+
+### [OUT-12] Découpage d'une adresse
+**Fichier** : `crates/lens-output/src/rtmp.rs`
+Port par défaut 1935 (RTMP) ou 443 (RTMPS). Le `/` final des adresses Kick est ignoré. Une adresse sans application est refusée.
+```rust
+None => (authority, if tls { 443 } else { 1935 }),
+```
+
+### [OUT-13] `NetStats`
+**Fichier** : `crates/lens-output/src/rtmp.rs`
+Compteurs sans verrou : octets envoyés, temps passé bloqué à écrire sur le réseau (→ CONG), dernier horodatage, connecté ou non.
+
+### [OUT-14] Connexion TCP / TLS
+**Fichier** : `crates/lens-output/src/rtmp.rs`
+10 s pour se connecter, 15 s de délai de lecture/écriture, `nodelay` (pas de regroupement des petits paquets). RTMPS : TLS du système (OpenSSL sous Linux, SChannel sous Windows), certificat vérifié.
+
+### [OUT-15] Poignée de main RTMP
+**Fichier** : `crates/lens-output/src/rtmp.rs`
+Échange C0/C1/C2 ↔ S0/S1/S2 via `rml_rtmp`. Les octets reçus en trop sont transmis à la session.
+
+### [OUT-16] Attente d'une réponse du serveur
+**Fichier** : `crates/lens-output/src/rtmp.rs`
+Attend l'acceptation (connexion puis publication) ; un `onStatus` d'erreur (ex. `NetStream.Publish.BadName` = clé refusée) devient un message clair.
+
+### [OUT-17] Publication
+**Fichier** : `crates/lens-output/src/rtmp.rs`
+`connect` → `createStream` → `publish` avec la clé, puis chaque bloc FLV audio/vidéo est envoyé avec son horodatage. Entre deux blocs, LENS lit sans attendre les messages du serveur (accusés de réception, ping). **La clé n'existe qu'en mémoire, dans ce thread.**
+```rust
+FlvTag::VIDEO => p.session.publish_video_data(Bytes::from(tag.data), ts, false),
+FlvTag::AUDIO => p.session.publish_audio_data(Bytes::from(tag.data), ts, false),
+```
+
+### [OUT-18] `Encoder`
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+NVENC, Quick Sync, AMF, VA-API, x264, dans cet ordre de préférence (GPU d'abord).
+
+### [OUT-19] `VideoSource`
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Mire de test ou écran entier, en attendant le vrai rendu des scènes (`lens-render`).
+
+### [OUT-20] `AudioSource`
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Micro par défaut (sous Windows, son nom est nécessaire), bip de test, silence.
+
+### [OUT-21] `TargetOs`
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Linux ou Windows : permet de tester les deux constructions de commande sur n'importe quelle machine.
+
+### [OUT-22] `EncodeSettings`
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Résolution, images/s, débits, encodeur, sources.
+
+### [OUT-23] `Sink`
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Tuyau vers LENS (diffusion) ou fichier MKV (enregistrement).
+
+### [OUT-24] Arguments FFmpeg
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Construit la commande : progression sur `stderr`, sources, mise à l'échelle, débit constant (`-b:v = -maxrate`, tampon = 2×), image clé toutes les 2 s (exigé par Twitch), AAC 48 kHz stéréo, sortie FLV sur `pipe:1`. **Aucune adresse ni clé dans les arguments** (testé).
+```rust
+push(&mut a, &["-b:v", &kbps, "-maxrate", &kbps, "-bufsize", &buf, "-g", &gop, "-keyint_min", &gop]);
+```
+
+### [OUT-25] `FfProgress`
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Images, images/s, débit de l'encodeur, images dupliquées/perdues, vitesse, durée.
+
+### [OUT-26] Lecture de la progression
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Lit les lignes `clé=valeur` de `-progress`. `None` = ce n'est pas une ligne de progression (donc un message d'erreur à garder).
+
+### [OUT-27] `FfmpegInfo`
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Chemin et version de FFmpeg trouvés.
+
+### [OUT-28] Trouver FFmpeg
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Ordre : chemin indiqué dans les Paramètres, puis à côté de `lens(.exe)`, puis le `PATH`. Sous Windows, aucune fenêtre de console ne s'ouvre (`CREATE_NO_WINDOW`).
+
+### [OUT-29] Détecter les encodeurs
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Chaque encodeur est réellement essayé sur 5 images noires : un encodeur listé par FFmpeg mais sans la carte graphique correspondante est écarté.
+
+### [OUT-30] État partagé d'une sortie
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+Progression, 20 dernières lignes de journal de FFmpeg, erreur, fin, demande d'arrêt, statistiques réseau.
+
+### [OUT-31] `JobSnapshot`
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+Photo de l'état d'une sortie, lue chaque seconde pour la Status Bar.
+
+### [OUT-32] `OutputJob`
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+Une diffusion ou un enregistrement en cours : le processus FFmpeg et ses threads. Le supprimer arrête FFmpeg.
+
+### [OUT-33] Démarrer une diffusion
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+FFmpeg encode vers sa sortie standard ; un thread lit ce flux et le publie (`[OUT-17]`). Si la publication échoue, FFmpeg est arrêté et l'erreur gardée ; si FFmpeg s'arrête tout seul, sa dernière ligne de journal devient l'erreur.
+
+### [OUT-34] Démarrer un enregistrement
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+FFmpeg écrit directement le fichier MKV (format qui reste lisible même si l'enregistrement est coupé brutalement).
+
+### [OUT-35] Photo de l'état
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+```rust
+pub fn snapshot(&self) -> JobSnapshot
+```
+
+### [OUT-36] Arrêt propre
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+Envoie `q` à FFmpeg (il termine proprement le fichier ou le flux), attend 5 s maximum, puis force l'arrêt.
+
 ---
 
 ## lens-modules (`MDL`)
@@ -1389,6 +1572,100 @@ return Math.max(0, Math.min(100, ((db + 60) / 66) * 100));
 ### [APP-64] Branchement de l'audio (interface)
 **Fichier** : `crates/lens-app/ui/app.js`
 Écoute `lens://audio` (niveaux) et `lens://audio-changed` (un module audio vient d'être chargé ou déchargé).
+
+### [APP-65] Lire les réglages de diffusion
+**Fichier** : `crates/lens-app/src/state.rs`
+
+### [APP-66] Enregistrer les réglages de diffusion
+**Fichier** : `crates/lens-app/src/state.rs`
+Validés par `[APP-68]` avant d'être écrits.
+
+### [APP-67] `OutputManager`
+**Fichier** : `crates/lens-app/src/output.rs`
+Diffusion et enregistrement en cours, FFmpeg et encodeurs détectés, dernière erreur, compteurs pour calculer le débit réseau.
+
+### [APP-68] Validation des réglages
+**Fichier** : `crates/lens-app/src/output.rs`
+Service connu, adresse valide (obligatoire pour Kick et Personnalisé), sources connues, résolution proposée, 30 ou 60 i/s, encodeur connu, 500 à 20 000 kb/s, débit audio proposé, chemins de 1 024 caractères max.
+
+### [APP-69] `OutputView`
+**Fichier** : `crates/lens-app/src/output.rs`
+Ce que reçoit l'écran Diffusion. La clé n'y figure que masquée.
+
+### [APP-70] `OutputStatus`
+**Fichier** : `crates/lens-app/src/output.rs`
+Envoyé chaque seconde pendant une diffusion/un enregistrement : durées, images/s, NET, CONG, DROP, ENC, erreur.
+
+### [APP-71] Détection paresseuse
+**Fichier** : `crates/lens-app/src/output.rs`
+FFmpeg et les encodeurs ne sont détectés qu'à la première ouverture de l'écran Diffusion ou au premier démarrage (ça prend quelques secondes).
+
+### [APP-72] Réglages → encodage
+**Fichier** : `crates/lens-app/src/output.rs`
+Encodeur choisi s'il est utilisable, sinon le meilleur détecté, sinon x264. Micro : nom de l'entrée par défaut (nécessaire sous Windows).
+
+### [APP-73] Chemin de l'enregistrement
+**Fichier** : `crates/lens-app/src/output.rs`
+Dossier choisi, sinon Vidéos, sinon `~/Videos`, sinon le dossier de données de LENS.
+
+### [APP-74] Horodatage du fichier
+**Fichier** : `crates/lens-app/src/output.rs`
+Date UTC calculée sans dépendance (algorithme « jours → date civile »), ex. `LENS 2026-11-28 04-22-57 UTC.mkv`.
+
+### [APP-75] Surveillance
+**Fichier** : `crates/lens-app/src/output.rs`
+Chaque seconde : photo des sorties, nettoyage d'une sortie terminée (avec son erreur), émission de `lens://output`.
+
+### [APP-76] Calcul des métriques
+**Fichier** : `crates/lens-app/src/output.rs`
+NET = octets envoyés en 1 s × 8 ; CONG = part de la seconde passée bloquée à écrire sur le réseau ; DROP = images perdues / images ; ENC = retard de l'encodeur (vitesse < 1×).
+```rust
+status.cong_pct = (blocked as f32 / 1e9 * 100.0).clamp(0.0, 100.0);
+```
+
+### [APP-77] Commande `output_state`
+**Fichier** : `crates/lens-app/src/output.rs`
+
+### [APP-78] Commande `output_detect`
+**Fichier** : `crates/lens-app/src/output.rs`
+Relance la détection de FFmpeg et des encodeurs.
+
+### [APP-79] Commande `output_save`
+**Fichier** : `crates/lens-app/src/output.rs`
+
+### [APP-80] Commande `output_set_key`
+**Fichier** : `crates/lens-app/src/output.rs`
+Range la clé (espaces retirés) dans le trousseau, pour le service choisi.
+
+### [APP-81] Commande `output_clear_key`
+**Fichier** : `crates/lens-app/src/output.rs`
+
+### [APP-82] Commande `output_start_stream`
+**Fichier** : `crates/lens-app/src/output.rs`
+Vérifie réglages, adresse et présence de la clé, puis démarre. La clé est lue dans le trousseau au dernier moment et confiée au thread de publication.
+
+### [APP-83] Commande `output_stop_stream`
+**Fichier** : `crates/lens-app/src/output.rs`
+
+### [APP-84] Commande `output_start_record`
+**Fichier** : `crates/lens-app/src/output.rs`
+
+### [APP-85] Commande `output_stop_record`
+**Fichier** : `crates/lens-app/src/output.rs`
+
+### [APP-86] Écran Diffusion (interface)
+**Fichier** : `crates/lens-app/ui/app.js`
+Remplit le formulaire (service, serveur avec l'adresse automatique en indication, clé masquée, vidéo, audio, FFmpeg).
+
+### [APP-87] Boutons Stream / Enregistrer
+**Fichier** : `crates/lens-app/ui/app.js`
+
+### [APP-88] Statut en direct
+**Fichier** : `crates/lens-app/ui/app.js`
+Pastille `LIVE hh:mm:ss` / `REC hh:mm:ss` et Status Bar ENC, DROP, NET, CONG colorées avec les seuils de ta Status Bar (15/50 %, 25/60 % pour CONG).
+
+### [APP-89] Branchement de la diffusion (interface)
+**Fichier** : `crates/lens-app/ui/app.js`
 
 ### Sécurité de la fenêtre (`tauri.conf.json` et `capabilities/default.json`)
 - **CSP stricte** : scripts et styles uniquement depuis l'application (`'self'`), aucun script en ligne, aucune ressource externe (pas de polices Google, pas de CDN, donc aucun appel réseau caché).
