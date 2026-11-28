@@ -139,11 +139,8 @@ impl AppState {
             .get(id)
             .cloned()
             .unwrap_or_default();
-        ChannelStrip::new(id, ChannelRole::Microphone).restore(
-            saved.fader,
-            saved.muted,
-            saved.buses,
-        )
+        let role = ChannelRole::input_role(&saved.role).unwrap_or(ChannelRole::Microphone);
+        ChannelStrip::new(id, role).restore(saved.fader, saved.muted, saved.buses)
     }
 
     // [APP-48]
@@ -163,6 +160,7 @@ impl AppState {
                 fader: strip.fader,
                 muted: strip.muted,
                 buses: strip.buses().bits(),
+                role: strip.role.key().to_owned(),
             },
         );
         self.save()
@@ -193,11 +191,12 @@ impl AppState {
 
     // [APP-65]
     pub fn output_config(&self) -> OutputConfig {
-        self.config.output.clone()
+        self.config.output.clone().normalized()
     }
 
     // [APP-66]
     pub fn set_output_config(&mut self, output: OutputConfig) -> Result<(), String> {
+        let output = output.normalized();
         crate::output::validate_config(&output)?;
         self.config.output = output;
         self.save()

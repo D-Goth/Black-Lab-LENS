@@ -91,6 +91,27 @@ pub enum ChannelRole {
     Aura,
 }
 
+impl ChannelRole {
+    // [AUD-28]
+    pub fn input_role(key: &str) -> Option<Self> {
+        match key {
+            "mic" => Some(Self::Microphone),
+            "line" => Some(Self::Line),
+            _ => None,
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Microphone => "mic",
+            Self::Line => "line",
+            Self::Desktop => "desktop",
+            Self::Application => "app",
+            Self::Aura => "aura",
+        }
+    }
+}
+
 // [AUD-17]
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChannelStrip {
@@ -135,6 +156,12 @@ impl ChannelStrip {
 
     pub fn buses(&self) -> BusSet {
         self.buses
+    }
+
+    // [AUD-29]
+    pub fn set_role(&mut self, role: ChannelRole) {
+        self.role = role;
+        self.buses = Self::allowed(role, self.buses);
     }
 
     // [AUD-20]
@@ -182,6 +209,19 @@ pub fn mix_block(strips: &[ChannelStrip], inputs: &[&[f32]], outputs: &mut [Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ligne_ecoutable_et_retour_micro_securise() {
+        let mut ch = ChannelStrip::new("platine", ChannelRole::Microphone);
+        ch.set_role(ChannelRole::Line);
+        assert!(ch.set_route(Bus::A1, true).is_ok());
+        assert!(ch.buses().contains(Bus::A1));
+        ch.set_role(ChannelRole::Microphone);
+        assert!(!ch.buses().contains(Bus::A1));
+        assert!(ch.set_route(Bus::A1, true).is_err());
+        assert_eq!(ChannelRole::input_role("line"), Some(ChannelRole::Line));
+        assert_eq!(ChannelRole::input_role("desktop"), None);
+    }
 
     #[test]
     fn le_micro_part_vers_le_stream_jamais_vers_le_casque() {

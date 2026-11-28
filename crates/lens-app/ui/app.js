@@ -54,6 +54,99 @@ function applyState(state) {
   document.getElementById("footer-modules").textContent = `Modules ${state.loaded_count}/${state.total}`;
   document.getElementById("footer-version").textContent = `v${state.version}`;
   renderCatalogue();
+  refreshTwitchTools();
+}
+
+function moduleLoaded(id) {
+  return !!(ui.state && ui.state.modules.some((m) => m.id === id && m.loaded));
+}
+
+const LANGUAGES = [["fr", "Français"], ["en", "Anglais"], ["es", "Espagnol"], ["de", "Allemand"], ["it", "Italien"], ["pt", "Portugais"], ["ja", "Japonais"], ["other", "Autre"]];
+const twitchTools = { state: "disconnected", info: null, categories: new Map(), timer: 0 };
+
+// [APP-111]
+function refreshTwitchTools() {
+  const connected = twitchTools.state === "connected";
+  document.getElementById("chat-send").hidden = !(connected && moduleLoaded("chat"));
+  const panel = document.getElementById("info-panel");
+  const showInfo = connected && moduleLoaded("infos-diffusion");
+  panel.hidden = !showInfo;
+  if (!showInfo) twitchTools.info = null;
+  else if (panel.open && !twitchTools.info) loadChannelInfo();
+}
+
+// [APP-112]
+function renderChannelInfo(info) {
+  if (!info) return;
+  twitchTools.info = info;
+  twitchTools.categories.set(info.category, info.category_id);
+  document.getElementById("info-title").value = info.title;
+  document.getElementById("info-category").value = info.category;
+  const langs = LANGUAGES.some(([k]) => k === info.language) ? LANGUAGES : [...LANGUAGES, [info.language, info.language]];
+  fillSelect("info-lang", langs, info.language || "fr");
+}
+
+async function loadChannelInfo() {
+  document.getElementById("info-msg").textContent = "Chargement…";
+  const info = await call("twitch_channel_get");
+  document.getElementById("info-msg").textContent = "";
+  renderChannelInfo(info);
+}
+
+// [APP-113]
+async function searchCategories() {
+  const query = document.getElementById("info-category").value.trim();
+  if (query.length < 2 || twitchTools.categories.has(query)) return;
+  const found = await call("twitch_search_categories", { query });
+  if (!found) return;
+  for (const c of found) twitchTools.categories.set(c.name, c.id);
+  document.getElementById("info-categories").replaceChildren(...found.map((c) => el("option", { value: c.name })));
+}
+
+// [APP-114]
+function initTwitchTools() {
+  document.getElementById("chat-send").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = document.getElementById("chat-input");
+    const message = input.value.trim();
+    if (!message) return;
+    input.disabled = true;
+    try {
+      await invoke("twitch_send_chat", { message });
+      input.value = "";
+    } catch (err) {
+      showBanner(String(err));
+    } finally {
+      input.disabled = false;
+      input.focus();
+    }
+  });
+  const panel = document.getElementById("info-panel");
+  panel.addEventListener("toggle", () => { if (panel.open && !twitchTools.info) loadChannelInfo(); });
+  document.getElementById("info-category").addEventListener("input", () => {
+    clearTimeout(twitchTools.timer);
+    twitchTools.timer = setTimeout(searchCategories, 400);
+  });
+  const save = document.getElementById("info-save");
+  save.addEventListener("click", async () => {
+    const msg = document.getElementById("info-msg");
+    const name = document.getElementById("info-category").value.trim();
+    const categoryId = name ? twitchTools.categories.get(name) : "";
+    if (categoryId === undefined) {
+      msg.textContent = "Choisis une catégorie dans la liste proposée.";
+      return;
+    }
+    save.disabled = true;
+    msg.textContent = "Envoi…";
+    const info = await call("twitch_channel_update", {
+      title: document.getElementById("info-title").value,
+      categoryId,
+      language: document.getElementById("info-lang").value,
+    });
+    save.disabled = false;
+    msg.textContent = info ? "Mis à jour sur Twitch." : "";
+    renderChannelInfo(info);
+  });
 }
 
 // [APP-21]
@@ -138,6 +231,7 @@ async function toggleModule(id, loaded) {
   const state = await call("set_module_loaded", { id, loaded });
   ui.busy.delete(id);
   if (state) applyState(state); else renderCatalogue();
+  if (id === "multi-diffusion" && out.view) renderOutput(await call("output_state"));
 }
 
 // [APP-24]
@@ -260,6 +354,8 @@ function renderTwitch(v) {
   const msg = document.getElementById("tw-msg");
   msg.textContent = v.message || "";
   msg.hidden = !v.message;
+  twitchTools.state = v.state;
+  refreshTwitchTools();
   const empty = document.getElementById("chat-empty");
   if (v.state === "connected" && document.getElementById("chat-list").children.length === 0) {
     empty.textContent = "Connecté à Twitch. Les messages s'afficheront ici.";
@@ -271,7 +367,10 @@ function initPlatforms() {
   const ev = window.__TAURI__ && window.__TAURI__.event;
   if (ev) {
     ev.listen("lens://event", (msg) => onPlatformEvent(msg.payload));
-    ev.listen("lens://platforms", (msg) => renderTwitch(msg.payload));
+    ev.listen("lens://platforms", async (msg) => {
+      renderTwitch(msg.payload);
+      if (["connected", "paused", "disconnected"].includes(msg.payload.state)) renderOutput(await call("output_state"));
+    });
   }
   const run = async (command, args) => renderTwitch(await call(command, args));
   document.getElementById("tw-save").addEventListener("click", () =>
@@ -290,6 +389,21 @@ function formatDb(db) {
 
 function meterPercent(db) {
   return Math.max(0, Math.min(100, ((db + 60) / 66) * 100));
+}
+
+// [APP-116]
+function roleButton(s) {
+  const line = s.role === "line";
+  const label = line ? "Ligne" : "Micro";
+  return el("button", {
+    type: "button",
+    class: s.running ? "kind real role" : "kind role",
+    text: s.running ? `Entrée réelle · ${label}` : `Indisponible · ${label}`,
+    title: line
+      ? "Ligne (platine, synthé…) : peut aller dans le casque. Clique pour repasser en Micro."
+      : "Micro : jamais dans le casque ni les enceintes. Clique pour passer en Ligne.",
+    onclick: async () => renderMixer(await call("audio_set_role", { id: s.id, role: line ? "mic" : "line" })),
+  });
 }
 
 // [APP-62]
@@ -311,7 +425,7 @@ function renderMixer(v) {
         type: "button",
         class: b.on ? "bus on" : "bus",
         text: b.bus,
-        title: locked ? "Micro : jamais renvoyé dans le casque ou les enceintes" : `Envoyer vers ${b.bus}`,
+        title: locked ? "Micro : jamais renvoyé dans le casque ou les enceintes (passe l'entrée en Ligne pour l'écouter)" : `Envoyer vers ${b.bus}`,
         onclick: async () => renderMixer(await call("audio_set_route", { id: s.id, bus: b.bus, on: !b.on })),
       });
       if (locked && !b.on) btn.disabled = true;
@@ -334,7 +448,7 @@ function renderMixer(v) {
     }
     return el("div", { class: s.running ? "strip" : "strip off", "data-id": s.id }, [
       el("strong", { text: s.name, title: s.name }),
-      el("span", { class: "kind real", text: s.running ? "Entrée réelle · micro" : "Indisponible" }),
+      roleButton(s),
       el("div", { class: "strip-mid" }, [el("div", { class: "meter" }, [fill]), fader]),
       db,
       el("div", { class: "buses" }, buses),
@@ -397,13 +511,28 @@ function renderOutput(v) {
   const s = v.settings;
   fillSelect("out-service", v.services.map((x) => [x.key, x.label]), s.service);
   const svc = v.services.find((x) => x.key === s.service);
+  renderTargets(v.destinations, v.multi);
   const server = document.getElementById("out-server");
-  server.value = s.server;
+  server.value = (s.servers && s.servers[s.service]) || "";
   server.placeholder = svc && svc.server ? `Automatique : ${svc.server}` : "rtmp(s)://… copié depuis le tableau de bord";
-  document.getElementById("out-key-hint").textContent = v.key_hint
-    ? `Clé enregistrée dans le trousseau : ${v.key_hint}`
-    : "Aucune clé enregistrée pour ce service.";
-  document.getElementById("out-key-clear").hidden = !v.key_hint;
+  const twitch = s.service === "twitch";
+  const auto = twitch && v.twitch_account;
+  document.getElementById("out-key-row").hidden = auto;
+  let hint;
+  if (auto) {
+    hint = "Récupérée automatiquement depuis ton compte Twitch connecté, à chaque démarrage. Jamais affichée ni enregistrée par LENS.";
+  } else if (v.key_hint) {
+    hint = `Clé enregistrée dans le trousseau : ${v.key_hint}`;
+  } else if (twitch) {
+    hint = "Astuce : connecte ton compte dans Comptes et plateformes, LENS récupérera la clé tout seul (comme OBS).";
+  } else {
+    hint = "Aucune clé enregistrée pour ce service.";
+  }
+  document.getElementById("out-key-hint").textContent = hint;
+  document.getElementById("out-key-clear").hidden = !v.key_hint || auto;
+  document.getElementById("out-bwtest-label").hidden = !twitch;
+  document.getElementById("out-bwtest-row").hidden = !twitch;
+  document.getElementById("out-bwtest").checked = !!s.twitch_bandwidth_test;
   fillSelect("out-video", [["test", "Mire de test"], ["screen", "Écran entier (X11 ou Windows)"]], s.video_source);
   fillSelect("out-res", v.resolutions.map((r) => [r, r.replace("x", " × ")]), `${s.width}x${s.height}`);
   fillSelect("out-fps", [[30, "30"], [60, "60"]], s.fps);
@@ -421,11 +550,37 @@ function renderOutput(v) {
   if (v.error) showBanner(v.error);
 }
 
+// [APP-102]
+function renderTargets(destinations, multi) {
+  const box = document.getElementById("out-targets");
+  const rows = destinations.map((d) => {
+    const input = el("input", { type: multi ? "checkbox" : "radio", name: "out-target" });
+    input.checked = d.enabled;
+    input.dataset.key = d.key;
+    let state;
+    if (d.account) state = "clé via le compte";
+    else if (d.has_key) state = "clé enregistrée";
+    else state = "clé manquante";
+    if (!d.server) state += " · serveur à indiquer";
+    const row = el("label", { class: "check" });
+    row.append(input, ` ${d.label}`, el("span", { class: "muted small", text: state }));
+    return row;
+  });
+  if (!multi) rows.push(el("p", { class: "muted small", text: "Une seule destination : charge le module « Multi-diffusion » dans le Catalogue pour en cocher plusieurs." }));
+  box.replaceChildren(...rows);
+}
+
 function readOutputForm() {
   const [w, h] = document.getElementById("out-res").value.split("x").map(Number);
+  const prev = out.view ? out.view.settings : { servers: {}, service: "twitch" };
+  const servers = { ...(prev.servers || {}) };
+  servers[prev.service] = document.getElementById("out-server").value.trim();
+  const targets = [...document.querySelectorAll("#out-targets input:checked")].map((i) => i.dataset.key);
   return {
     service: document.getElementById("out-service").value,
-    server: document.getElementById("out-server").value.trim(),
+    server: "",
+    servers,
+    targets,
     video_source: document.getElementById("out-video").value,
     audio_source: document.getElementById("out-audio").value,
     width: w,
@@ -436,6 +591,7 @@ function readOutputForm() {
     audio_kbps: Number(document.getElementById("out-akbps").value),
     record_dir: document.getElementById("out-recdir").value.trim(),
     ffmpeg_path: document.getElementById("out-ffmpeg").value.trim(),
+    twitch_bandwidth_test: document.getElementById("out-bwtest").checked,
   };
 }
 
@@ -480,19 +636,41 @@ function onOutputStatus(s) {
   pill.hidden = !(s.streaming || s.recording);
   const parts = [];
   if (s.streaming) parts.push(`${s.connected ? "LIVE" : "Connexion…"} ${formatUptime(s.uptime_s)}`);
+  const targets = s.targets || [];
+  if (s.streaming && targets.length > 1) {
+    for (const t of targets) parts.push(`${t.label} ${t.connected ? "✓" : t.reconnects > 0 ? "reconnexion…" : "…"}`);
+  }
   if (s.recording) parts.push(`REC ${formatUptime(s.record_uptime_s)}`);
   pill.textContent = parts.join(" · ");
   setMetric("ENC", `${dbf.format(s.enc_pct)} %`, level(s.enc_pct, 15, 50));
   setMetric("DROP", `${dbf.format(s.drop_pct)} %`, level(s.drop_pct, 15, 50));
   setMetric("NET", s.streaming ? `${nf.format(Math.round(s.net_kbps))} kb/s` : "—", s.streaming ? "good" : "muted");
   setMetric("CONG", s.streaming ? `${dbf.format(s.cong_pct)} %` : "—", s.streaming ? level(s.cong_pct, 25, 60) : "muted");
-  if (s.error) showBanner(s.error);
+  const failing = targets.find((t) => !t.connected && t.error);
+  if (s.error) {
+    showBanner(s.error);
+  } else if (failing) {
+    out.targetBanner = true;
+    showBanner(`${failing.label} : ${failing.error} (nouvelle tentative automatique)`);
+  } else if (out.targetBanner) {
+    out.targetBanner = false;
+    showBanner("");
+  }
+}
+
+// [APP-98]
+function onSystemLoad(l) {
+  setMetric("CPU", `${dbf.format(l.cpu_pct)} %`, level(l.cpu_pct, 60, 85));
+  setMetric("RAM", `${nf.format(l.ram_mb)} Mo`, level(l.ram_pct, 60, 85));
+  if (l.gpu_pct === null || l.gpu_pct === undefined) setMetric("GPU", "—", "muted");
+  else setMetric("GPU", `${l.gpu_pct} %`, level(l.gpu_pct, 60, 85));
 }
 
 // [APP-89]
 async function initOutput() {
   const ev = window.__TAURI__ && window.__TAURI__.event;
   if (ev) {
+    ev.listen("lens://system", (msg) => onSystemLoad(msg.payload));
     ev.listen("lens://output", (msg) => onOutputStatus(msg.payload));
     ev.listen("lens://output-changed", async () => renderOutput(await call("output_state")));
   }
@@ -506,8 +684,12 @@ async function initOutput() {
     }
   });
   document.getElementById("out-service").addEventListener("change", async () => {
-    const v = await call("output_save", { settings: { ...readOutputForm(), server: "" } });
+    const v = await call("output_save", { settings: readOutputForm() });
     if (v) renderOutput(v);
+  });
+  document.getElementById("out-targets").addEventListener("change", async () => {
+    const v = await call("output_save", { settings: readOutputForm() });
+    renderOutput(v || await call("output_state"));
   });
   document.getElementById("out-key-save").addEventListener("click", async () => {
     const input = document.getElementById("out-key");
@@ -551,6 +733,7 @@ async function main() {
 
   renderStudioDemo();
   initPlatforms();
+  initTwitchTools();
   applyState(await call("get_state"));
   renderTwitch(await call("platforms_status"));
   await initAudio();

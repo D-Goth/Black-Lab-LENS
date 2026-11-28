@@ -19,7 +19,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] Contrat des modules : charger / décharger, capacités, mise à jour avec retour arrière
 - [x] Configuration utilisateur jamais écrasée, écriture atomique
 - [x] Texte externe nettoyé (`ExternalText`), secrets masqués (`Secret`)
-- [x] Application Tauri : Studio, Catalogue (25 modules), Paramètres
+- [x] Application Tauri : Studio, Catalogue (25 modules, 26 depuis Infos de diffusion), Paramètres
 - [x] Case Charger/Décharger et Glassmorphisme mémorisés
 - [x] Mise en page responsive (testée de 1100×700 à 1920×1080)
 - [x] Interface qui tient dans la fenêtre, fenêtre ouverte maximisée (#3)
@@ -35,8 +35,8 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] Écran Comptes, chat unifié et statistiques en direct dans le Studio
 - [x] Connexion active seulement si Chat, Statistiques ou Gamebar est chargé
 - [ ] Testé avec un vrai compte Twitch (Kubuntu et Windows)
-- [ ] Envoyer un message dans le chat depuis LENS
-- [ ] Modifier titre et catégorie depuis LENS
+- [x] Envoyer un message dans le chat depuis LENS (#12)
+- [x] Modifier titre, catégorie et langue depuis LENS (#13)
 - [ ] YouTube
 - [ ] Kick
 - [ ] Gamebar branchée sur les vraies données
@@ -52,7 +52,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [ ] Testé avec un vrai micro (Kubuntu et Windows)
 - [ ] Moteur temps réel : mélange des entrées vers les bus, sortie A1 vers le casque
 - [ ] Entrées virtuelles (son du bureau, d'une application, BLAST via Aura)
-- [ ] Choix du rôle d'une entrée (Micro / Ligne)
+- [x] Choix du rôle d'une entrée (Micro / Ligne) (#19)
 - [ ] Moniteur visuel : spectre et goniomètre
 
 ## v0.5 — Diffusion et enregistrement (version de test)
@@ -67,9 +67,10 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] Testé de bout en bout vers un serveur RTMP local (diffusion et enregistrement)
 - [ ] Testé vers Twitch / YouTube / Kick pour de vrai (Kubuntu et Windows)
 - [ ] Capture d'écran sous Wayland (portail PipeWire)
-- [ ] Reconnexion automatique
-- [ ] CPU / GPU / RAM dans la Status Bar
-- [ ] Multi-diffusion (plusieurs services en même temps)
+- [x] Clé Twitch récupérée depuis le compte connecté, comme OBS
+- [x] Reconnexion automatique (#24)
+- [x] CPU / GPU (NVIDIA) / RAM dans la Status Bar (#25)
+- [x] Multi-diffusion : un seul encodage, plusieurs services (#26)
 - [ ] Flux venant du rendu des scènes (v0.4)
 
 ## Règle anti-éparpillement

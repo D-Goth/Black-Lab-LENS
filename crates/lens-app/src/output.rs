@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::thread;
@@ -6,8 +7,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use lens_core::OutputConfig;
 use lens_output::{
     AudioSource, EncodeSettings, Encoder, FfmpegInfo, JobSnapshot, OutputJob, Service,
-    StreamKeyVault, VideoSource, detect_encoders, locate_ffmpeg, mask_key, parse_target,
-    validate_server_url,
+    StreamKeyVault, StreamTarget, VideoSource, detect_encoders, locate_ffmpeg, mask_key,
+    parse_target, validate_server_url,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -30,15 +31,27 @@ pub struct OutputManager {
     encoders: Vec<Encoder>,
     detected: bool,
     last_error: Option<String>,
-    last_sent: u64,
-    last_blocked: u64,
+    counters: HashMap<String, (u64, u64)>,
 }
 
 // [APP-68]
 pub fn validate_config(c: &OutputConfig) -> Result<(), String> {
-    let service = Service::parse(&c.service).ok_or("service inconnu")?;
-    if service.default_server().is_none() || !c.server.trim().is_empty() {
-        validate_server_url(&c.server).map_err(|e| e.to_string())?;
+    Service::parse(&c.service).ok_or("service inconnu")?;
+    for (key, url) in &c.servers {
+        Service::parse(key).ok_or("service inconnu")?;
+        validate_server_url(url).map_err(|e| e.to_string())?;
+    }
+    if c.targets.is_empty() {
+        return Err("choisis au moins une destination".to_owned());
+    }
+    for (i, key) in c.targets.iter().enumerate() {
+        if c.targets[..i].contains(key) {
+            return Err("destination en double".to_owned());
+        }
+        let svc = Service::parse(key).ok_or("service inconnu")?;
+        if server_for(c, svc).is_none() {
+            return Err(format!("{} : indique l'adresse du serveur", svc.label()));
+        }
     }
     if !matches!(c.video_source.as_str(), "test" | "screen") {
         return Err("source vidéo inconnue".to_owned());
@@ -67,6 +80,36 @@ pub fn validate_config(c: &OutputConfig) -> Result<(), String> {
     Ok(())
 }
 
+// [APP-99]
+fn server_for(c: &OutputConfig, svc: Service) -> Option<String> {
+    c.servers
+        .get(svc.key())
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .or_else(|| svc.default_server().map(str::to_owned))
+}
+
+// [APP-100]
+#[derive(Debug, Serialize)]
+struct Destination {
+    key: &'static str,
+    label: &'static str,
+    enabled: bool,
+    has_key: bool,
+    account: bool,
+    server: Option<String>,
+}
+
+// [APP-101]
+#[derive(Debug, Clone, Serialize)]
+pub struct TargetStatus {
+    label: String,
+    connected: bool,
+    reconnects: u64,
+    net_kbps: f32,
+    error: Option<String>,
+}
+
 #[derive(Debug, Serialize)]
 struct Choice {
     key: &'static str,
@@ -83,6 +126,9 @@ pub struct OutputView {
     resolutions: Vec<String>,
     audio_kbps: Vec<u32>,
     key_hint: Option<String>,
+    twitch_account: bool,
+    multi: bool,
+    destinations: Vec<Destination>,
     ffmpeg: Option<FfmpegInfo>,
     detected: bool,
     streaming: bool,
@@ -103,7 +149,25 @@ pub struct OutputStatus {
     cong_pct: f32,
     drop_pct: f32,
     enc_pct: f32,
+    targets: Vec<TargetStatus>,
     error: Option<String>,
+}
+
+// [APP-110]
+fn multi_loaded(app: &AppHandle) -> bool {
+    app.state::<AppShared>()
+        .lock()
+        .map(|s| s.is_loaded("multi-diffusion"))
+        .unwrap_or(false)
+}
+
+fn active_targets(c: &OutputConfig, multi: bool) -> &[String] {
+    let n = if multi {
+        c.targets.len()
+    } else {
+        c.targets.len().min(1)
+    };
+    &c.targets[..n]
 }
 
 fn config(app: &AppHandle) -> Result<OutputConfig, String> {
@@ -124,6 +188,21 @@ fn view(app: &AppHandle) -> Result<OutputView, String> {
         .ok()
         .and_then(|s| StreamKeyVault::get(s).ok().flatten())
         .map(|k| mask_key(&k));
+    let twitch_account = crate::platforms::twitch_account_linked();
+    let multi = multi_loaded(app);
+    let destinations = Service::ALL
+        .iter()
+        .map(|&svc| Destination {
+            key: svc.key(),
+            label: svc.label(),
+            enabled: active_targets(&settings, multi)
+                .iter()
+                .any(|t| t == svc.key()),
+            has_key: StreamKeyVault::get(svc).ok().flatten().is_some(),
+            account: svc == Service::Twitch && twitch_account,
+            server: server_for(&settings, svc),
+        })
+        .collect();
     let manager = app.state::<Shared>();
     let m = manager
         .lock()
@@ -152,6 +231,9 @@ fn view(app: &AppHandle) -> Result<OutputView, String> {
             .collect(),
         audio_kbps: AUDIO_KBPS.to_vec(),
         key_hint,
+        twitch_account,
+        multi,
+        destinations,
         ffmpeg: m.ffmpeg.clone(),
         detected: m.detected,
         streaming: m.stream.is_some(),
@@ -333,14 +415,26 @@ fn compute_status(
         ..OutputStatus::default()
     };
     if let Some(s) = stream {
-        status.connected = s.connected;
         status.uptime_s = s.uptime_s;
-        let sent = s.sent_bytes.saturating_sub(m.last_sent);
-        let blocked = s.blocked_ns.saturating_sub(m.last_blocked);
-        m.last_sent = s.sent_bytes;
-        m.last_blocked = s.blocked_ns;
-        status.net_kbps = sent as f32 * 8.0 / 1000.0;
-        status.cong_pct = (blocked as f32 / 1e9 * 100.0).clamp(0.0, 100.0);
+        for t in &s.targets {
+            let (last_sent, last_blocked) = m.counters.get(&t.label).copied().unwrap_or((0, 0));
+            let sent = t.sent_bytes.saturating_sub(last_sent);
+            let blocked = t.blocked_ns.saturating_sub(last_blocked);
+            m.counters
+                .insert(t.label.clone(), (t.sent_bytes, t.blocked_ns));
+            let kbps = sent as f32 * 8.0 / 1000.0;
+            let cong = (blocked as f32 / 1e9 * 100.0).clamp(0.0, 100.0);
+            status.connected |= t.connected;
+            status.net_kbps += kbps;
+            status.cong_pct = status.cong_pct.max(cong);
+            status.targets.push(TargetStatus {
+                label: t.label.clone(),
+                connected: t.connected,
+                reconnects: t.reconnects,
+                net_kbps: kbps,
+                error: t.error.clone(),
+            });
+        }
     }
     if let Some(p) = main {
         status.fps = p.fps;
@@ -411,18 +505,22 @@ pub fn output_clear_key(app: AppHandle) -> Result<OutputView, String> {
 pub async fn output_start_stream(app: AppHandle) -> Result<OutputView, String> {
     let c = config(&app)?;
     validate_config(&c)?;
-    let svc = service(&c)?;
-    let server = if c.server.trim().is_empty() {
-        svc.default_server()
-            .ok_or("indique l'adresse du serveur")?
-            .to_owned()
-    } else {
-        c.server.trim().to_owned()
-    };
-    let target = parse_target(&server).map_err(|e| e.to_string())?;
-    let key = StreamKeyVault::get(svc)
-        .map_err(|e| e.to_string())?
-        .ok_or("aucune clé de stream enregistrée pour ce service")?;
+    let multi = multi_loaded(&app);
+    let mut targets = Vec::with_capacity(c.targets.len());
+    for raw in active_targets(&c, multi) {
+        let svc = Service::parse(raw).ok_or("service inconnu")?;
+        let server = server_for(&c, svc)
+            .ok_or_else(|| format!("{} : indique l'adresse du serveur", svc.label()))?;
+        let target = parse_target(&server).map_err(|e| format!("{} : {e}", svc.label()))?;
+        let key = resolve_key(&app, svc, &c)
+            .await
+            .map_err(|e| format!("{} : {e}", svc.label()))?;
+        targets.push(StreamTarget {
+            label: svc.label().to_owned(),
+            target,
+            key,
+        });
+    }
 
     let job_app = app.clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
@@ -439,18 +537,45 @@ pub async fn output_start_stream(app: AppHandle) -> Result<OutputView, String> {
             .clone()
             .ok_or_else(|| lens_output::OutputError::FfmpegMissing.to_string())?;
         let settings = encode_settings(&c, &m.encoders);
-        let job = OutputJob::start_stream(&ffmpeg.path, &settings, target, key)
-            .map_err(|e| e.to_string())?;
+        let job =
+            OutputJob::start_stream(&ffmpeg.path, &settings, targets).map_err(|e| e.to_string())?;
         m.stream = Some(job);
         m.last_error = None;
-        m.last_sent = 0;
-        m.last_blocked = 0;
+        m.counters.clear();
         Ok(())
     })
     .await
     .map_err(|e| e.to_string())??;
     notify(&app);
     view(&app)
+}
+
+// [APP-92]
+async fn resolve_key(app: &AppHandle, svc: Service, c: &OutputConfig) -> Result<String, String> {
+    let from_account = if svc == Service::Twitch {
+        crate::platforms::twitch_stream_key(app).await?
+    } else {
+        None
+    };
+    let key = match from_account {
+        Some(key) => key,
+        None => StreamKeyVault::get(svc)
+            .map_err(|e| e.to_string())?
+            .ok_or("aucune clé de stream enregistrée")?,
+    };
+    Ok(with_bandwidth_test(
+        key,
+        svc == Service::Twitch && c.twitch_bandwidth_test,
+    ))
+}
+
+// [APP-93]
+fn with_bandwidth_test(key: String, enabled: bool) -> String {
+    if !enabled || key.contains("bandwidthtest=") {
+        return key;
+    }
+    let sep = if key.contains('?') { '&' } else { '?' };
+    format!("{key}{sep}bandwidthtest=true")
 }
 
 // [APP-83]
@@ -528,7 +653,7 @@ mod tests {
 
     #[test]
     fn configuration_par_defaut_valide() {
-        assert!(validate_config(&OutputConfig::default()).is_ok());
+        assert!(validate_config(&OutputConfig::default().normalized()).is_ok());
     }
 
     #[test]
@@ -536,14 +661,26 @@ mod tests {
         let c = OutputConfig {
             service: "kick".to_owned(),
             ..OutputConfig::default()
-        };
+        }
+        .normalized();
         assert!(validate_config(&c).is_err());
-        let c = OutputConfig {
-            service: "kick".to_owned(),
-            server: "rtmps://fa723fc1b171.global-contribute.live-video.net:443/app/".to_owned(),
-            ..OutputConfig::default()
-        };
+        let mut c = c;
+        c.servers.insert(
+            "kick".to_owned(),
+            "rtmps://fa723fc1b171.global-contribute.live-video.net:443/app/".to_owned(),
+        );
         assert!(validate_config(&c).is_ok());
+    }
+
+    #[test]
+    fn multi_diffusion_sans_doublon() {
+        let mut c = OutputConfig::default().normalized();
+        c.targets = vec!["twitch".to_owned(), "youtube".to_owned()];
+        assert!(validate_config(&c).is_ok());
+        c.targets.push("twitch".to_owned());
+        assert!(validate_config(&c).is_err());
+        c.targets.clear();
+        assert!(validate_config(&c).is_err());
     }
 
     #[test]
@@ -551,18 +688,38 @@ mod tests {
         let c = OutputConfig {
             video_kbps: 100_000,
             ..OutputConfig::default()
-        };
+        }
+        .normalized();
         assert!(validate_config(&c).is_err());
         let c = OutputConfig {
             width: 1234,
             ..OutputConfig::default()
-        };
+        }
+        .normalized();
         assert!(validate_config(&c).is_err());
         let c = OutputConfig {
             encoder: "inconnu".to_owned(),
             ..OutputConfig::default()
-        };
+        }
+        .normalized();
         assert!(validate_config(&c).is_err());
+    }
+
+    #[test]
+    fn mode_test_twitch() {
+        assert_eq!(
+            with_bandwidth_test("live_1".to_owned(), true),
+            "live_1?bandwidthtest=true"
+        );
+        assert_eq!(
+            with_bandwidth_test("live_1?a=b".to_owned(), true),
+            "live_1?a=b&bandwidthtest=true"
+        );
+        assert_eq!(
+            with_bandwidth_test("live_1?bandwidthtest=true".to_owned(), true),
+            "live_1?bandwidthtest=true"
+        );
+        assert_eq!(with_bandwidth_test("live_1".to_owned(), false), "live_1");
     }
 
     #[test]

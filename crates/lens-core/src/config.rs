@@ -42,6 +42,25 @@ pub struct OutputConfig {
     pub audio_kbps: u32,
     pub record_dir: String,
     pub ffmpeg_path: String,
+    pub twitch_bandwidth_test: bool,
+    pub servers: BTreeMap<String, String>,
+    pub targets: Vec<String>,
+}
+
+impl OutputConfig {
+    // [COR-19]
+    pub fn normalized(mut self) -> Self {
+        let legacy = self.server.trim().to_owned();
+        if !legacy.is_empty() && !self.servers.contains_key(&self.service) {
+            self.servers.insert(self.service.clone(), legacy);
+        }
+        self.server.clear();
+        if self.targets.is_empty() {
+            self.targets.push(self.service.clone());
+        }
+        self.servers.retain(|_, v| !v.trim().is_empty());
+        self
+    }
 }
 
 impl Default for OutputConfig {
@@ -59,6 +78,9 @@ impl Default for OutputConfig {
             audio_kbps: 160,
             record_dir: String::new(),
             ffmpeg_path: String::new(),
+            twitch_bandwidth_test: false,
+            servers: BTreeMap::new(),
+            targets: Vec::new(),
         }
     }
 }
@@ -78,6 +100,7 @@ pub struct StripConfig {
     pub fader: u8,
     pub muted: bool,
     pub buses: u8,
+    pub role: String,
 }
 
 impl Default for StripConfig {
@@ -86,6 +109,7 @@ impl Default for StripConfig {
             fader: 84,
             muted: false,
             buses: 0b1100,
+            role: "mic".to_owned(),
         }
     }
 }
@@ -191,6 +215,19 @@ mod tests {
     fn une_configuration_trop_recente_est_refusee_sans_etre_ecrasee() {
         let err = UserConfig::from_json(r#"{ "version": 99 }"#).unwrap_err();
         assert!(matches!(err, ConfigError::TooRecent { found: 99, .. }));
+    }
+
+    #[test]
+    fn ancienne_config_de_diffusion_migree() {
+        let raw =
+            r#"{ "output": { "service": "kick", "server": "rtmps://x.live-video.net:443/app/" } }"#;
+        let out = UserConfig::from_json(raw).unwrap().output.normalized();
+        assert_eq!(
+            out.servers.get("kick").map(String::as_str),
+            Some("rtmps://x.live-video.net:443/app/")
+        );
+        assert_eq!(out.targets, vec!["kick".to_owned()]);
+        assert!(out.server.is_empty());
     }
 
     #[test]

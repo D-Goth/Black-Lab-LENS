@@ -2,7 +2,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
-use lens_audio::{Bus, InputCapture, fader_to_db, list_inputs};
+use lens_audio::{Bus, ChannelRole, InputCapture, fader_to_db, list_inputs};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -39,6 +39,7 @@ pub struct StripView {
     pub fader: u8,
     pub fader_db: f32,
     pub muted: bool,
+    pub role: &'static str,
     pub buses: Vec<BusView>,
     pub running: bool,
 }
@@ -188,12 +189,13 @@ fn view(app: &AppHandle) -> Result<AudioView, String> {
                 fader: strip.fader,
                 fader_db: fader_to_db(strip.fader).max(SILENCE_DB),
                 muted: strip.muted,
+                role: strip.role.key(),
                 buses: Bus::ALL
                     .iter()
                     .map(|b| BusView {
                         bus: b.label(),
                         on: strip.buses().contains(*b),
-                        locked: b.is_monitor(),
+                        locked: b.is_monitor() && strip.role == ChannelRole::Microphone,
                     })
                     .collect(),
                 running: capture.is_some(),
@@ -263,6 +265,16 @@ pub fn audio_set_route(
     let bus = Bus::parse(&bus).ok_or("bus inconnu")?;
     update(&app, &id, |s| {
         s.set_route(bus, on).map_err(|e| e.to_string())
+    })
+}
+
+// [APP-115]
+#[tauri::command]
+pub fn audio_set_role(app: AppHandle, id: String, role: String) -> Result<AudioView, String> {
+    let role = ChannelRole::input_role(&role).ok_or("rôle inconnu")?;
+    update(&app, &id, |s| {
+        s.set_role(role);
+        Ok(())
     })
 }
 

@@ -121,6 +121,15 @@ pub const CATALOG: &[CatalogEntry] = &[
         default_loaded: true,
     },
     CatalogEntry {
+        id: "infos-diffusion",
+        name: "Informations de diffusion",
+        category: K::Platforms,
+        author: "Black-Lab",
+        description: "Titre, catégorie et langue du live, modifiables depuis LENS.",
+        needs: &[C::PlatformBroadcastInfo],
+        default_loaded: true,
+    },
+    CatalogEntry {
         id: "stats",
         name: "Statistiques live",
         category: K::Platforms,

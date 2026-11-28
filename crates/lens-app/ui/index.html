@@ -62,12 +62,32 @@
         <h2>Statistiques</h2>
         <div class="stats" id="stats"></div>
       </section>
+      <details class="panel" id="info-panel" hidden>
+        <summary><h2>Infos de diffusion</h2></summary>
+        <div class="info-form">
+          <label for="info-title">Titre</label>
+          <input id="info-title" type="text" maxlength="140" spellcheck="true" autocomplete="off">
+          <label for="info-category">Catégorie</label>
+          <input id="info-category" type="text" maxlength="100" list="info-categories" autocomplete="off" placeholder="Rechercher sur Twitch…">
+          <datalist id="info-categories"></datalist>
+          <label for="info-lang">Langue</label>
+          <select id="info-lang"></select>
+          <div class="inline">
+            <button type="button" class="btn primary" id="info-save">Mettre à jour</button>
+            <span class="muted small" id="info-msg"></span>
+          </div>
+        </div>
+      </details>
       <section class="panel grow">
         <h2>Chat unifié</h2>
         <div class="chat-body">
           <p class="muted" id="chat-empty">Connecte un compte dans Paramètres › Comptes et plateformes.</p>
           <ul class="chat-list" id="chat-list"></ul>
         </div>
+        <form class="chat-send" id="chat-send" hidden>
+          <input id="chat-input" type="text" maxlength="500" autocomplete="off" placeholder="Écrire sur Twitch…" aria-label="Message">
+          <button type="submit" class="btn">Envoyer</button>
+        </form>
       </section>
     </aside>
   </div>
@@ -106,18 +126,23 @@
       <h1>Diffusion</h1>
       <p class="muted">Où et comment LENS envoie ton stream. La clé de stream est rangée dans le trousseau du système et n'apparaît jamais dans une ligne de commande.</p>
       <div class="form-grid">
-        <h2 class="form-title">Service</h2>
+        <h2 class="form-title">Destinations</h2>
+        <span class="label">Diffuser vers</span>
+        <div class="targets" id="out-targets"></div>
+        <h2 class="form-title">Réglages d'un service</h2>
         <label for="out-service">Service</label>
         <select id="out-service"></select>
         <label for="out-server">Serveur</label>
         <input id="out-server" type="text" spellcheck="false" autocomplete="off" maxlength="512">
         <label for="out-key">Clé de stream</label>
-        <div class="inline">
+        <div class="inline" id="out-key-row">
           <input id="out-key" type="password" spellcheck="false" autocomplete="off" maxlength="256" placeholder="Colle ta clé de stream">
           <button type="button" class="btn" id="out-key-save">Enregistrer la clé</button>
           <button type="button" class="btn" id="out-key-clear" hidden>Supprimer</button>
         </div>
         <span></span><span class="muted small" id="out-key-hint"></span>
+        <label for="out-bwtest" id="out-bwtest-label">Mode test Twitch</label>
+        <label class="check" id="out-bwtest-row"><input type="checkbox" id="out-bwtest"> Tester sans passer en direct (visible seulement dans Twitch Inspector)</label>
 
         <h2 class="form-title">Vidéo</h2>
         <label for="out-video">Source</label>

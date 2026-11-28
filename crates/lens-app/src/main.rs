@@ -6,6 +6,7 @@ mod commands;
 mod output;
 mod platforms;
 mod state;
+mod sysmon;
 
 use std::sync::Mutex;
 
@@ -24,6 +25,8 @@ fn main() -> anyhow::Result<()> {
             let (sink, rx) = tokio::sync::mpsc::unbounded_channel();
             app.manage(tokio::sync::Mutex::new(PlatformManager::new(sink)));
             platforms::spawn_forwarder(app.handle().clone(), rx);
+
+            sysmon::spawn(app.handle().clone());
 
             app.manage(Mutex::new(output::OutputManager::default()));
             output::spawn_monitor(app.handle().clone());
@@ -47,10 +50,15 @@ fn main() -> anyhow::Result<()> {
             platforms::twitch_open_activation,
             platforms::twitch_cancel,
             platforms::twitch_disconnect,
+            platforms::twitch_send_chat,
+            platforms::twitch_channel_get,
+            platforms::twitch_channel_update,
+            platforms::twitch_search_categories,
             audio::audio_state,
             audio::audio_set_fader,
             audio::audio_set_mute,
             audio::audio_set_route,
+            audio::audio_set_role,
             audio::audio_add_input,
             audio::audio_remove_input,
             output::output_state,
