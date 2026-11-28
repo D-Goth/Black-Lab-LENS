@@ -2,7 +2,11 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
-use lens_audio::{Bus, ChannelRole, InputCapture, fader_to_db, list_inputs};
+use lens_audio::{
+    Bus, ChannelRole, ChannelStrip, EngineInput, InputCapture, MixEngine, fader_to_db, list_inputs,
+    list_outputs,
+};
+use lens_core::MonitorConfig;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -21,6 +25,52 @@ const SILENCE_DB: f32 = -100.0;
 pub struct AudioManager {
     captures: Vec<(String, InputCapture)>,
     errors: Vec<String>,
+    engine: Option<MixEngine>,
+    monitor_applied: Option<MonitorConfig>,
+    monitor_error: Option<String>,
+}
+
+impl AudioManager {
+    // [APP-118]
+    fn apply_monitor(&mut self, wanted: &MonitorConfig) {
+        if self.monitor_applied.as_ref() == Some(wanted) {
+            return;
+        }
+        let Some(engine) = self.engine.as_mut() else {
+            return;
+        };
+        let device = wanted.device.trim();
+        let target = wanted
+            .enabled
+            .then_some((!device.is_empty()).then_some(device));
+        self.monitor_error = engine.set_monitor(target).err().map(|e| e.to_string());
+        self.monitor_applied = Some(wanted.clone());
+    }
+
+    // [APP-119]
+    fn push_routing(&self, strips: Vec<ChannelStrip>) {
+        let Some(engine) = &self.engine else {
+            return;
+        };
+        let inputs = self
+            .captures
+            .iter()
+            .map(|(id, c)| EngineInput {
+                id: id.clone(),
+                ring: c.ring.clone(),
+            })
+            .collect();
+        engine.set_routing(inputs, strips);
+    }
+}
+
+// [APP-120]
+#[derive(Debug, Serialize)]
+pub struct MonitorView {
+    pub enabled: bool,
+    pub device: String,
+    pub active: Option<String>,
+    pub error: Option<String>,
 }
 
 // [APP-51]
@@ -30,6 +80,8 @@ pub struct AudioView {
     pub devices: Vec<String>,
     pub strips: Vec<StripView>,
     pub errors: Vec<String>,
+    pub outputs: Vec<String>,
+    pub monitor: MonitorView,
 }
 
 #[derive(Debug, Serialize)]
@@ -60,20 +112,24 @@ pub struct LevelView {
     pub lufs: Option<f64>,
 }
 
+type RawLevel = (String, f32, f32, Option<f64>);
+
 fn wanted(state: &AppState) -> bool {
     AUDIO_MODULES.iter().any(|m| state.is_loaded(m))
 }
 
 // [APP-53]
 pub fn sync(app: &AppHandle) {
-    let (want, inputs) = {
+    let (want, inputs, strips, monitor) = {
         let Some(shared) = app.try_state::<AppShared>() else {
             return;
         };
         let Ok(state) = shared.lock() else {
             return;
         };
-        (wanted(&state), state.audio_inputs())
+        let inputs = state.audio_inputs();
+        let strips = inputs.iter().map(|id| state.audio_strip(id)).collect();
+        (wanted(&state), inputs, strips, state.monitor_config())
     };
     let Some(manager) = app.try_state::<Shared>() else {
         return;
@@ -83,6 +139,9 @@ pub fn sync(app: &AppHandle) {
     };
 
     if !want {
+        manager.engine = None;
+        manager.monitor_applied = None;
+        manager.monitor_error = None;
         manager.captures.clear();
         manager.errors.clear();
         return;
@@ -99,6 +158,35 @@ pub fn sync(app: &AppHandle) {
             Err(err) => manager.errors.push(err.to_string()),
         }
     }
+    if manager.engine.is_none() {
+        match MixEngine::start() {
+            Ok(engine) => manager.engine = Some(engine),
+            Err(err) => manager.errors.push(err.to_string()),
+        }
+    }
+    manager.apply_monitor(&monitor);
+    manager.push_routing(strips);
+}
+
+fn refresh_routing(app: &AppHandle) {
+    let strips: Vec<ChannelStrip> = {
+        let Some(shared) = app.try_state::<AppShared>() else {
+            return;
+        };
+        let Ok(state) = shared.lock() else {
+            return;
+        };
+        state
+            .audio_inputs()
+            .iter()
+            .map(|id| state.audio_strip(id))
+            .collect()
+    };
+    if let Some(manager) = app.try_state::<Shared>()
+        && let Ok(manager) = manager.lock()
+    {
+        manager.push_routing(strips);
+    }
 }
 
 // [APP-54]
@@ -111,21 +199,37 @@ pub fn spawn_meter(app: AppHandle) {
                 let Some(manager) = app.try_state::<Shared>() else {
                     continue;
                 };
-                let raw: Vec<(String, f32, f32, Option<f64>)> = match manager.lock() {
-                    Ok(m) if !m.captures.is_empty() => m
-                        .captures
-                        .iter()
-                        .map(|(id, c)| {
-                            let r = c.levels.take();
-                            (id.clone(), r.peak_db, r.rms_db, c.loudness.momentary())
-                        })
-                        .collect(),
+                let (raw, buses): (Vec<RawLevel>, Vec<LevelView>) = match manager.lock() {
+                    Ok(m) if !m.captures.is_empty() => (
+                        m.captures
+                            .iter()
+                            .map(|(id, c)| {
+                                let r = c.levels.take();
+                                (id.clone(), r.peak_db, r.rms_db, c.loudness.momentary())
+                            })
+                            .collect(),
+                        m.engine
+                            .as_ref()
+                            .map(|e| {
+                                Bus::ALL
+                                    .iter()
+                                    .zip(e.bus_levels())
+                                    .map(|(b, r)| LevelView {
+                                        id: format!("bus:{}", b.label()),
+                                        peak_db: r.peak_db.max(SILENCE_DB),
+                                        rms_db: r.rms_db.max(SILENCE_DB),
+                                        lufs: None,
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                    ),
                     _ => continue,
                 };
                 let Some(shared) = app.try_state::<AppShared>() else {
                     continue;
                 };
-                let levels: Vec<LevelView> = {
+                let mut levels: Vec<LevelView> = {
                     let Ok(state) = shared.lock() else {
                         continue;
                     };
@@ -152,6 +256,7 @@ pub fn spawn_meter(app: AppHandle) {
                         })
                         .collect()
                 };
+                levels.extend(buses);
                 let _ = app.emit(LEVELS_CHANNEL, levels);
             }
         });
@@ -204,17 +309,31 @@ fn view(app: &AppHandle) -> Result<AudioView, String> {
         })
         .collect();
 
-    let devices = if active {
-        list_inputs().into_iter().map(|d| d.name).collect()
+    let (devices, outputs) = if active {
+        (
+            list_inputs().into_iter().map(|d| d.name).collect(),
+            list_outputs().into_iter().map(|d| d.name).collect(),
+        )
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
+    let wanted_monitor = state.monitor_config();
 
     Ok(AudioView {
         active,
         devices,
+        outputs,
         strips,
         errors: manager.errors.clone(),
+        monitor: MonitorView {
+            enabled: wanted_monitor.enabled,
+            device: wanted_monitor.device,
+            active: manager
+                .engine
+                .as_ref()
+                .and_then(|e| e.monitor_device().map(str::to_owned)),
+            error: manager.monitor_error.clone(),
+        },
     })
 }
 
@@ -227,6 +346,7 @@ fn update(
         .lock()
         .map_err(|_| "état interne indisponible".to_owned())?
         .update_strip(id, change)?;
+    refresh_routing(app);
     view(app)
 }
 
@@ -276,6 +396,26 @@ pub fn audio_set_role(app: AppHandle, id: String, role: String) -> Result<AudioV
         s.set_role(role);
         Ok(())
     })
+}
+
+// [APP-121]
+#[tauri::command]
+pub fn audio_set_monitor(
+    app: AppHandle,
+    state: State<'_, AppShared>,
+    enabled: bool,
+    device: String,
+) -> Result<AudioView, String> {
+    let device = device.trim().to_owned();
+    if !device.is_empty() && !list_outputs().iter().any(|d| d.name == device) {
+        return Err("sortie audio introuvable".to_owned());
+    }
+    state
+        .lock()
+        .map_err(|_| "état interne indisponible".to_owned())?
+        .set_monitor_config(MonitorConfig { enabled, device })?;
+    sync(&app);
+    view(&app)
 }
 
 // [APP-60]

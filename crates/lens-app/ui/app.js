@@ -467,15 +467,51 @@ function renderMixer(v) {
       el("button", { type: "button", class: "btn", text: "Ajouter", onclick: async () => renderMixer(await call("audio_add_input", { name: select.value })) }),
     ]));
   }
+  children.push(masterBlock(v));
   if (v.errors.length) {
     children.push(el("p", { class: "muted audio-error", text: v.errors.join(" · ") }));
   }
   mixer.replaceChildren(...children);
 }
 
+// [APP-122]
+function masterBlock(v) {
+  const meters = ["A1", "A2", "B1", "B2"].map((b) => el("div", { class: "bus-meter", "data-id": `bus:${b}` }, [
+    el("span", { class: "mono", text: b }),
+    el("div", { class: "bar" }, [el("div", { class: "fill" })]),
+  ]));
+  const m = v.monitor;
+  const enabled = el("input", { type: "checkbox", "aria-label": "Écouter A1" });
+  enabled.checked = m.enabled;
+  const choices = [["", "Sortie par défaut"], ...v.outputs.map((o) => [o, o])];
+  if (m.device && !v.outputs.includes(m.device)) choices.push([m.device, `${m.device} (absente)`]);
+  const select = el("select", { "aria-label": "Sortie casque A1" }, choices.map(([value, label]) => el("option", { value, text: label })));
+  select.value = m.device;
+  const apply = async () => renderMixer(await call("audio_set_monitor", { enabled: enabled.checked, device: select.value }));
+  enabled.addEventListener("change", apply);
+  select.addEventListener("change", apply);
+  let state;
+  if (!m.enabled) state = "Écoute coupée";
+  else if (m.error) state = m.error;
+  else if (m.active) state = `Écoute sur ${m.active}`;
+  else state = "Démarrage…";
+  return el("div", { class: "strip master" }, [
+    el("strong", { text: "Bus" }),
+    ...meters,
+    el("label", { class: "check" }, [enabled, " Casque (A1)"]),
+    select,
+    el("span", { class: m.error ? "kind warn" : "kind", text: state, title: state }),
+  ]);
+}
+
 // [APP-63]
 function onLevels(levels) {
   for (const l of levels) {
+    if (l.id.startsWith("bus:")) {
+      const bus = document.querySelector(`.bus-meter[data-id="${CSS.escape(l.id)}"] .fill`);
+      if (bus) bus.style.width = `${meterPercent(l.peak_db)}%`;
+      continue;
+    }
     const strip = document.querySelector(`.strip[data-id="${CSS.escape(l.id)}"]`);
     if (!strip) continue;
     strip.querySelector(".meter-fill").style.height = `${meterPercent(l.peak_db)}%`;

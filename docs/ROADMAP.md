@@ -50,7 +50,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] Fader, Muet, routage et entrées ajoutées mémorisés
 - [x] Audio actif seulement si Mélangeur ou Moniteur visuel est chargé
 - [ ] Testé avec un vrai micro (Kubuntu et Windows)
-- [ ] Moteur temps réel : mélange des entrées vers les bus, sortie A1 vers le casque
+- [x] Moteur temps réel : mélange des entrées vers les bus, sortie A1 vers le casque, rééchantillonnage (#17)
 - [ ] Entrées virtuelles (son du bureau, d'une application, BLAST via Aura)
 - [x] Choix du rôle d'une entrée (Micro / Ligne) (#19)
 - [ ] Moniteur visuel : spectre et goniomètre

@@ -59,6 +59,7 @@ fn main() -> anyhow::Result<()> {
             audio::audio_set_mute,
             audio::audio_set_route,
             audio::audio_set_role,
+            audio::audio_set_monitor,
             audio::audio_add_input,
             audio::audio_remove_input,
             output::output_state,

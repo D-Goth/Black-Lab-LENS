@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use lens_audio::{ChannelRole, ChannelStrip};
-use lens_core::{OutputConfig, StripConfig, UserConfig, is_valid_client_id};
+use lens_core::{MonitorConfig, OutputConfig, StripConfig, UserConfig, is_valid_client_id};
 use lens_modules::{Capability, ModuleState, Registry};
 use serde::Serialize;
 
@@ -186,6 +186,19 @@ impl AppState {
     pub fn remove_audio_input(&mut self, id: &str) -> Result<(), String> {
         self.config.audio.inputs.retain(|i| i != id);
         self.config.audio.strips.remove(id);
+        self.save()
+    }
+
+    // [APP-117]
+    pub fn monitor_config(&self) -> MonitorConfig {
+        self.config.audio.monitor.clone()
+    }
+
+    pub fn set_monitor_config(&mut self, monitor: MonitorConfig) -> Result<(), String> {
+        if monitor.device.len() > MAX_DEVICE_NAME {
+            return Err("nom de périphérique invalide".to_owned());
+        }
+        self.config.audio.monitor = monitor;
         self.save()
     }
 
