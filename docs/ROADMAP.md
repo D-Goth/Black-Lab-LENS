@@ -5,7 +5,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 | Version | Objectif | État |
 |---|---|---|
 | **v0.1 — Fondations** | Squelette, contrat des modules, configuration, application Tauri qui tient toujours dans la fenêtre | Terminé |
-| **v0.2 — Comptes et plateformes** | Connexion Twitch, YouTube, Kick ; chat, stats et événements réels ; Gamebar branchée | À venir |
+| **v0.2 — Comptes et plateformes** | Connexion Twitch, YouTube, Kick ; chat, stats et événements réels ; Gamebar branchée | En cours |
 | **v0.3 — Audio** | Mélangeur multi-bus, entrées réelles et virtuelles, vumètres, LUFS | À venir |
 | **v0.4 — Rendu et scènes** | Composition GPU, sources, aperçu/programme, mode studio, transitions | À venir |
 | **v0.5 — Diffusion et enregistrement** | Encodage matériel, RTMP/SRT, multi-diffusion, enregistrement, vraies métriques de la Status Bar | À venir |
@@ -25,6 +25,21 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] Interface qui tient dans la fenêtre, fenêtre ouverte maximisée (#3)
 - [x] Testé sur Kubuntu (VM 1920×1080)
 - [x] Testé sur Windows 11
+
+## v0.2 — Comptes et plateformes
+
+- [x] Trousseau du système (Secret Service / Gestionnaire d'identification Windows)
+- [x] Twitch : connexion sans secret (Device Code Flow), rafraîchissement, révocation
+- [x] Twitch : viewers, followers, en direct (Helix, toutes les 30 s)
+- [x] Twitch : chat, follows, abonnements, raids, début/fin de stream (EventSub WebSocket)
+- [x] Écran Comptes, chat unifié et statistiques en direct dans le Studio
+- [x] Connexion active seulement si Chat, Statistiques ou Gamebar est chargé
+- [ ] Testé avec un vrai compte Twitch (Kubuntu et Windows)
+- [ ] Envoyer un message dans le chat depuis LENS
+- [ ] Modifier titre et catégorie depuis LENS
+- [ ] YouTube
+- [ ] Kick
+- [ ] Gamebar branchée sur les vraies données
 
 ## Règle anti-éparpillement
 

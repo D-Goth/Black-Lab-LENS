@@ -28,6 +28,7 @@ pub fn get_state(shared: Shared<'_>) -> Result<StateView, String> {
 // [APP-17]
 #[tauri::command]
 pub fn set_module_loaded(
+    app: tauri::AppHandle,
     shared: Shared<'_>,
     id: String,
     loaded: bool,
@@ -35,10 +36,12 @@ pub fn set_module_loaded(
     if id.is_empty() || id.len() > MAX_ID_LEN {
         return Err("identifiant de module invalide".to_owned());
     }
-    with_state(&shared, |s| {
+    let view = with_state(&shared, |s| {
         s.set_module_loaded(&id, loaded)?;
         Ok(s.view())
-    })
+    })?;
+    tauri::async_runtime::spawn(async move { crate::platforms::sync_and_notify(&app).await });
+    Ok(view)
 }
 
 // [APP-18]

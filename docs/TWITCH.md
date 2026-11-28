@@ -1,0 +1,43 @@
+# Connecter Twitch à LENS
+
+LENS se connecte à Twitch avec le **Device Code Flow** : pas de serveur à exposer, pas de Client Secret. Tu crées une seule fois une « application » Twitch, qui te donne un **Client ID** (un identifiant public, pas un secret).
+
+## 1. Créer l'application Twitch (une seule fois)
+
+1. Va sur https://dev.twitch.tv/console/apps et connecte-toi.
+2. **Register Your Application** (Enregistrer votre application) :
+   - **Name** : par exemple `Black-Lab LENS D-Goth` (le nom doit être unique sur Twitch).
+   - **OAuth Redirect URLs** : `http://localhost` (obligatoire dans le formulaire, LENS ne s'en sert pas).
+   - **Category** : `Broadcaster Suite`.
+   - **Client Type** : **Public**. C'est ce qui autorise la connexion sans secret.
+3. Valide, puis ouvre l'application : copie le **Client ID**.
+
+## 2. Dans LENS
+
+1. **Paramètres › Comptes et plateformes › Twitch** : colle le Client ID, puis **Enregistrer**.
+2. **Se connecter avec Twitch** : LENS affiche un code d'activation.
+3. **Ouvrir twitch.tv/activate** : ton navigateur s'ouvre, vérifie que le code affiché est le même, puis autorise.
+4. LENS se connecte tout seul. Le jeton est rangé dans le trousseau du système (KWallet / GNOME Keyring via Secret Service sous Linux, Gestionnaire d'identification sous Windows).
+
+Le compte reste lié entre deux lancements. **Déconnecter** révoque le jeton chez Twitch et le supprime du trousseau.
+
+## Autorisations demandées
+
+| Scope | Pourquoi |
+|---|---|
+| `user:read:chat` | Lire ton chat (module Chat unifié) |
+| `user:write:chat` | Répondre depuis LENS (prochaine étape) |
+| `moderator:read:followers` | Nombre de followers et alertes de follow |
+| `channel:read:subscriptions` | Alertes d'abonnement (ignoré si ta chaîne n'est pas affiliée) |
+| `channel:manage:broadcast` | Modifier titre et catégorie depuis LENS (prochaine étape) |
+
+## Quand LENS est connecté à Twitch
+
+La connexion ne tourne que si au moins un des modules **Chat unifié**, **Statistiques live** ou **Gamebar** est chargé (règle : un module déchargé ne lance rien). Sinon le compte est « en pause ».
+
+- Statistiques (viewers, followers, en direct ou non) : toutes les 30 secondes.
+- Chat, follows, abonnements, raids, début et fin de stream : en temps réel (EventSub WebSocket).
+
+## Sous Linux (Kubuntu)
+
+Le trousseau passe par le service Secret Service (KWallet sous KDE). Si KWallet est désactivé, LENS ne peut pas mémoriser la connexion et l'indique dans l'écran Comptes.

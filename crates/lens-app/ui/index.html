@@ -64,7 +64,8 @@
       <section class="panel grow">
         <h2>Chat unifié</h2>
         <div class="chat-body">
-          <p class="muted">Connecte un compte dans Paramètres › Comptes et plateformes.</p>
+          <p class="muted" id="chat-empty">Connecte un compte dans Paramètres › Comptes et plateformes.</p>
+          <ul class="chat-list" id="chat-list"></ul>
         </div>
       </section>
     </aside>
@@ -102,7 +103,47 @@
     </section>
     <section class="panel">
       <h1>Comptes et plateformes</h1>
-      <p class="muted">Connexion Twitch, YouTube et Kick : prochaine étape (lens-platforms).</p>
+      <p class="muted">Une seule connexion par plateforme : chat, statistiques et Gamebar lisent ces comptes. Les jetons sont rangés dans le trousseau du système, jamais en clair.</p>
+      <div class="accounts">
+        <article class="account">
+          <div class="account-head">
+            <span class="pf pf-twitch">T</span>
+            <div class="account-title"><strong>Twitch</strong><span class="muted" id="tw-state">Non connecté</span></div>
+          </div>
+          <label class="field" for="tw-client">Client ID de ton application Twitch</label>
+          <div class="inline">
+            <input id="tw-client" type="text" spellcheck="false" autocomplete="off" maxlength="64" placeholder="ex. abcd1234efgh5678ijkl">
+            <button type="button" class="btn" id="tw-save">Enregistrer</button>
+          </div>
+          <p class="muted small">À créer sur dev.twitch.tv › Console › Applications, type « Public ». Ce n'est pas un secret : LENS n'utilise jamais de Client Secret.</p>
+          <div class="pending" id="tw-pending" hidden>
+            <span class="muted">Code d'activation</span>
+            <span class="code mono" id="tw-code"></span>
+            <div class="inline">
+              <button type="button" class="btn primary" id="tw-open">Ouvrir twitch.tv/activate</button>
+              <button type="button" class="btn" id="tw-cancel">Annuler</button>
+            </div>
+            <span class="muted small">Valide le code dans ton navigateur, LENS se connecte tout seul.</span>
+          </div>
+          <div class="inline">
+            <button type="button" class="btn primary" id="tw-login">Se connecter avec Twitch</button>
+            <button type="button" class="btn" id="tw-logout" hidden>Déconnecter</button>
+          </div>
+          <p class="banner" id="tw-msg" hidden></p>
+        </article>
+        <article class="account disabled">
+          <div class="account-head">
+            <span class="pf pf-youtube">Y</span>
+            <div class="account-title"><strong>YouTube</strong><span class="muted">Bientôt</span></div>
+          </div>
+        </article>
+        <article class="account disabled">
+          <div class="account-head">
+            <span class="pf pf-kick">K</span>
+            <div class="account-title"><strong>Kick</strong><span class="muted">Bientôt</span></div>
+          </div>
+        </article>
+      </div>
     </section>
   </div>
 </section>

@@ -113,6 +113,44 @@ pub fn to_json(&self) -> Result<String, ConfigError> {
 }
 ```
 
+### [COR-12] `ExternalText` sérialisable
+**Fichier** : `crates/lens-core/src/text.rs`
+Un `ExternalText` s'envoie à l'interface comme une simple chaîne JSON. Il a déjà été nettoyé ; l'interface l'affiche avec `textContent`.
+```rust
+impl serde::Serialize for ExternalText {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
+```
+
+### [COR-13] `PlatformsConfig`
+**Fichier** : `crates/lens-core/src/config.rs`
+Réglages non secrets des plateformes, stockés dans `config.json`. Les jetons, eux, ne passent jamais par ce fichier.
+```rust
+pub struct PlatformsConfig {
+    pub twitch: TwitchConfig,
+}
+```
+
+### [COR-14] `TwitchConfig`
+**Fichier** : `crates/lens-core/src/config.rs`
+Le Client ID de l'application Twitch de l'utilisateur. C'est un identifiant public, pas un secret.
+```rust
+pub struct TwitchConfig {
+    pub client_id: String,
+}
+```
+
+### [COR-15] Validation d'un Client ID
+**Fichier** : `crates/lens-core/src/config.rs`
+20 à 64 caractères, lettres et chiffres uniquement : tout le reste est refusé avant d'être enregistré ou envoyé.
+```rust
+pub fn is_valid_client_id(value: &str) -> bool {
+    (20..=64).contains(&value.len()) && value.chars().all(|c| c.is_ascii_alphanumeric())
+}
+```
+
 ---
 
 ## lens-modules (`MDL`)
@@ -322,6 +360,347 @@ Coffre en mémoire, pour les tests et le développement. Rien n'est écrit sur l
 pub struct MemoryStore {
     secrets: BTreeMap<Platform, Secret>,
 }
+```
+
+### [PLT-06] `TokenSet`
+**Fichier** : `crates/lens-platforms/src/tokens.rs`
+Jeton d'accès, jeton de rafraîchissement, date d'expiration (secondes Unix) et autorisations accordées. Les deux jetons sont des `Secret` : rien ne fuit dans les journaux.
+```rust
+pub struct TokenSet {
+    pub access: Secret,
+    pub refresh: Option<Secret>,
+    pub expires_at: u64,
+    pub scopes: Vec<String>,
+}
+```
+
+### [PLT-07] Passage par le trousseau
+**Fichier** : `crates/lens-platforms/src/tokens.rs`
+Transforme le `TokenSet` en un seul `Secret` (JSON) pour le trousseau, et inversement.
+```rust
+pub fn to_secret(&self) -> Result<Secret, serde_json::Error>
+pub fn from_secret(secret: &Secret) -> Result<Self, serde_json::Error>
+```
+
+### [PLT-08] Expiration avec marge
+**Fichier** : `crates/lens-platforms/src/tokens.rs`
+Vrai si le jeton expire dans moins de `margin_secs`. LENS rafraîchit 5 minutes avant l'échéance.
+```rust
+pub fn expires_within(&self, now: u64, margin_secs: u64) -> bool {
+    now.saturating_add(margin_secs) >= self.expires_at
+}
+```
+
+### [PLT-09] `KeyringStore`
+**Fichier** : `crates/lens-platforms/src/keyring_store.rs`
+Le vrai coffre : trousseau du système via la crate `keyring` (Secret Service sous Linux, Gestionnaire d'identification sous Windows). Service `fr.black-lab.lens`, une entrée par plateforme. Une entrée absente n'est pas une erreur.
+```rust
+match Self::entry(platform)?.get_password() {
+    Ok(value) => Ok(Some(Secret::new(value))),
+    Err(keyring::Error::NoEntry) => Ok(None),
+    Err(err) => Err(map_error(err)),
+}
+```
+
+### [PLT-10] Erreurs du trousseau
+**Fichier** : `crates/lens-platforms/src/keyring_store.rs`
+Traduit les erreurs de `keyring` en `CredentialError`.
+```rust
+fn map_error(err: keyring::Error) -> CredentialError
+```
+
+### [PLT-11] `PlatformEvent`
+**Fichier** : `crates/lens-platforms/src/events.rs`
+Tout ce qu'une plateforme peut signaler à LENS : message de chat, follow, abonnement, raid, début/fin de stream, statistiques, état de connexion. Sérialisé avec un champ `kind` pour l'interface. Tous les textes sont des `ExternalText`.
+```rust
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PlatformEvent {
+    Chat { platform: Platform, user: ExternalText, text: ExternalText, color: Option<String> },
+    Follow { .. }, Subscribe { .. }, Raid { .. }, Live { .. }, Stats { .. }, Status { .. },
+}
+```
+
+### [PLT-12] `ConnectionStatus`
+**Fichier** : `crates/lens-platforms/src/events.rs`
+État d'une connexion : déconnecté, en cours, connecté (avec le pseudo), erreur (avec le message).
+```rust
+pub enum ConnectionStatus { Disconnected, Connecting, Connected { login: ExternalText }, Error { message: String } }
+```
+
+### [PLT-13] Couleur de pseudo
+**Fichier** : `crates/lens-platforms/src/events.rs`
+Seul un code `#RRGGBB` est accepté. Une couleur piégée (`red;background:url(…)`) est jetée.
+```rust
+pub fn sanitize_color(raw: &str) -> Option<String>
+```
+
+### [PLT-14] Adresses Twitch
+**Fichier** : `crates/lens-platforms/src/twitch/mod.rs`
+Les trois seules adresses que LENS contacte pour Twitch.
+```rust
+pub const AUTH_BASE: &str = "https://id.twitch.tv/oauth2";
+pub const HELIX_BASE: &str = "https://api.twitch.tv/helix";
+pub const EVENTSUB_URL: &str = "wss://eventsub.wss.twitch.tv/ws";
+```
+
+### [PLT-15] Autorisations demandées
+**Fichier** : `crates/lens-platforms/src/twitch/mod.rs`
+Le minimum pour le chat, les followers, les abonnements et la modification du titre. Détail dans `docs/TWITCH.md`.
+```rust
+pub const SCOPES: &[&str] = &["user:read:chat", "user:write:chat", "moderator:read:followers", "channel:read:subscriptions", "channel:manage:broadcast"];
+```
+
+### [PLT-16] `TwitchError`
+**Fichier** : `crates/lens-platforms/src/twitch/mod.rs`
+Erreurs Twitch avec des messages en français prêts à afficher. Les erreurs réseau ne contiennent jamais l'adresse complète (qui pourrait porter un jeton).
+```rust
+pub enum TwitchError { Http(String), Api { status: u16, message: String }, Parse(String), Expired, Denied, Unauthorized, UntrustedUrl(String), Credential(CredentialError) }
+```
+
+### [PLT-17] `DeviceAuthorization`
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+Réponse de Twitch au début de la connexion : le code à afficher (`user_code`), l'adresse d'activation, la durée de validité et l'intervalle d'interrogation. Le `device_code` est un `Secret` exclu du JSON envoyé à l'interface (`#[serde(skip)]`).
+```rust
+pub struct DeviceAuthorization {
+    #[serde(skip)]
+    pub device_code: Secret,
+    pub user_code: String,
+    pub verification_uri: String,
+    pub expires_in: u64,
+    pub interval: u64,
+}
+```
+
+### [PLT-18] `PollOutcome`
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+Résultat d'une interrogation : toujours en attente, ralentir, ou connexion accordée.
+```rust
+pub enum PollOutcome { Pending, SlowDown, Granted(TokenSet) }
+```
+
+### [PLT-19] `Identity`
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+Qui est connecté : pseudo, identifiant numérique, durée restante du jeton.
+```rust
+pub struct Identity { pub login: String, pub user_id: String, pub expires_in: u64 }
+```
+
+### [PLT-20] Adresse d'activation de confiance
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+LENS n'ouvre dans le navigateur qu'une adresse `twitch.tv/activate` ou `id.twitch.tv`. Une réponse piégée ne peut pas rediriger l'utilisateur ailleurs.
+```rust
+pub fn is_trusted_verification_uri(uri: &str) -> bool {
+    uri.starts_with("https://www.twitch.tv/activate") || uri.starts_with("https://id.twitch.tv/")
+}
+```
+
+### [PLT-21] Lecture du code d'activation
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+Vérifie l'adresse d'activation et le format du code (lettres, chiffres, tiret, 32 caractères max) avant de l'afficher. L'intervalle est borné entre 1 et 60 secondes.
+```rust
+pub fn parse_device_response(status: u16, body: &str) -> Result<DeviceAuthorization, TwitchError>
+```
+
+### [PLT-22] Lecture de la réponse « jeton »
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+Fonction pure (testée sans réseau) : 200 → jetons ; `authorization_pending` → attendre ; `slow_down` → ralentir ; `expired_token` → code expiré ; `access_denied` → refusé.
+```rust
+match message.as_str() {
+    "authorization_pending" => Ok(PollOutcome::Pending),
+    "slow_down" => Ok(PollOutcome::SlowDown),
+    "expired_token" | "invalid device code" => Err(TwitchError::Expired),
+    "access_denied" => Err(TwitchError::Denied),
+```
+
+### [PLT-23] Lecture de la validation
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+200 → identité ; 401 → jeton plus valable.
+```rust
+pub fn parse_validate_response(status: u16, body: &str) -> Result<Identity, TwitchError>
+```
+
+### [PLT-24] Demande de code d'activation
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+`POST /oauth2/device` avec le Client ID et les autorisations. Aucun secret.
+```rust
+pub async fn request_device_code(http: &reqwest::Client, client_id: &str) -> Result<DeviceAuthorization, TwitchError>
+```
+
+### [PLT-25] Interrogation
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+`POST /oauth2/token` avec `grant_type=urn:ietf:params:oauth:grant-type:device_code`, répété tant que l'utilisateur n'a pas validé.
+```rust
+pub async fn poll_token(http: &reqwest::Client, client_id: &str, device: &DeviceAuthorization, now: u64) -> Result<PollOutcome, TwitchError>
+```
+
+### [PLT-26] Rafraîchissement
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+Obtient un nouveau jeton avec le jeton de rafraîchissement, sans secret (client public). Un refus signifie qu'il faut reconnecter le compte.
+```rust
+pub async fn refresh(http: &reqwest::Client, client_id: &str, tokens: &TokenSet, now: u64) -> Result<TokenSet, TwitchError>
+```
+
+### [PLT-27] Validation
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+`GET /oauth2/validate` : vérifie le jeton et récupère l'identité.
+```rust
+pub async fn validate(http: &reqwest::Client, tokens: &TokenSet) -> Result<Identity, TwitchError>
+```
+
+### [PLT-28] Révocation
+**Fichier** : `crates/lens-platforms/src/twitch/oauth.rs`
+`POST /oauth2/revoke` à la déconnexion : le jeton devient inutilisable chez Twitch, même s'il avait été copié.
+```rust
+pub async fn revoke(http: &reqwest::Client, client_id: &str, tokens: &TokenSet) -> Result<(), TwitchError>
+```
+
+### [PLT-29] `StreamInfo`
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+Stream en cours : nombre de viewers et heure de début.
+```rust
+pub struct StreamInfo { pub viewers: u64, pub started_at: String }
+```
+
+### [PLT-30] Client Helix
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+Emprunte le client HTTP, le Client ID et le jeton le temps d'une requête (`'a` : rien n'est copié ni conservé).
+```rust
+pub struct Helix<'a> {
+    pub http: &'a reqwest::Client,
+    pub client_id: &'a str,
+    pub access: &'a Secret,
+}
+```
+
+### [PLT-31] Nombre de followers
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+`GET /channels/followers?broadcaster_id=…&first=1` : seul le champ `total` est lu.
+```rust
+pub async fn followers_total(&self, broadcaster_id: &str) -> Result<u64, TwitchError>
+```
+
+### [PLT-32] Stream en cours
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+`GET /streams?user_id=…` : `None` si la chaîne est hors ligne.
+```rust
+pub async fn stream(&self, user_id: &str) -> Result<Option<StreamInfo>, TwitchError>
+```
+
+### [PLT-33] Abonnement EventSub
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+`POST /eventsub/subscriptions` avec le transport WebSocket et l'identifiant de session. Twitch répond 202 si c'est accepté.
+```rust
+pub async fn subscribe(&self, session_id: &str, kind: &str, version: &str, condition: Value) -> Result<(), TwitchError>
+```
+
+### [PLT-34] Lecture du total de followers
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+Fonction pure, testée.
+```rust
+pub fn parse_followers_total(body: &Value) -> u64
+```
+
+### [PLT-35] Lecture du stream
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+Fonction pure : ne garde que `type = live`, coupe `started_at` à 40 caractères.
+```rust
+pub fn parse_stream(body: &Value) -> Option<StreamInfo>
+```
+
+### [PLT-36] `WsMessage`
+**Fichier** : `crates/lens-platforms/src/twitch/eventsub.rs`
+Les types de messages du WebSocket EventSub : bienvenue (identifiant de session), keepalive, notification, demande de reconnexion, révocation.
+```rust
+pub enum WsMessage { Welcome { session_id: String, keepalive_secs: u64 }, Keepalive, Notification(Option<PlatformEvent>), Reconnect { url: String }, Revocation { kind: String }, Unknown }
+```
+
+### [PLT-37] Reconnexion de confiance
+**Fichier** : `crates/lens-platforms/src/twitch/eventsub.rs`
+Twitch peut demander de se reconnecter ailleurs. LENS n'accepte qu'une adresse `wss://eventsub.wss.twitch.tv/`.
+```rust
+pub fn is_trusted_reconnect_url(url: &str) -> bool {
+    url.starts_with("wss://eventsub.wss.twitch.tv/")
+}
+```
+
+### [PLT-38] Lecture d'un message WebSocket
+**Fichier** : `crates/lens-platforms/src/twitch/eventsub.rs`
+Fonction pure : lit `metadata.message_type` et construit le `WsMessage`.
+```rust
+pub fn parse_ws_message(raw: &str) -> Result<WsMessage, TwitchError>
+```
+
+### [PLT-39] Notification → événement LENS
+**Fichier** : `crates/lens-platforms/src/twitch/eventsub.rs`
+Traduit `channel.chat.message`, `channel.follow`, `channel.subscribe`, `channel.raid`, `stream.online` et `stream.offline` en `PlatformEvent`. Chaque texte passe par `ExternalText`, chaque couleur par `sanitize_color`.
+```rust
+"channel.chat.message" => Some(PlatformEvent::Chat {
+    platform,
+    user: ExternalText::username(s("chatter_user_name")),
+    text: ExternalText::message(..),
+    color: sanitize_color(s("color")),
+}),
+```
+
+### [PLT-40] `TwitchSession`
+**Fichier** : `crates/lens-platforms/src/twitch/session.rs`
+Une connexion Twitch active, qui tourne en tâche de fond. La supprimer (`Drop`) l'arrête aussitôt, tâches filles comprises (`AbortOnDrop`).
+```rust
+impl Drop for TwitchSession {
+    fn drop(&mut self) {
+        self.handle.abort();
+    }
+}
+```
+
+### [PLT-41] Rafraîchir et mémoriser
+**Fichier** : `crates/lens-platforms/src/twitch/session.rs`
+Rafraîchit le jeton, l'enregistre dans le trousseau, puis le remplace en mémoire.
+```rust
+async fn refresh_tokens(&self) -> Result<(), TwitchError>
+```
+
+### [PLT-42] Identité au démarrage
+**Fichier** : `crates/lens-platforms/src/twitch/session.rs`
+Rafraîchit si le jeton expire bientôt, valide, et retente une fois après rafraîchissement si Twitch répond 401.
+```rust
+async fn identity(&self) -> Result<Identity, TwitchError>
+```
+
+### [PLT-43] Déroulé d'une session
+**Fichier** : `crates/lens-platforms/src/twitch/session.rs`
+Connexion → identité → statistiques en parallèle → boucle EventSub. Chaque étape est signalée à l'interface par un événement `Status`.
+```rust
+async fn run(ctx: Arc<Ctx>)
+```
+
+### [PLT-44] Boucle des statistiques
+**Fichier** : `crates/lens-platforms/src/twitch/session.rs`
+Toutes les 30 secondes : followers et stream. Un 401 déclenche un rafraîchissement ; une coupure réseau est simplement retentée au tour suivant.
+```rust
+async fn stats_loop(ctx: Arc<Ctx>, user_id: String)
+```
+
+### [PLT-45] Boucle EventSub
+**Fichier** : `crates/lens-platforms/src/twitch/session.rs`
+Se reconnecte sans fin, avec une attente progressive de 5, 5, 10, 10 puis 30 secondes (comme ta Status Bar). Ne s'arrête que si le compte doit être reconnecté.
+```rust
+const BACKOFF_SECS: [u64; 5] = [5, 5, 10, 10, 30];
+```
+
+### [PLT-46] Abonnements EventSub
+**Fichier** : `crates/lens-platforms/src/twitch/session.rs`
+Les six événements suivis pour la chaîne connectée.
+```rust
+("channel.chat.message", "1", json!({ "broadcaster_user_id": user_id, "user_id": user_id })),
+("channel.follow", "2", json!({ "broadcaster_user_id": user_id, "moderator_user_id": user_id })),
+```
+
+### [PLT-47] Une connexion WebSocket
+**Fichier** : `crates/lens-platforms/src/twitch/session.rs`
+Connexion, attente du message de bienvenue (15 s max), abonnements, puis lecture. Si Twitch se tait plus longtemps que `keepalive + 10` secondes, la connexion est considérée morte et relancée.
+```rust
+let silence = Duration::from_secs(keepalive_secs.saturating_add(10));
 ```
 
 ---
@@ -562,6 +941,141 @@ Branche les onglets, la recherche et l'interrupteur Glassmorphisme, puis demande
 ```js
 renderStudioDemo();
 applyState(await call("get_state"));
+```
+
+### [APP-26] Client ID Twitch
+**Fichier** : `crates/lens-app/src/state.rs`
+Enregistre le Client ID après validation (`[COR-15]`). Une chaîne vide efface le réglage.
+```rust
+pub fn set_twitch_client_id(&mut self, client_id: &str) -> Result<(), String>
+```
+
+### [APP-27] Module chargé ?
+**Fichier** : `crates/lens-app/src/state.rs`
+Utilisé pour décider si la connexion Twitch doit tourner et quels événements transmettre.
+```rust
+pub fn is_loaded(&self, id: &str) -> bool
+```
+
+### [APP-28] `TwitchView`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Ce que l'écran Comptes reçoit : Client ID, état (`disconnected`, `pending`, `connecting`, `connected`, `paused`), pseudo, code d'activation, message d'erreur. Aucun jeton.
+```rust
+pub struct TwitchView { pub client_id: String, pub state: &'static str, pub login: Option<String>, pub user_code: Option<String>, pub message: Option<String> }
+```
+
+### [APP-29] `PlatformManager`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Tient le client HTTP, le trousseau, le canal d'événements et la phase de la connexion Twitch (`Idle`, `Pending` pendant l'activation, `Active` avec une session).
+```rust
+pub struct PlatformManager { http, store, sink, phase, login, message }
+```
+
+### [APP-30] Démarrer ou mettre en pause
+**Fichier** : `crates/lens-app/src/platforms.rs`
+La session ne tourne que si un Client ID est valide, qu'un compte est enregistré et qu'au moins un module Chat, Statistiques ou Gamebar est chargé. Sinon elle est arrêtée : règle 1 de l'architecture.
+```rust
+match (client_id, wanted, running) {
+    (Some(client_id), true, false) => { /* démarre si un jeton est dans le trousseau */ }
+    (_, false, true) | (None, _, true) => self.phase = Phase::Idle,
+    _ => {}
+}
+```
+
+### [APP-31] Synchroniser et prévenir l'interface
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Appelé au démarrage, après la case d'un module et après un changement de Client ID. Émet `lens://platforms`.
+```rust
+pub async fn sync_and_notify(app: &AppHandle)
+```
+
+### [APP-32] Quel module reçoit quoi
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Le chat ne passe que si le module Chat est chargé ; les stats si Statistiques ou Gamebar l'est. Règle 3 : un module n'obtient que ce dont il a besoin.
+```rust
+PlatformEvent::Chat { .. } => &["chat"],
+PlatformEvent::Live { .. } | PlatformEvent::Stats { .. } => &["stats", "gamebar"],
+```
+
+### [APP-33] Relais des événements
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Lit les événements des plateformes, met à jour l'état de connexion, et transmet le reste à l'interface (`lens://event`) si un module concerné est chargé.
+```rust
+pub fn spawn_forwarder(app: AppHandle, mut rx: mpsc::UnboundedReceiver<PlatformEvent>)
+```
+
+### [APP-34] Attente de la validation
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Interroge Twitch à l'intervalle demandé (+5 s sur `slow_down`), jusqu'à l'accord, au refus ou à l'expiration. En cas d'accord, le jeton va dans le trousseau et la session démarre.
+```rust
+async fn poll_until_granted(app: AppHandle, client_id: String, auth: DeviceAuthorization)
+```
+
+### [APP-35] Commande `platforms_status`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+État de l'écran Comptes au démarrage de l'interface.
+
+### [APP-36] Commande `twitch_set_client_id`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Longueur bornée à 128 caractères avant même la validation, puis enregistrement et synchronisation.
+
+### [APP-37] Commande `twitch_login`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Demande un code d'activation et lance l'attente en tâche de fond. Un second clic pendant l'attente ne relance rien.
+
+### [APP-38] Commande `twitch_open_activation`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Ouvre le navigateur sur l'adresse d'activation **reçue de Twitch et vérifiée** (`[PLT-20]`). L'interface ne peut pas faire ouvrir une autre adresse.
+```rust
+if !is_trusted_verification_uri(&auth.verification_uri) {
+    return Err("Adresse d'activation non reconnue".to_owned());
+}
+open::that_detached(&auth.verification_uri)
+```
+
+### [APP-39] Commande `twitch_cancel`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Abandonne une activation en cours.
+
+### [APP-40] Commande `twitch_disconnect`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Arrête la session, révoque le jeton chez Twitch (au mieux), puis le supprime du trousseau.
+
+### [APP-41] Ajout d'une ligne de chat
+**Fichier** : `crates/lens-app/ui/app.js`
+200 lignes maximum ; défilement automatique seulement si l'on était déjà en bas (on peut remonter lire sans être ramené en bas).
+```js
+const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+```
+
+### [APP-42] Événements des plateformes (interface)
+**Fichier** : `crates/lens-app/ui/app.js`
+Chat, follow, abonnement, raid → lignes du chat ; stats et début/fin de stream → tuiles Statistiques. Tout en `textContent`.
+```js
+function onPlatformEvent(e) {
+  switch (e.kind) {
+```
+
+### [APP-43] Tuile de statistiques
+**Fichier** : `crates/lens-app/ui/app.js`
+Viewers si en direct, sinon « Hors ligne » ; followers en dessous ; bordure rouge pendant le direct.
+```js
+tile.querySelector(".value").textContent = s.live ? nf.format(s.viewers ?? 0) : "Hors ligne";
+```
+
+### [APP-44] Carte Twitch (interface)
+**Fichier** : `crates/lens-app/ui/app.js`
+Affiche l'état, le code d'activation pendant l'attente, et les bons boutons. Le champ Client ID n'est pas réécrit pendant qu'on tape dedans.
+```js
+function renderTwitch(v) {
+```
+
+### [APP-45] Branchement de l'écran Comptes
+**Fichier** : `crates/lens-app/ui/app.js`
+Écoute `lens://event` et `lens://platforms`, relie les boutons aux commandes.
+```js
+ev.listen("lens://event", (msg) => onPlatformEvent(msg.payload));
+ev.listen("lens://platforms", (msg) => renderTwitch(msg.payload));
 ```
 
 ### Sécurité de la fenêtre (`tauri.conf.json` et `capabilities/default.json`)

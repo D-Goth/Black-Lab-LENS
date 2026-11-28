@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use lens_core::UserConfig;
+use lens_core::{UserConfig, is_valid_client_id};
 use lens_modules::{Capability, ModuleState, Registry};
 use serde::Serialize;
 
@@ -96,6 +96,26 @@ impl AppState {
     pub fn set_glass(&mut self, enabled: bool) -> Result<(), String> {
         self.config.appearance.glass = enabled;
         self.save()
+    }
+
+    // [APP-26]
+    pub fn set_twitch_client_id(&mut self, client_id: &str) -> Result<(), String> {
+        let client_id = client_id.trim();
+        if !client_id.is_empty() && !is_valid_client_id(client_id) {
+            return Err("Client ID invalide : 20 à 64 lettres ou chiffres".to_owned());
+        }
+        self.config.platforms.twitch.client_id = client_id.to_owned();
+        self.save()
+    }
+
+    pub fn twitch_client_id(&self) -> Option<String> {
+        let id = &self.config.platforms.twitch.client_id;
+        is_valid_client_id(id).then(|| id.clone())
+    }
+
+    // [APP-27]
+    pub fn is_loaded(&self, id: &str) -> bool {
+        self.registry.state(id) == Some(ModuleState::Loaded)
     }
 
     // [APP-11]
@@ -210,6 +230,21 @@ mod tests {
         assert!(state.view().read_only);
         state.set_glass(false).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    }
+
+    #[test]
+    fn client_id_twitch_valide_et_memorise() {
+        let path = temp_path("clientid");
+        let mut state = AppState::init(Some(path.clone()));
+        assert!(state.set_twitch_client_id("pas valide !").is_err());
+        state
+            .set_twitch_client_id("abcdefghij0123456789abcdefghij")
+            .unwrap();
+        let relu = AppState::init(Some(path));
+        assert_eq!(
+            relu.twitch_client_id().as_deref(),
+            Some("abcdefghij0123456789abcdefghij")
+        );
     }
 
     #[test]

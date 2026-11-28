@@ -1,8 +1,20 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use serde::Serialize;
+
+mod events;
+mod keyring_store;
+mod tokens;
+pub mod twitch;
+
+pub use events::{ConnectionStatus, PlatformEvent, sanitize_color};
+pub use keyring_store::KeyringStore;
+pub use tokens::{TokenSet, now_secs};
+
 // [PLT-01]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Platform {
     Twitch,
     YouTube,
@@ -17,6 +29,14 @@ impl Platform {
             Platform::Twitch => "Twitch",
             Platform::YouTube => "YouTube",
             Platform::Kick => "Kick",
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Platform::Twitch => "twitch",
+            Platform::YouTube => "youtube",
+            Platform::Kick => "kick",
         }
     }
 }
@@ -48,6 +68,8 @@ pub enum CredentialError {
     Unavailable(String),
     #[error("accès au trousseau refusé")]
     Denied,
+    #[error("contenu du trousseau illisible pour {0}")]
+    Corrupted(&'static str),
 }
 
 // [PLT-04]

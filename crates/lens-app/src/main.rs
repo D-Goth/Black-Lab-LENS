@@ -2,12 +2,14 @@
 
 mod catalog;
 mod commands;
+mod platforms;
 mod state;
 
 use std::sync::Mutex;
 
 use tauri::Manager;
 
+use crate::platforms::PlatformManager;
 use crate::state::AppState;
 
 // [APP-01]
@@ -16,12 +18,25 @@ fn main() -> anyhow::Result<()> {
         .setup(|app| {
             let config_path = app.path().app_config_dir()?.join("config.json");
             app.manage(Mutex::new(AppState::init(Some(config_path))));
+
+            let (sink, rx) = tokio::sync::mpsc::unbounded_channel();
+            app.manage(tokio::sync::Mutex::new(PlatformManager::new(sink)));
+            platforms::spawn_forwarder(app.handle().clone(), rx);
+
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move { platforms::sync_and_notify(&handle).await });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
             commands::set_module_loaded,
-            commands::set_glass
+            commands::set_glass,
+            platforms::platforms_status,
+            platforms::twitch_set_client_id,
+            platforms::twitch_login,
+            platforms::twitch_open_activation,
+            platforms::twitch_cancel,
+            platforms::twitch_disconnect
         ])
         .run(tauri::generate_context!())?;
     Ok(())

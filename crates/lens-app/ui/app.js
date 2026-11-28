@@ -178,9 +178,10 @@ function renderStudioDemo() {
   );
 
   document.getElementById("stats").replaceChildren(
-    ...["Twitch", "YouTube", "Kick"].map((p) => el("div", { class: "stat" }, [
-      el("div", { class: "label", text: p }),
+    ...[["twitch", "Twitch"], ["youtube", "YouTube"], ["kick", "Kick"]].map(([key, label]) => el("div", { class: "stat", id: `stat-${key}` }, [
+      el("div", { class: "label", text: label }),
       el("div", { class: "value mono", text: "—" }),
+      el("div", { class: "sub", text: "" }),
     ])),
   );
 
@@ -198,6 +199,106 @@ function renderStudioDemo() {
   });
 }
 
+const PLATFORM_BADGE = { twitch: ["T", "pf pf-twitch"], youtube: ["Y", "pf pf-youtube"], kick: ["K", "pf pf-kick"] };
+const MAX_CHAT_LINES = 200;
+const nf = new Intl.NumberFormat("fr-FR");
+
+// [APP-41]
+function pushChatLine(node) {
+  const list = document.getElementById("chat-list");
+  document.getElementById("chat-empty").hidden = true;
+  const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+  list.append(node);
+  while (list.children.length > MAX_CHAT_LINES) list.firstElementChild.remove();
+  if (atBottom) list.scrollTop = list.scrollHeight;
+}
+
+function badge(platform) {
+  const [letter, cls] = PLATFORM_BADGE[platform] || ["?", "pf"];
+  return el("span", { class: cls, text: letter });
+}
+
+// [APP-42]
+function onPlatformEvent(e) {
+  switch (e.kind) {
+    case "chat": {
+      const who = el("span", { class: "who", text: e.user });
+      if (e.color) who.style.color = e.color;
+      pushChatLine(el("li", { class: "chat-line" }, [badge(e.platform), who, el("span", { text: e.text })]));
+      break;
+    }
+    case "follow":
+      pushChatLine(el("li", { class: "chat-line system" }, [badge(e.platform), el("span", { text: `${e.user} suit la chaîne` })]));
+      break;
+    case "subscribe":
+      pushChatLine(el("li", { class: "chat-line system" }, [badge(e.platform), el("span", { text: `${e.user} s'abonne (${e.tier})` })]));
+      break;
+    case "raid":
+      pushChatLine(el("li", { class: "chat-line system" }, [badge(e.platform), el("span", { text: `Raid de ${e.from} avec ${nf.format(e.viewers)} viewers` })]));
+      break;
+    case "live":
+      setStat(e.platform, { live: e.live });
+      break;
+    case "stats":
+      setStat(e.platform, e);
+      break;
+  }
+}
+
+// [APP-43]
+function setStat(platform, s) {
+  const tile = document.getElementById(`stat-${platform}`);
+  if (!tile) return;
+  tile.classList.toggle("live", !!s.live);
+  tile.querySelector(".value").textContent = s.live ? nf.format(s.viewers ?? 0) : "Hors ligne";
+  if (s.followers !== undefined && s.followers !== null) {
+    tile.querySelector(".sub").textContent = `${nf.format(s.followers)} followers`;
+  }
+}
+
+// [APP-44]
+function renderTwitch(v) {
+  if (!v) return;
+  const labels = {
+    disconnected: "Non connecté",
+    pending: "En attente de validation",
+    connecting: "Connexion…",
+    connected: `Connecté · ${v.login || ""}`,
+    paused: "Compte enregistré · en pause (charge Chat, Statistiques ou Gamebar)",
+  };
+  document.getElementById("tw-state").textContent = labels[v.state] || v.state;
+  const input = document.getElementById("tw-client");
+  if (document.activeElement !== input) input.value = v.client_id || "";
+  document.getElementById("tw-pending").hidden = v.state !== "pending";
+  document.getElementById("tw-code").textContent = v.user_code || "";
+  const linked = ["connected", "connecting", "paused"].includes(v.state);
+  document.getElementById("tw-login").hidden = linked || v.state === "pending";
+  document.getElementById("tw-logout").hidden = !linked;
+  const msg = document.getElementById("tw-msg");
+  msg.textContent = v.message || "";
+  msg.hidden = !v.message;
+  const empty = document.getElementById("chat-empty");
+  if (v.state === "connected" && document.getElementById("chat-list").children.length === 0) {
+    empty.textContent = "Connecté à Twitch. Les messages s'afficheront ici.";
+  }
+}
+
+// [APP-45]
+function initPlatforms() {
+  const ev = window.__TAURI__ && window.__TAURI__.event;
+  if (ev) {
+    ev.listen("lens://event", (msg) => onPlatformEvent(msg.payload));
+    ev.listen("lens://platforms", (msg) => renderTwitch(msg.payload));
+  }
+  const run = async (command, args) => renderTwitch(await call(command, args));
+  document.getElementById("tw-save").addEventListener("click", () =>
+    run("twitch_set_client_id", { clientId: document.getElementById("tw-client").value }));
+  document.getElementById("tw-login").addEventListener("click", () => run("twitch_login"));
+  document.getElementById("tw-cancel").addEventListener("click", () => run("twitch_cancel"));
+  document.getElementById("tw-logout").addEventListener("click", () => run("twitch_disconnect"));
+  document.getElementById("tw-open").addEventListener("click", () => call("twitch_open_activation"));
+}
+
 // [APP-25]
 async function main() {
   for (const tab of document.querySelectorAll(".tab")) {
@@ -213,7 +314,9 @@ async function main() {
   });
 
   renderStudioDemo();
+  initPlatforms();
   applyState(await call("get_state"));
+  renderTwitch(await call("platforms_status"));
 }
 
 main();
