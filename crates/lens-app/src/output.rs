@@ -127,6 +127,7 @@ pub struct OutputView {
     audio_kbps: Vec<u32>,
     key_hint: Option<String>,
     twitch_account: bool,
+    multi: bool,
     destinations: Vec<Destination>,
     ffmpeg: Option<FfmpegInfo>,
     detected: bool,
@@ -152,6 +153,23 @@ pub struct OutputStatus {
     error: Option<String>,
 }
 
+// [APP-110]
+fn multi_loaded(app: &AppHandle) -> bool {
+    app.state::<AppShared>()
+        .lock()
+        .map(|s| s.is_loaded("multi-diffusion"))
+        .unwrap_or(false)
+}
+
+fn active_targets(c: &OutputConfig, multi: bool) -> &[String] {
+    let n = if multi {
+        c.targets.len()
+    } else {
+        c.targets.len().min(1)
+    };
+    &c.targets[..n]
+}
+
 fn config(app: &AppHandle) -> Result<OutputConfig, String> {
     Ok(app
         .state::<AppShared>()
@@ -171,12 +189,15 @@ fn view(app: &AppHandle) -> Result<OutputView, String> {
         .and_then(|s| StreamKeyVault::get(s).ok().flatten())
         .map(|k| mask_key(&k));
     let twitch_account = crate::platforms::twitch_account_linked();
+    let multi = multi_loaded(app);
     let destinations = Service::ALL
         .iter()
         .map(|&svc| Destination {
             key: svc.key(),
             label: svc.label(),
-            enabled: settings.targets.iter().any(|t| t == svc.key()),
+            enabled: active_targets(&settings, multi)
+                .iter()
+                .any(|t| t == svc.key()),
             has_key: StreamKeyVault::get(svc).ok().flatten().is_some(),
             account: svc == Service::Twitch && twitch_account,
             server: server_for(&settings, svc),
@@ -211,6 +232,7 @@ fn view(app: &AppHandle) -> Result<OutputView, String> {
         audio_kbps: AUDIO_KBPS.to_vec(),
         key_hint,
         twitch_account,
+        multi,
         destinations,
         ffmpeg: m.ffmpeg.clone(),
         detected: m.detected,
@@ -483,8 +505,9 @@ pub fn output_clear_key(app: AppHandle) -> Result<OutputView, String> {
 pub async fn output_start_stream(app: AppHandle) -> Result<OutputView, String> {
     let c = config(&app)?;
     validate_config(&c)?;
+    let multi = multi_loaded(&app);
     let mut targets = Vec::with_capacity(c.targets.len());
-    for raw in &c.targets {
+    for raw in active_targets(&c, multi) {
         let svc = Service::parse(raw).ok_or("service inconnu")?;
         let server = server_for(&c, svc)
             .ok_or_else(|| format!("{} : indique l'adresse du serveur", svc.label()))?;

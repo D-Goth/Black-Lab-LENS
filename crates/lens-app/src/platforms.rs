@@ -1,9 +1,11 @@
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
+use lens_core::{ExternalText, MAX_TITLE_CHARS};
 use lens_platforms::twitch::{
-    DeviceAuthorization, PollOutcome, TwitchError, TwitchSession, fetch_stream_key,
-    is_trusted_verification_uri, poll_token, request_device_code, revoke,
+    Category, ChannelInfo, DeviceAuthorization, PollOutcome, TwitchError, TwitchSession,
+    channel_info, fetch_stream_key, is_trusted_verification_uri, poll_token, request_device_code,
+    revoke, search_categories, send_chat_message, update_channel_info,
 };
 use lens_platforms::{
     ConnectionStatus, CredentialStore, KeyringStore, Platform, PlatformEvent, TokenSet, now_secs,
@@ -21,6 +23,7 @@ type SharedStore = Arc<StdMutex<Box<dyn CredentialStore>>>;
 pub const EVENT_CHANNEL: &str = "lens://event";
 pub const STATUS_CHANNEL: &str = "lens://platforms";
 const PLATFORM_MODULES: [&str; 3] = ["chat", "stats", "gamebar"];
+const BROADCAST_MODULE: &str = "infos-diffusion";
 
 // [APP-28]
 #[derive(Debug, Clone, Serialize)]
@@ -255,34 +258,187 @@ pub fn twitch_account_linked() -> bool {
     KeyringStore.get(Platform::Twitch).ok().flatten().is_some()
 }
 
+// [APP-103]
+struct TwitchCall {
+    client_id: String,
+    http: reqwest::Client,
+    store: SharedStore,
+    tokens: TokenSet,
+}
+
+impl TwitchCall {
+    async fn open(app: &AppHandle) -> Result<Option<Self>, String> {
+        let (client_id, _, _) = app_snapshot(app);
+        let Some(client_id) = client_id else {
+            return Ok(None);
+        };
+        let shared = app.state::<Shared>();
+        let manager = shared.lock().await;
+        Ok(manager.stored_tokens().map(|tokens| Self {
+            client_id,
+            http: manager.http.clone(),
+            store: manager.store.clone(),
+            tokens,
+        }))
+    }
+
+    async fn required(app: &AppHandle) -> Result<Self, String> {
+        Self::open(app)
+            .await?
+            .ok_or_else(|| "connecte ton compte Twitch dans Paramètres › Comptes".to_owned())
+    }
+
+    fn keep(&self, refreshed: Option<TokenSet>) {
+        if let Some(fresh) = refreshed
+            && let Ok(secret) = fresh.to_secret()
+            && let Ok(mut store) = self.store.lock()
+        {
+            let _ = store.set(Platform::Twitch, secret);
+        }
+    }
+}
+
+fn require_module(app: &AppHandle, id: &str, name: &str) -> Result<(), String> {
+    let loaded = app
+        .state::<AppShared>()
+        .lock()
+        .map(|s| s.is_loaded(id))
+        .unwrap_or(false);
+    if loaded {
+        Ok(())
+    } else {
+        Err(format!("charge le module « {name} » dans le Catalogue"))
+    }
+}
+
 // [APP-91]
 pub async fn twitch_stream_key(app: &AppHandle) -> Result<Option<String>, String> {
-    let (client_id, _, _) = app_snapshot(app);
-    let Some(client_id) = client_id else {
+    let Some(call) = TwitchCall::open(app).await? else {
         return Ok(None);
     };
-    let shared = app.state::<Shared>();
-    let (http, store, tokens) = {
-        let manager = shared.lock().await;
-        (
-            manager.http.clone(),
-            manager.store.clone(),
-            manager.stored_tokens(),
-        )
-    };
-    let Some(tokens) = tokens else {
-        return Ok(None);
-    };
-    let (key, refreshed) = fetch_stream_key(&http, &client_id, tokens)
+    let (key, refreshed) = fetch_stream_key(&call.http, &call.client_id, call.tokens.clone())
         .await
         .map_err(|e| e.to_string())?;
-    if let Some(fresh) = refreshed
-        && let Ok(secret) = fresh.to_secret()
-        && let Ok(mut store) = store.lock()
-    {
-        let _ = store.set(Platform::Twitch, secret);
-    }
+    call.keep(refreshed);
     Ok(Some(key.expose().to_owned()))
+}
+
+// [APP-104]
+pub fn clean_chat_message(raw: &str) -> Result<String, String> {
+    let text: String = raw
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let text = ExternalText::message(text.trim());
+    if text.is_empty() {
+        return Err("message vide".to_owned());
+    }
+    Ok(text.as_str().to_owned())
+}
+
+// [APP-105]
+#[tauri::command]
+pub async fn twitch_send_chat(app: AppHandle, message: String) -> Result<(), String> {
+    require_module(&app, "chat", "Chat unifié")?;
+    let message = clean_chat_message(&message)?;
+    let call = TwitchCall::required(&app).await?;
+    let refreshed = send_chat_message(&call.http, &call.client_id, call.tokens.clone(), &message)
+        .await
+        .map_err(|e| e.to_string())?;
+    call.keep(refreshed);
+    Ok(())
+}
+
+// [APP-106]
+pub fn clean_channel_info(
+    title: &str,
+    category_id: &str,
+    language: &str,
+) -> Result<ChannelInfo, String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err("le titre est vide".to_owned());
+    }
+    if title.chars().count() > MAX_TITLE_CHARS || title.chars().any(char::is_control) {
+        return Err(format!(
+            "titre : {MAX_TITLE_CHARS} caractères maximum, sans retour à la ligne"
+        ));
+    }
+    let category_id = category_id.trim();
+    if category_id.len() > 32 || !category_id.chars().all(|c| c.is_ascii_digit()) {
+        return Err("catégorie invalide".to_owned());
+    }
+    let language = language.trim();
+    let language_ok = language == "other"
+        || (language.len() == 2 && language.chars().all(|c| c.is_ascii_lowercase()));
+    if !language_ok {
+        return Err("langue invalide".to_owned());
+    }
+    Ok(ChannelInfo {
+        title: title.to_owned(),
+        category_id: category_id.to_owned(),
+        category: String::new(),
+        language: language.to_owned(),
+    })
+}
+
+// [APP-107]
+#[tauri::command]
+pub async fn twitch_channel_get(app: AppHandle) -> Result<ChannelInfo, String> {
+    require_module(&app, BROADCAST_MODULE, "Informations de diffusion")?;
+    let call = TwitchCall::required(&app).await?;
+    let (info, refreshed) = channel_info(&call.http, &call.client_id, call.tokens.clone())
+        .await
+        .map_err(|e| e.to_string())?;
+    call.keep(refreshed);
+    Ok(info)
+}
+
+// [APP-108]
+#[tauri::command]
+pub async fn twitch_channel_update(
+    app: AppHandle,
+    title: String,
+    category_id: String,
+    language: String,
+) -> Result<ChannelInfo, String> {
+    require_module(&app, BROADCAST_MODULE, "Informations de diffusion")?;
+    let info = clean_channel_info(&title, &category_id, &language)?;
+    let call = TwitchCall::required(&app).await?;
+    let refreshed = update_channel_info(&call.http, &call.client_id, call.tokens.clone(), &info)
+        .await
+        .map_err(|e| e.to_string())?;
+    call.keep(refreshed);
+    let (fresh, refreshed) = channel_info(&call.http, &call.client_id, call.tokens.clone())
+        .await
+        .map_err(|e| e.to_string())?;
+    call.keep(refreshed);
+    Ok(fresh)
+}
+
+// [APP-109]
+#[tauri::command]
+pub async fn twitch_search_categories(
+    app: AppHandle,
+    query: String,
+) -> Result<Vec<Category>, String> {
+    require_module(&app, BROADCAST_MODULE, "Informations de diffusion")?;
+    let query: String = query
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(100)
+        .collect();
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+    let call = TwitchCall::required(&app).await?;
+    let (found, refreshed) =
+        search_categories(&call.http, &call.client_id, call.tokens.clone(), &query)
+            .await
+            .map_err(|e| e.to_string())?;
+    call.keep(refreshed);
+    Ok(found)
 }
 
 // [APP-35]
@@ -394,6 +550,33 @@ mod tests {
     use lens_core::ExternalText;
 
     use super::*;
+
+    #[test]
+    fn message_de_chat_nettoye() {
+        assert_eq!(
+            clean_chat_message("  salut\nla team  ").unwrap(),
+            "salut la team"
+        );
+        assert!(clean_chat_message("   ").is_err());
+        assert_eq!(
+            clean_chat_message(&"a".repeat(600))
+                .unwrap()
+                .chars()
+                .count(),
+            500
+        );
+    }
+
+    #[test]
+    fn infos_de_chaine_verifiees() {
+        let ok = clean_channel_info(" Run Warframe ", "459931", "fr").unwrap();
+        assert_eq!(ok.title, "Run Warframe");
+        assert!(clean_channel_info("", "1", "fr").is_err());
+        assert!(clean_channel_info(&"x".repeat(141), "1", "fr").is_err());
+        assert!(clean_channel_info("Titre", "12a", "fr").is_err());
+        assert!(clean_channel_info("Titre", "", "other").is_ok());
+        assert!(clean_channel_info("Titre", "1", "FR").is_err());
+    }
 
     #[test]
     fn un_message_de_chat_ne_passe_que_par_le_module_chat() {

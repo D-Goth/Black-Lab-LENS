@@ -163,9 +163,9 @@ pub struct AudioConfig {
 
 ### [COR-17] `StripConfig`
 **Fichier** : `crates/lens-core/src/config.rs`
-Fader (0–100), coupure, bus (un bit par bus : A1, A2, B1, B2). Par défaut : position 0 dB, B1 + B2 (stream et enregistrement).
+Fader (0–100), coupure, bus (un bit par bus : A1, A2, B1, B2) et rôle (`mic` ou `line`). Par défaut : position 0 dB, B1 + B2 (stream et enregistrement), Micro.
 ```rust
-pub struct StripConfig { pub fader: u8, pub muted: bool, pub buses: u8 }
+pub struct StripConfig { pub fader: u8, pub muted: bool, pub buses: u8, pub role: String }
 ```
 
 ---
@@ -366,6 +366,23 @@ Un seul code pour `f32`, `i16`, `u16` et `i32` : chaque échantillon est convert
 ```rust
 buffer.clear();
 buffer.extend(data.iter().map(|s| s.to_sample::<f32>()));
+```
+
+### [AUD-28] Rôle d'une entrée
+**Fichier** : `crates/lens-audio/src/mixer.rs`
+Seuls deux rôles se choisissent pour une entrée réelle : `mic` (Micro) et `line` (Ligne : platine, synthé, console). Tout autre texte est refusé.
+```rust
+pub fn input_role(key: &str) -> Option<Self>
+```
+
+### [AUD-29] Changer de rôle
+**Fichier** : `crates/lens-audio/src/mixer.rs`
+Repasser une entrée en Micro coupe aussitôt ses envois vers A1/A2 : la règle « le micro ne revient jamais dans le casque » tient même après un changement.
+```rust
+pub fn set_role(&mut self, role: ChannelRole) {
+    self.role = role;
+    self.buses = Self::allowed(role, self.buses);
+}
 ```
 
 ### [COR-18] `OutputConfig`
@@ -1190,6 +1207,69 @@ Rafraîchit le jeton si besoin, valide, vérifie que l'autorisation `channel:rea
 pub async fn fetch_stream_key(http: &reqwest::Client, client_id: &str, tokens: TokenSet) -> Result<(Secret, Option<TokenSet>), TwitchError>
 ```
 
+### [PLT-51] `ChannelInfo`
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+Titre, identifiant et nom de catégorie, langue de la chaîne. Tout passe par `ExternalText` (caractères de contrôle et d'inversion retirés, longueur limitée).
+
+### [PLT-52] `Category`
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+Une catégorie Twitch (jeu ou « Just Chatting ») : identifiant numérique et nom.
+
+### [PLT-53] Envoyer un message de chat
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+`POST /chat/messages`. Twitch peut répondre 200 tout en refusant le message (mode abonnés, doublon, AutoMod) : on lit `is_sent` et on remonte la raison.
+
+### [PLT-54] Lire les infos de la chaîne
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+`GET /channels?broadcaster_id=…`.
+
+### [PLT-55] Modifier les infos de la chaîne
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+`PATCH /channels` avec titre, catégorie (`game_id`) et langue. Twitch répond 204 sans contenu.
+
+### [PLT-56] Rechercher une catégorie
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+`GET /search/categories`, 10 résultats maximum.
+
+### [PLT-57] Message refusé
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+`None` si le message est parti, sinon la raison donnée par Twitch (nettoyée).
+
+### [PLT-58] Lecture des infos de chaîne
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+Transforme la réponse JSON en `ChannelInfo`. Le titre peut contenir `<b>` : il reste du texte, l'interface l'affiche tel quel (règle 4).
+
+### [PLT-59] Lecture des catégories
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+Ne garde que les catégories dont l'identifiant est purement numérique : rien d'autre ne peut être renvoyé à Twitch ensuite.
+
+### [PLT-60] `Authorized`
+**Fichier** : `crates/lens-platforms/src/twitch/account.rs`
+Jetons valides + identité du compte + « ont-ils été rafraîchis ? ». Sert de point de départ à toutes les actions faites au nom de l'utilisateur.
+
+### [PLT-61] Préparer un appel au nom du compte
+**Fichier** : `crates/lens-platforms/src/twitch/account.rs`
+Factorise ce que faisait `[PLT-50]` : rafraîchit si le jeton expire dans moins de 5 min, valide (et rafraîchit une fois si Twitch répond 401), puis vérifie que l'autorisation nécessaire a été accordée.
+```rust
+pub async fn authorize(http: &reqwest::Client, client_id: &str, tokens: TokenSet, scope: &'static str) -> Result<Authorized, TwitchError>
+```
+
+### [PLT-62] Répondre dans le chat
+**Fichier** : `crates/lens-platforms/src/twitch/account.rs`
+Autorisation `user:write:chat`. L'expéditeur et la chaîne sont le compte connecté : LENS écrit dans ton propre chat.
+
+### [PLT-63] Infos de la chaîne du compte
+**Fichier** : `crates/lens-platforms/src/twitch/account.rs`
+Autorisation `channel:manage:broadcast`.
+
+### [PLT-64] Mise à jour des infos
+**Fichier** : `crates/lens-platforms/src/twitch/account.rs`
+Même autorisation ; titre, catégorie et langue sont vérifiés avant par `[APP-106]`.
+
+### [PLT-65] Recherche de catégories
+**Fichier** : `crates/lens-platforms/src/twitch/account.rs`
+Même autorisation que la mise à jour : la recherche ne sert qu'à la remplir.
+
 ---
 
 ## lens-app (`APP`)
@@ -1805,6 +1885,62 @@ Ligne de la liste « Diffuser vers » : cochée ou non, clé présente (troussea
 ### [APP-102] Liste des destinations
 **Fichier** : `crates/lens-app/ui/app.js`
 Cases à cocher construites avec le DOM (aucun `innerHTML`). Cocher ou décocher enregistre aussitôt.
+
+### [APP-103] `TwitchCall`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Prépare un appel Twitch : identifiant client, client HTTP, trousseau et jetons, copiés puis le verrou relâché avant tout appel réseau. `keep` enregistre les jetons rafraîchis.
+
+### [APP-104] Nettoyage d'un message de chat
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Retours à la ligne remplacés par des espaces, 500 caractères maximum, message vide refusé.
+
+### [APP-105] Commande `twitch_send_chat`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Refusée si le module « Chat unifié » est déchargé. Le message envoyé revient ensuite par EventSub et s'affiche comme les autres.
+
+### [APP-106] Vérification titre / catégorie / langue
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Titre non vide de 140 caractères maximum sans retour à la ligne ; catégorie : chiffres uniquement (ou vide) ; langue : deux lettres minuscules ou `other`.
+
+### [APP-107] Commande `twitch_channel_get`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Lit les infos actuelles. Refusée si le module « Informations de diffusion » est déchargé.
+
+### [APP-108] Commande `twitch_channel_update`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Envoie la modification puis relit la chaîne : l'interface affiche ce que Twitch a réellement retenu.
+
+### [APP-109] Commande `twitch_search_categories`
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Recherche limitée à 100 caractères, recherche vide → liste vide sans appel réseau.
+
+### [APP-110] Module Multi-diffusion
+**Fichier** : `crates/lens-app/src/output.rs`
+Sans le module « Multi-diffusion », seule la première destination cochée est utilisée et l'interface propose un choix unique (règle 1).
+
+### [APP-111] Outils Twitch du Studio
+**Fichier** : `crates/lens-app/ui/app.js`
+Le champ de réponse et le panneau « Infos de diffusion » n'apparaissent que si le compte est connecté **et** le module correspondant chargé.
+
+### [APP-112] Affichage des infos de chaîne
+**Fichier** : `crates/lens-app/ui/app.js`
+Remplit les champs avec `value` (jamais `innerHTML`). Une langue inconnue de la liste est ajoutée telle quelle pour ne pas être écrasée.
+
+### [APP-113] Recherche de catégorie
+**Fichier** : `crates/lens-app/ui/app.js`
+Attend 400 ms après la dernière frappe, puis propose les résultats dans une `datalist`. Le nom choisi est retraduit en identifiant au moment d'enregistrer.
+
+### [APP-114] Envoi du chat et des infos
+**Fichier** : `crates/lens-app/ui/app.js`
+Branche le formulaire de chat (Entrée pour envoyer) et le bouton « Mettre à jour ». Une catégorie tapée mais pas choisie dans la liste est refusée côté interface.
+
+### [APP-115] Commande `audio_set_role`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Passe une entrée en `mic` ou `line` et l'enregistre dans la configuration (`StripConfig.role`, `mic` par défaut pour les anciennes configurations).
+
+### [APP-116] Bouton de rôle
+**Fichier** : `crates/lens-app/ui/app.js`
+Sous le nom de la tranche : « Entrée réelle · Micro » ou « · Ligne ». Un clic bascule. En Ligne, A1/A2 se déverrouillent.
 
 ### Sécurité de la fenêtre (`tauri.conf.json` et `capabilities/default.json`)
 - **CSP stricte** : scripts et styles uniquement depuis l'application (`'self'`), aucun script en ligne, aucune ressource externe (pas de polices Google, pas de CDN, donc aucun appel réseau caché).

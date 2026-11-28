@@ -54,6 +54,99 @@ function applyState(state) {
   document.getElementById("footer-modules").textContent = `Modules ${state.loaded_count}/${state.total}`;
   document.getElementById("footer-version").textContent = `v${state.version}`;
   renderCatalogue();
+  refreshTwitchTools();
+}
+
+function moduleLoaded(id) {
+  return !!(ui.state && ui.state.modules.some((m) => m.id === id && m.loaded));
+}
+
+const LANGUAGES = [["fr", "Français"], ["en", "Anglais"], ["es", "Espagnol"], ["de", "Allemand"], ["it", "Italien"], ["pt", "Portugais"], ["ja", "Japonais"], ["other", "Autre"]];
+const twitchTools = { state: "disconnected", info: null, categories: new Map(), timer: 0 };
+
+// [APP-111]
+function refreshTwitchTools() {
+  const connected = twitchTools.state === "connected";
+  document.getElementById("chat-send").hidden = !(connected && moduleLoaded("chat"));
+  const panel = document.getElementById("info-panel");
+  const showInfo = connected && moduleLoaded("infos-diffusion");
+  panel.hidden = !showInfo;
+  if (!showInfo) twitchTools.info = null;
+  else if (panel.open && !twitchTools.info) loadChannelInfo();
+}
+
+// [APP-112]
+function renderChannelInfo(info) {
+  if (!info) return;
+  twitchTools.info = info;
+  twitchTools.categories.set(info.category, info.category_id);
+  document.getElementById("info-title").value = info.title;
+  document.getElementById("info-category").value = info.category;
+  const langs = LANGUAGES.some(([k]) => k === info.language) ? LANGUAGES : [...LANGUAGES, [info.language, info.language]];
+  fillSelect("info-lang", langs, info.language || "fr");
+}
+
+async function loadChannelInfo() {
+  document.getElementById("info-msg").textContent = "Chargement…";
+  const info = await call("twitch_channel_get");
+  document.getElementById("info-msg").textContent = "";
+  renderChannelInfo(info);
+}
+
+// [APP-113]
+async function searchCategories() {
+  const query = document.getElementById("info-category").value.trim();
+  if (query.length < 2 || twitchTools.categories.has(query)) return;
+  const found = await call("twitch_search_categories", { query });
+  if (!found) return;
+  for (const c of found) twitchTools.categories.set(c.name, c.id);
+  document.getElementById("info-categories").replaceChildren(...found.map((c) => el("option", { value: c.name })));
+}
+
+// [APP-114]
+function initTwitchTools() {
+  document.getElementById("chat-send").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = document.getElementById("chat-input");
+    const message = input.value.trim();
+    if (!message) return;
+    input.disabled = true;
+    try {
+      await invoke("twitch_send_chat", { message });
+      input.value = "";
+    } catch (err) {
+      showBanner(String(err));
+    } finally {
+      input.disabled = false;
+      input.focus();
+    }
+  });
+  const panel = document.getElementById("info-panel");
+  panel.addEventListener("toggle", () => { if (panel.open && !twitchTools.info) loadChannelInfo(); });
+  document.getElementById("info-category").addEventListener("input", () => {
+    clearTimeout(twitchTools.timer);
+    twitchTools.timer = setTimeout(searchCategories, 400);
+  });
+  const save = document.getElementById("info-save");
+  save.addEventListener("click", async () => {
+    const msg = document.getElementById("info-msg");
+    const name = document.getElementById("info-category").value.trim();
+    const categoryId = name ? twitchTools.categories.get(name) : "";
+    if (categoryId === undefined) {
+      msg.textContent = "Choisis une catégorie dans la liste proposée.";
+      return;
+    }
+    save.disabled = true;
+    msg.textContent = "Envoi…";
+    const info = await call("twitch_channel_update", {
+      title: document.getElementById("info-title").value,
+      categoryId,
+      language: document.getElementById("info-lang").value,
+    });
+    save.disabled = false;
+    msg.textContent = info ? "Mis à jour sur Twitch." : "";
+    renderChannelInfo(info);
+  });
 }
 
 // [APP-21]
@@ -138,6 +231,7 @@ async function toggleModule(id, loaded) {
   const state = await call("set_module_loaded", { id, loaded });
   ui.busy.delete(id);
   if (state) applyState(state); else renderCatalogue();
+  if (id === "multi-diffusion" && out.view) renderOutput(await call("output_state"));
 }
 
 // [APP-24]
@@ -260,6 +354,8 @@ function renderTwitch(v) {
   const msg = document.getElementById("tw-msg");
   msg.textContent = v.message || "";
   msg.hidden = !v.message;
+  twitchTools.state = v.state;
+  refreshTwitchTools();
   const empty = document.getElementById("chat-empty");
   if (v.state === "connected" && document.getElementById("chat-list").children.length === 0) {
     empty.textContent = "Connecté à Twitch. Les messages s'afficheront ici.";
@@ -295,6 +391,21 @@ function meterPercent(db) {
   return Math.max(0, Math.min(100, ((db + 60) / 66) * 100));
 }
 
+// [APP-116]
+function roleButton(s) {
+  const line = s.role === "line";
+  const label = line ? "Ligne" : "Micro";
+  return el("button", {
+    type: "button",
+    class: s.running ? "kind real role" : "kind role",
+    text: s.running ? `Entrée réelle · ${label}` : `Indisponible · ${label}`,
+    title: line
+      ? "Ligne (platine, synthé…) : peut aller dans le casque. Clique pour repasser en Micro."
+      : "Micro : jamais dans le casque ni les enceintes. Clique pour passer en Ligne.",
+    onclick: async () => renderMixer(await call("audio_set_role", { id: s.id, role: line ? "mic" : "line" })),
+  });
+}
+
 // [APP-62]
 function renderMixer(v) {
   if (!v) return;
@@ -314,7 +425,7 @@ function renderMixer(v) {
         type: "button",
         class: b.on ? "bus on" : "bus",
         text: b.bus,
-        title: locked ? "Micro : jamais renvoyé dans le casque ou les enceintes" : `Envoyer vers ${b.bus}`,
+        title: locked ? "Micro : jamais renvoyé dans le casque ou les enceintes (passe l'entrée en Ligne pour l'écouter)" : `Envoyer vers ${b.bus}`,
         onclick: async () => renderMixer(await call("audio_set_route", { id: s.id, bus: b.bus, on: !b.on })),
       });
       if (locked && !b.on) btn.disabled = true;
@@ -337,7 +448,7 @@ function renderMixer(v) {
     }
     return el("div", { class: s.running ? "strip" : "strip off", "data-id": s.id }, [
       el("strong", { text: s.name, title: s.name }),
-      el("span", { class: "kind real", text: s.running ? "Entrée réelle · micro" : "Indisponible" }),
+      roleButton(s),
       el("div", { class: "strip-mid" }, [el("div", { class: "meter" }, [fill]), fader]),
       db,
       el("div", { class: "buses" }, buses),
@@ -400,7 +511,7 @@ function renderOutput(v) {
   const s = v.settings;
   fillSelect("out-service", v.services.map((x) => [x.key, x.label]), s.service);
   const svc = v.services.find((x) => x.key === s.service);
-  renderTargets(v.destinations);
+  renderTargets(v.destinations, v.multi);
   const server = document.getElementById("out-server");
   server.value = (s.servers && s.servers[s.service]) || "";
   server.placeholder = svc && svc.server ? `Automatique : ${svc.server}` : "rtmp(s)://… copié depuis le tableau de bord";
@@ -440,10 +551,10 @@ function renderOutput(v) {
 }
 
 // [APP-102]
-function renderTargets(destinations) {
+function renderTargets(destinations, multi) {
   const box = document.getElementById("out-targets");
-  box.replaceChildren(...destinations.map((d) => {
-    const input = el("input", { type: "checkbox" });
+  const rows = destinations.map((d) => {
+    const input = el("input", { type: multi ? "checkbox" : "radio", name: "out-target" });
     input.checked = d.enabled;
     input.dataset.key = d.key;
     let state;
@@ -454,7 +565,9 @@ function renderTargets(destinations) {
     const row = el("label", { class: "check" });
     row.append(input, ` ${d.label}`, el("span", { class: "muted small", text: state }));
     return row;
-  }));
+  });
+  if (!multi) rows.push(el("p", { class: "muted small", text: "Une seule destination : charge le module « Multi-diffusion » dans le Catalogue pour en cocher plusieurs." }));
+  box.replaceChildren(...rows);
 }
 
 function readOutputForm() {
@@ -620,6 +733,7 @@ async function main() {
 
   renderStudioDemo();
   initPlatforms();
+  initTwitchTools();
   applyState(await call("get_state"));
   renderTwitch(await call("platforms_status"));
   await initAudio();

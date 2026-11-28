@@ -100,6 +100,7 @@ pub struct StripConfig {
     pub fader: u8,
     pub muted: bool,
     pub buses: u8,
+    pub role: String,
 }
 
 impl Default for StripConfig {
@@ -108,6 +109,7 @@ impl Default for StripConfig {
             fader: 84,
             muted: false,
             buses: 0b1100,
+            role: "mic".to_owned(),
         }
     }
 }

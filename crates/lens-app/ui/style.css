@@ -267,3 +267,17 @@ p { margin: 0; }
 .targets { display: flex; flex-direction: column; gap: 6px; }
 .targets .check .muted { margin-left: auto; }
 .label { font-size: 12px; color: var(--muted); align-self: start; padding-top: 2px; }
+
+details.panel > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; }
+details.panel > summary::-webkit-details-marker { display: none; }
+details.panel > summary::after { content: "›"; color: var(--muted); transition: transform .15s; }
+details.panel[open] > summary::after { transform: rotate(90deg); }
+details.panel > summary h2 { margin: 0; }
+.info-form { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.info-form label { font-size: 12px; color: var(--muted); }
+.info-form input, .info-form select, .chat-send input { background: var(--field); color: var(--text); border: 1px solid var(--field-border); border-radius: 10px; padding: 8px 10px; font-family: inherit; min-width: 0; }
+.chat-send { display: flex; gap: 8px; margin-top: 10px; }
+.chat-send input { flex: 1; }
+.strip .kind.role { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; font-family: inherit; color: var(--muted); }
+.strip .kind.role.real { color: var(--ok); }
+.strip .kind.role:hover { text-decoration: underline; }

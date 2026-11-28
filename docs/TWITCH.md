@@ -26,10 +26,10 @@ Le compte reste lié entre deux lancements. **Déconnecter** révoque le jeton c
 | Scope | Pourquoi |
 |---|---|
 | `user:read:chat` | Lire ton chat (module Chat unifié) |
-| `user:write:chat` | Répondre depuis LENS (prochaine étape) |
+| `user:write:chat` | Répondre depuis le Studio (champ sous le chat) |
 | `moderator:read:followers` | Nombre de followers et alertes de follow |
 | `channel:read:subscriptions` | Alertes d'abonnement (ignoré si ta chaîne n'est pas affiliée) |
-| `channel:manage:broadcast` | Modifier titre et catégorie depuis LENS (prochaine étape) |
+| `channel:manage:broadcast` | Modifier titre, catégorie et langue (panneau Infos de diffusion) |
 | `channel:read:stream_key` | Récupérer ta clé de stream pour diffuser, comme le bouton « Connecter le compte » d'OBS |
 
 ## Clé de stream automatique
@@ -46,6 +46,13 @@ La connexion ne tourne que si au moins un des modules **Chat unifié**, **Statis
 
 - Statistiques (viewers, followers, en direct ou non) : toutes les 30 secondes.
 - Chat, follows, abonnements, raids, début et fin de stream : en temps réel (EventSub WebSocket).
+
+## Répondre et modifier le live depuis le Studio
+
+- **Chat** : un champ « Écrire sur Twitch… » apparaît sous le chat unifié dès que le compte est connecté. Entrée pour envoyer. Si Twitch refuse le message (mode abonnés, AutoMod, doublon), la raison s'affiche dans le bandeau.
+- **Infos de diffusion** : panneau repliable au-dessus du chat. Titre (140 caractères), catégorie (tape quelques lettres puis choisis dans la liste) et langue, puis **Mettre à jour**. Les champs affichent ensuite ce que Twitch a réellement enregistré.
+
+Les deux nécessitent leur module chargé (Chat unifié, Informations de diffusion) dans le Catalogue.
 
 ## Sous Linux (Kubuntu)
 

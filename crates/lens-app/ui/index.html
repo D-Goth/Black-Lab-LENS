@@ -62,12 +62,32 @@
         <h2>Statistiques</h2>
         <div class="stats" id="stats"></div>
       </section>
+      <details class="panel" id="info-panel" hidden>
+        <summary><h2>Infos de diffusion</h2></summary>
+        <div class="info-form">
+          <label for="info-title">Titre</label>
+          <input id="info-title" type="text" maxlength="140" spellcheck="true" autocomplete="off">
+          <label for="info-category">Catégorie</label>
+          <input id="info-category" type="text" maxlength="100" list="info-categories" autocomplete="off" placeholder="Rechercher sur Twitch…">
+          <datalist id="info-categories"></datalist>
+          <label for="info-lang">Langue</label>
+          <select id="info-lang"></select>
+          <div class="inline">
+            <button type="button" class="btn primary" id="info-save">Mettre à jour</button>
+            <span class="muted small" id="info-msg"></span>
+          </div>
+        </div>
+      </details>
       <section class="panel grow">
         <h2>Chat unifié</h2>
         <div class="chat-body">
           <p class="muted" id="chat-empty">Connecte un compte dans Paramètres › Comptes et plateformes.</p>
           <ul class="chat-list" id="chat-list"></ul>
         </div>
+        <form class="chat-send" id="chat-send" hidden>
+          <input id="chat-input" type="text" maxlength="500" autocomplete="off" placeholder="Écrire sur Twitch…" aria-label="Message">
+          <button type="submit" class="btn">Envoyer</button>
+        </form>
       </section>
     </aside>
   </div>

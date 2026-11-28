@@ -139,11 +139,8 @@ impl AppState {
             .get(id)
             .cloned()
             .unwrap_or_default();
-        ChannelStrip::new(id, ChannelRole::Microphone).restore(
-            saved.fader,
-            saved.muted,
-            saved.buses,
-        )
+        let role = ChannelRole::input_role(&saved.role).unwrap_or(ChannelRole::Microphone);
+        ChannelStrip::new(id, role).restore(saved.fader, saved.muted, saved.buses)
     }
 
     // [APP-48]
@@ -163,6 +160,7 @@ impl AppState {
                 fader: strip.fader,
                 muted: strip.muted,
                 buses: strip.buses().bits(),
+                role: strip.role.key().to_owned(),
             },
         );
         self.save()

@@ -4,11 +4,17 @@ mod helix;
 mod oauth;
 mod session;
 
-pub use account::fetch_stream_key;
+pub use account::{
+    Authorized, authorize, channel_info, fetch_stream_key, search_categories, send_chat_message,
+    update_channel_info,
+};
 pub use eventsub::{
     WsMessage, event_from_notification, is_trusted_reconnect_url, parse_ws_message,
 };
-pub use helix::{Helix, StreamInfo, parse_followers_total, parse_stream, parse_stream_key};
+pub use helix::{
+    Category, ChannelInfo, Helix, StreamInfo, parse_categories, parse_channel, parse_chat_drop,
+    parse_followers_total, parse_stream, parse_stream_key,
+};
 pub use oauth::{
     DeviceAuthorization, Identity, PollOutcome, is_trusted_verification_uri, parse_device_response,
     parse_token_response, parse_validate_response, poll_token, refresh, request_device_code,
@@ -34,6 +40,8 @@ pub const SCOPES: &[&str] = &[
 ];
 
 pub const STREAM_KEY_SCOPE: &str = "channel:read:stream_key";
+pub const CHAT_WRITE_SCOPE: &str = "user:write:chat";
+pub const BROADCAST_SCOPE: &str = "channel:manage:broadcast";
 
 // [PLT-16]
 #[derive(Debug, thiserror::Error)]
