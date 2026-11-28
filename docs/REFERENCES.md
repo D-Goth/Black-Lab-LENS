@@ -385,6 +385,65 @@ pub fn set_role(&mut self, role: ChannelRole) {
 }
 ```
 
+### [AUD-30] `Resampler`
+**Fichier** : `crates/lens-audio/src/resample.rs`
+Convertit un flux de n'importe quelle fréquence et nombre de canaux vers le format du moteur (48 kHz stéréo), et inversement vers une sortie. Interpolation linéaire : simple, sans dépendance, suffisante pour l'écoute. Mono → copié sur les deux côtés ; plus de 2 canaux → les deux premiers.
+
+### [AUD-31] Conversion d'un bloc
+**Fichier** : `crates/lens-audio/src/resample.rs`
+Garde entre deux appels la position fractionnaire et la dernière image : les blocs s'enchaînent sans clic et sans dérive (testé : 100 blocs à 44,1 kHz donnent bien ~48 000 images). Aucune allocation : appelée depuis le thread audio.
+
+### [AUD-32] `SampleRing`
+**Fichier** : `crates/lens-audio/src/ring.rs`
+Tampon entre un fil qui produit (capture, moteur) et un fil qui consomme (moteur, sortie). Taille bornée, compteurs de débordements et de manques.
+
+### [AUD-33] Ajout
+**Fichier** : `crates/lens-audio/src/ring.rs`
+Si le tampon est plein, on jette le plus ancien (toujours par paires d'échantillons pour garder gauche/droite alignés).
+
+### [AUD-34] Lecture simple
+**Fichier** : `crates/lens-audio/src/ring.rs`
+Ce qui manque est complété par du silence.
+
+### [AUD-35] Rattrapage de latence
+**Fichier** : `crates/lens-audio/src/ring.rs`
+Jette l'excédent pour revenir à une latence courte : les horloges de deux cartes son ne battent jamais exactement à la même vitesse, sans ça le retard grandirait sans fin.
+
+### [AUD-36] `OutputPlayback`
+**Fichier** : `crates/lens-audio/src/devices.rs`
+Sortie vers une carte son (casque), dans son propre thread comme la capture. Convertit du format du moteur vers celui de la carte.
+
+### [AUD-37] Remplissage de la sortie
+**Fichier** : `crates/lens-audio/src/devices.rs`
+La carte demande N échantillons à son rythme : on lit des blocs de 10 ms dans le tampon A1, on les convertit, et le surplus est gardé pour la demande suivante.
+
+### [AUD-38] `EngineInput`
+**Fichier** : `crates/lens-audio/src/engine.rs`
+Une entrée du moteur : son identifiant (celui de la tranche) et son tampon de capture.
+
+### [AUD-39] `MixEngine`
+**Fichier** : `crates/lens-audio/src/engine.rs`
+Le moteur de mixage à 48 kHz : un thread qui, toutes les 10 ms, lit chaque entrée, mélange vers A1, A2, B1, B2 (`[AUD-21]`, donc avec la règle du micro), mesure chaque bus et envoie A1 au casque.
+
+### [AUD-40] Mise à jour du routage
+**Fichier** : `crates/lens-audio/src/engine.rs`
+Remplace la liste des entrées et des tranches (fader, muet, bus, rôle). Appelé à chaque réglage dans le mélangeur.
+
+### [AUD-41] Choix de la sortie casque
+**Fichier** : `crates/lens-audio/src/engine.rs`
+`None` : écoute coupée. `Some(None)` : sortie par défaut. `Some(Some(nom))` : sortie précise.
+```rust
+pub fn set_monitor(&mut self, device: Option<Option<&str>>) -> Result<(), AudioError>
+```
+
+### [AUD-42] Boucle du moteur
+**Fichier** : `crates/lens-audio/src/engine.rs`
+Cadence fixe de 10 ms calée sur une échéance (pas de dérive si un tour prend du retard). Si le système a gelé plus de 100 ms, on repart de maintenant au lieu d'enchaîner des tours en rafale.
+
+### [AUD-43] Lecture avec préchargement
+**Fichier** : `crates/lens-audio/src/ring.rs`
+On attend 30 ms d'avance avant de lire ; après un manque, on attend à nouveau 30 ms. Les cartes son livrent par paquets irréguliers : sans cette avance, le casque entendait des trous de 10 ms (mesuré : 20 trous en 4 s avant, aucun en 11 s après).
+
 ### [COR-18] `OutputConfig`
 **Fichier** : `crates/lens-core/src/config.rs`
 Réglages de diffusion non secrets : service, serveur, sources, résolution, images/s, encodeur, débits, dossier d'enregistrement, chemin de FFmpeg. Par défaut : Twitch, 1920×1080, 60 i/s, 6 000 kb/s, encodeur automatique, AAC 160 kb/s.
@@ -405,6 +464,10 @@ pub fn normalized(mut self) -> Self {
     ...
 }
 ```
+
+### [COR-20] `MonitorConfig`
+**Fichier** : `crates/lens-core/src/config.rs`
+Écoute du bus A1 : activée ou non, et nom de la sortie (vide = sortie par défaut du système).
 
 ---
 
@@ -1955,6 +2018,30 @@ Passe une entrée en `mic` ou `line` et l'enregistre dans la configuration (`Str
 ### [APP-116] Bouton de rôle
 **Fichier** : `crates/lens-app/ui/app.js`
 Sous le nom de la tranche : « Entrée réelle · Micro » ou « · Ligne ». Un clic bascule. En Ligne, A1/A2 se déverrouillent.
+
+### [APP-117] Configuration de l'écoute
+**Fichier** : `crates/lens-app/src/state.rs`
+Lit et enregistre `MonitorConfig` dans la configuration utilisateur.
+
+### [APP-118] Appliquer la sortie casque
+**Fichier** : `crates/lens-app/src/audio.rs`
+Ne redémarre la sortie que si le réglage a changé. Une erreur (sortie débranchée) est gardée et affichée sous le bloc Bus.
+
+### [APP-119] Envoyer le routage au moteur
+**Fichier** : `crates/lens-app/src/audio.rs`
+Associe chaque capture active à sa tranche et transmet le tout au moteur.
+
+### [APP-120] `MonitorView`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Réglage voulu, sortie réellement ouverte, et erreur éventuelle.
+
+### [APP-121] Commande `audio_set_monitor`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Vérifie que la sortie existe, enregistre puis resynchronise l'audio.
+
+### [APP-122] Bloc Bus
+**Fichier** : `crates/lens-app/ui/app.js`
+Vumètres des quatre bus (`bus:A1`… dans l'événement `lens://audio`), case « Casque (A1) » et choix de la sortie.
 
 ### Sécurité de la fenêtre (`tauri.conf.json` et `capabilities/default.json`)
 - **CSP stricte** : scripts et styles uniquement depuis l'application (`'self'`), aucun script en ligne, aucune ressource externe (pas de polices Google, pas de CDN, donc aucun appel réseau caché).

@@ -91,6 +91,24 @@ impl Default for OutputConfig {
 pub struct AudioConfig {
     pub inputs: Vec<String>,
     pub strips: BTreeMap<String, StripConfig>,
+    pub monitor: MonitorConfig,
+}
+
+// [COR-20]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MonitorConfig {
+    pub enabled: bool,
+    pub device: String,
+}
+
+impl Default for MonitorConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            device: String::new(),
+        }
+    }
 }
 
 // [COR-17]
