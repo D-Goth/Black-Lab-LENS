@@ -21,7 +21,6 @@ semver.workspace = true
 tauri = { version = "2", features = [] }
 lens-core.workspace = true
 lens-modules.workspace = true
-lens-platforms.workspace = true
 
 [lints]
 workspace = true
