@@ -11,7 +11,9 @@ use serde::Serialize;
 
 use crate::OutputError;
 use crate::ffmpeg::{EncodeSettings, FfProgress, Sink, TargetOs, build_args, command};
-use crate::rtmp::{NetStats, RtmpTarget, publish};
+use crate::flv::FlvReader;
+use crate::hub::TagHub;
+use crate::rtmp::{NetStats, RtmpTarget, publish_loop};
 
 const LOG_LINES: usize = 20;
 
@@ -23,7 +25,6 @@ struct Shared {
     error: Mutex<Option<String>>,
     finished: AtomicBool,
     stop: AtomicBool,
-    net: Arc<NetStats>,
 }
 
 impl Shared {
@@ -40,19 +41,35 @@ impl Shared {
     }
 }
 
+// [OUT-45]
+pub struct StreamTarget {
+    pub label: String,
+    pub target: RtmpTarget,
+    pub key: String,
+}
+
+// [OUT-46]
+#[derive(Debug, Clone, Serialize)]
+pub struct TargetSnapshot {
+    pub label: String,
+    pub connected: bool,
+    pub sent_bytes: u64,
+    pub blocked_ns: u64,
+    pub reconnects: u64,
+    pub error: Option<String>,
+}
+
 // [OUT-31]
 #[derive(Debug, Clone, Serialize)]
 pub struct JobSnapshot {
     pub running: bool,
-    pub connected: bool,
     pub uptime_s: u64,
     pub fps: f32,
     pub encoder_kbps: f32,
-    pub sent_bytes: u64,
     pub drop_frames: u64,
     pub frames: u64,
     pub speed: f32,
-    pub blocked_ns: u64,
+    pub targets: Vec<TargetSnapshot>,
     pub error: Option<String>,
 }
 
@@ -61,6 +78,7 @@ pub struct OutputJob {
     child: Arc<Mutex<Child>>,
     stdin: Option<ChildStdin>,
     shared: Arc<Shared>,
+    targets: Vec<(String, Arc<NetStats>)>,
     started: Instant,
     threads: Vec<JoinHandle<()>>,
 }
@@ -112,13 +130,37 @@ impl OutputJob {
         }))
     }
 
+    fn wait_exit(child: &Arc<Mutex<Child>>, shared: &Shared) {
+        loop {
+            let status = child
+                .lock()
+                .ok()
+                .and_then(|mut c| c.try_wait().ok().flatten());
+            if let Some(status) = status {
+                if !status.success() && !shared.stop.load(Ordering::Relaxed) {
+                    let detail = shared
+                        .last_log()
+                        .unwrap_or_else(|| "arrêt inattendu".to_owned());
+                    shared.fail(format!("FFmpeg : {detail}"));
+                }
+                break;
+            }
+            thread::sleep(Duration::from_millis(200));
+        }
+        shared.finished.store(true, Ordering::Relaxed);
+    }
+
     // [OUT-33]
     pub fn start_stream(
         ffmpeg: &Path,
         settings: &EncodeSettings,
-        target: RtmpTarget,
-        stream_key: String,
+        targets: Vec<StreamTarget>,
     ) -> Result<Self, OutputError> {
+        if targets.is_empty() {
+            return Err(OutputError::InvalidUrl(
+                "aucun service de diffusion choisi".to_owned(),
+            ));
+        }
         let (mut child, shared) = Self::spawn(ffmpeg, settings, &Sink::Pipe)?;
         let stdout = child
             .stdout
@@ -129,42 +171,43 @@ impl OutputJob {
             .into_iter()
             .collect();
         let child = Arc::new(Mutex::new(child));
+        let hub = Arc::new(TagHub::default());
 
-        let pub_shared = shared.clone();
-        let pub_child = child.clone();
+        let mut stats = Vec::new();
+        for t in targets {
+            let net = Arc::new(NetStats::default());
+            stats.push((t.label.clone(), net.clone()));
+            let (hub, shared) = (hub.clone(), shared.clone());
+            threads.push(thread::spawn(move || {
+                publish_loop(&t.target, &t.key, &hub, &net, &shared.stop);
+                drop(t);
+            }));
+        }
+
+        let (read_shared, read_child, read_hub) = (shared.clone(), child.clone(), hub.clone());
         threads.push(thread::spawn(move || {
-            let result = publish(
-                &target,
-                &stream_key,
-                stdout,
-                pub_shared.net.clone(),
-                &pub_shared.stop,
-            );
-            drop(stream_key);
-            if let Err(err) = result {
-                pub_shared.fail(err.to_string());
-                if let Ok(mut c) = pub_child.lock() {
-                    let _ = c.kill();
+            let mut reader = FlvReader::new(stdout);
+            loop {
+                match reader.next_tag() {
+                    Ok(Some(tag)) => read_hub.push(tag),
+                    Ok(None) => break,
+                    Err(e) => {
+                        if !read_shared.stop.load(Ordering::Relaxed) {
+                            read_shared.fail(format!("FFmpeg : {e}"));
+                        }
+                        break;
+                    }
                 }
             }
-            let failed = pub_child
-                .lock()
-                .ok()
-                .and_then(|mut c| c.wait().ok())
-                .is_some_and(|s| !s.success());
-            if failed && !pub_shared.stop.load(Ordering::Relaxed) {
-                let detail = pub_shared
-                    .last_log()
-                    .unwrap_or_else(|| "arrêt inattendu".to_owned());
-                pub_shared.fail(format!("FFmpeg : {detail}"));
-            }
-            pub_shared.finished.store(true, Ordering::Relaxed);
+            read_hub.close();
+            Self::wait_exit(&read_child, &read_shared);
         }));
 
         Ok(Self {
             child,
             stdin,
             shared,
+            targets: stats,
             started: Instant::now(),
             threads,
         })
@@ -182,33 +225,15 @@ impl OutputJob {
             .into_iter()
             .collect();
         let child = Arc::new(Mutex::new(child));
-
-        let wait_shared = shared.clone();
-        let wait_child = child.clone();
+        let (wait_shared, wait_child) = (shared.clone(), child.clone());
         threads.push(thread::spawn(move || {
-            loop {
-                let status = wait_child
-                    .lock()
-                    .ok()
-                    .and_then(|mut c| c.try_wait().ok().flatten());
-                if let Some(status) = status {
-                    if !status.success() && !wait_shared.stop.load(Ordering::Relaxed) {
-                        let detail = wait_shared
-                            .last_log()
-                            .unwrap_or_else(|| "arrêt inattendu".to_owned());
-                        wait_shared.fail(format!("FFmpeg : {detail}"));
-                    }
-                    break;
-                }
-                thread::sleep(Duration::from_millis(200));
-            }
-            wait_shared.finished.store(true, Ordering::Relaxed);
+            Self::wait_exit(&wait_child, &wait_shared)
         }));
-
         Ok(Self {
             child,
             stdin,
             shared,
+            targets: Vec::new(),
             started: Instant::now(),
             threads,
         })
@@ -228,15 +253,24 @@ impl OutputJob {
             .unwrap_or_default();
         JobSnapshot {
             running: !self.is_finished(),
-            connected: self.shared.net.connected.load(Ordering::Relaxed),
             uptime_s: self.started.elapsed().as_secs(),
             fps: p.fps,
             encoder_kbps: p.bitrate_kbps,
-            sent_bytes: self.shared.net.bytes_sent.load(Ordering::Relaxed),
             drop_frames: p.drop_frames,
             frames: p.frame,
             speed: p.speed,
-            blocked_ns: self.shared.net.blocked_ns.load(Ordering::Relaxed),
+            targets: self
+                .targets
+                .iter()
+                .map(|(label, n)| TargetSnapshot {
+                    label: label.clone(),
+                    connected: n.connected.load(Ordering::Relaxed),
+                    sent_bytes: n.bytes_sent.load(Ordering::Relaxed),
+                    blocked_ns: n.blocked_ns.load(Ordering::Relaxed),
+                    reconnects: n.reconnects.load(Ordering::Relaxed),
+                    error: n.last_error.lock().ok().and_then(|e| e.clone()),
+                })
+                .collect(),
             error: self.shared.error.lock().ok().and_then(|e| e.clone()),
         }
     }
@@ -250,15 +284,6 @@ impl OutputJob {
         }
         let deadline = Instant::now() + Duration::from_secs(5);
         while !self.is_finished() && Instant::now() < deadline {
-            let exited = self
-                .child
-                .lock()
-                .ok()
-                .and_then(|mut c| c.try_wait().ok().flatten())
-                .is_some();
-            if exited {
-                break;
-            }
             thread::sleep(Duration::from_millis(100));
         }
         if let Ok(mut c) = self.child.lock() {

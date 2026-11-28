@@ -1,5 +1,6 @@
 mod ffmpeg;
 mod flv;
+mod hub;
 mod pipeline;
 mod rtmp;
 mod service;
@@ -10,8 +11,9 @@ pub use ffmpeg::{
     build_args, detect_encoders, locate_ffmpeg,
 };
 pub use flv::{FlvReader, FlvTag};
-pub use pipeline::{JobSnapshot, OutputJob};
-pub use rtmp::{NetStats, RtmpTarget, parse_target};
+pub use hub::{Subscription, TagHub};
+pub use pipeline::{JobSnapshot, OutputJob, StreamTarget, TargetSnapshot};
+pub use rtmp::{NetStats, RtmpTarget, parse_target, publish_loop};
 pub use service::{Service, mask_key, validate_server_url, validate_stream_key};
 pub use vault::StreamKeyVault;
 

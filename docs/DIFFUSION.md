@@ -36,6 +36,14 @@ Dans **Paramètres › Diffusion**, la ligne FFmpeg doit afficher « FFmpeg x.y 
 
 Colle la clé, **Enregistrer la clé** : elle part dans le trousseau du système (KWallet sous Kubuntu, Gestionnaire d'identification sous Windows). Seuls les 4 derniers caractères s'affichent ensuite.
 
+## 2 bis. Diffuser vers plusieurs services en même temps
+
+En haut de **Paramètres › Diffusion**, coche les services dans **Diffuser vers** (par exemple Twitch + YouTube). Pour régler l'adresse ou la clé d'un service, choisis-le dans **Réglages d'un service** : chaque service garde sa propre adresse et sa propre clé.
+
+LENS **n'encode qu'une seule fois** et envoie le même flux à chaque destination : la charge du PC ne double pas, seul le débit montant s'additionne (2 × 6 000 kb/s pour deux services à 6 000). NET affiche le total, CONG la destination la plus en difficulté.
+
+Si une destination coupe, les autres continuent. La pastille indique `Kick reconnexion…` et LENS réessaie tout seul après 5, 5, 10, 10 puis toutes les 30 secondes.
+
 > Astuce Twitch : coche **Mode test Twitch** pour diffuser sans être visible en direct (le flux apparaît seulement dans Twitch Inspector).
 
 ## 3. Réglages conseillés
@@ -56,5 +64,4 @@ LENS envoie une image clé toutes les 2 secondes, en débit constant (exigé par
 ## Limites de cette version
 
 - **Écran entier sous Kubuntu** : la capture passe par X11. Sous **Wayland** (le mode par défaut de Plasma 6), l'image sera noire ou refusée : utilise la mire de test pour l'instant. La capture Wayland (portail PipeWire) est prévue.
-- Pas encore de reconnexion automatique si le réseau coupe.
-- CPU, GPU et RAM de la Status Bar restent à « — » pour l'instant.
+- GPU de la Status Bar : seulement les cartes NVIDIA pour l'instant (« — » sinon).

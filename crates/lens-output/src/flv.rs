@@ -14,6 +14,20 @@ impl FlvTag {
     pub const AUDIO: u8 = 8;
     pub const VIDEO: u8 = 9;
     pub const SCRIPT: u8 = 18;
+
+    // [OUT-37]
+    pub fn is_sequence_header(&self) -> bool {
+        match self.kind {
+            Self::VIDEO => self.data.len() > 1 && self.data[0] & 0x0f == 7 && self.data[1] == 0,
+            Self::AUDIO => self.data.len() > 1 && self.data[0] >> 4 == 10 && self.data[1] == 0,
+            _ => false,
+        }
+    }
+
+    // [OUT-38]
+    pub fn is_keyframe(&self) -> bool {
+        self.kind == Self::VIDEO && !self.data.is_empty() && self.data[0] >> 4 == 1
+    }
 }
 
 // [OUT-09]
@@ -123,6 +137,38 @@ mod tests {
         let c = r.next_tag().unwrap().unwrap();
         assert_eq!(c.timestamp, 0x0100_0010);
         assert!(r.next_tag().unwrap().is_none());
+    }
+
+    #[test]
+    fn en_tetes_et_images_cles() {
+        let avc_header = FlvTag {
+            kind: FlvTag::VIDEO,
+            timestamp: 0,
+            data: vec![0x17, 0, 0, 0, 0],
+        };
+        let keyframe = FlvTag {
+            kind: FlvTag::VIDEO,
+            timestamp: 0,
+            data: vec![0x17, 1, 0, 0, 0],
+        };
+        let inter = FlvTag {
+            kind: FlvTag::VIDEO,
+            timestamp: 33,
+            data: vec![0x27, 1, 0, 0, 0],
+        };
+        let aac_header = FlvTag {
+            kind: FlvTag::AUDIO,
+            timestamp: 0,
+            data: vec![0xaf, 0, 0x11],
+        };
+        let aac = FlvTag {
+            kind: FlvTag::AUDIO,
+            timestamp: 21,
+            data: vec![0xaf, 1, 0x21],
+        };
+        assert!(avc_header.is_sequence_header() && aac_header.is_sequence_header());
+        assert!(!keyframe.is_sequence_header() && !aac.is_sequence_header());
+        assert!(keyframe.is_keyframe() && !inter.is_keyframe() && !aac.is_keyframe());
     }
 
     #[test]

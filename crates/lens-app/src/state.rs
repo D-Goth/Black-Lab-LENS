@@ -193,11 +193,12 @@ impl AppState {
 
     // [APP-65]
     pub fn output_config(&self) -> OutputConfig {
-        self.config.output.clone()
+        self.config.output.clone().normalized()
     }
 
     // [APP-66]
     pub fn set_output_config(&mut self, output: OutputConfig) -> Result<(), String> {
+        let output = output.normalized();
         crate::output::validate_config(&output)?;
         self.config.output = output;
         self.save()

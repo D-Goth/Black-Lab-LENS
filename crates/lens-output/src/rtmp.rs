@@ -1,7 +1,9 @@
 use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
@@ -11,12 +13,15 @@ use rml_rtmp::sessions::{
 };
 use rml_rtmp::time::RtmpTimestamp;
 
-use crate::flv::{FlvReader, FlvTag};
+use crate::flv::FlvTag;
+use crate::hub::{Subscription, TagHub};
 use crate::{OutputError, validate_server_url};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const IO_TIMEOUT: Duration = Duration::from_secs(15);
 const POLL_TIMEOUT: Duration = Duration::from_millis(1);
+const RECV_TIMEOUT: Duration = Duration::from_millis(200);
+const BACKOFF_SECS: [u64; 5] = [5, 5, 10, 10, 30];
 
 // [OUT-11]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +71,16 @@ pub struct NetStats {
     pub blocked_ns: AtomicU64,
     pub last_timestamp_ms: AtomicU64,
     pub connected: AtomicBool,
+    pub reconnects: AtomicU64,
+    pub last_error: Mutex<Option<String>>,
+}
+
+impl NetStats {
+    fn set_error(&self, error: Option<String>) {
+        if let Ok(mut e) = self.last_error.lock() {
+            *e = error;
+        }
+    }
 }
 
 enum Conn {
@@ -187,6 +202,21 @@ struct Publisher {
 }
 
 impl Publisher {
+    fn publish(&mut self, tag: &FlvTag, ts: u32) -> Result<(), OutputError> {
+        let data = Bytes::copy_from_slice(&tag.data);
+        let result = match tag.kind {
+            FlvTag::VIDEO => self
+                .session
+                .publish_video_data(data, RtmpTimestamp::new(ts), false),
+            FlvTag::AUDIO => self
+                .session
+                .publish_audio_data(data, RtmpTimestamp::new(ts), false),
+            _ => return Ok(()),
+        };
+        let packet = result.map_err(protocol)?;
+        self.send(packet).map(|_| ())
+    }
+
     fn send(
         &mut self,
         result: ClientSessionResult,
@@ -295,11 +325,11 @@ fn status_code(detail: &str) -> String {
 }
 
 // [OUT-17]
-pub fn publish<R: Read>(
+fn publish_session(
     target: &RtmpTarget,
     stream_key: &str,
-    flv: R,
-    stats: Arc<NetStats>,
+    sub: Subscription,
+    stats: &Arc<NetStats>,
     stop: &AtomicBool,
 ) -> Result<(), OutputError> {
     let mut conn = connect(target)?;
@@ -333,28 +363,51 @@ pub fn publish<R: Read>(
     p.send(request)?;
     p.wait_for(|e| matches!(e, ClientSessionEvent::PublishRequestAccepted))?;
     stats.connected.store(true, Ordering::Relaxed);
+    stats.set_error(None);
 
-    let mut reader = FlvReader::new(flv);
+    for header in &sub.headers {
+        p.publish(header, 0)?;
+    }
+
+    let mut base: Option<u32> = None;
+    let mut waiting_keyframe = true;
+    let mut seen_drops = sub.dropped.load(Ordering::Relaxed);
     let result = loop {
         if stop.load(Ordering::Relaxed) {
             break Ok(());
         }
-        let tag = match reader.next_tag() {
-            Ok(Some(tag)) => tag,
-            Ok(None) => break Ok(()),
-            Err(e) => break Err(OutputError::Ffmpeg(e.to_string())),
+        let tag = match sub.rx.recv_timeout(RECV_TIMEOUT) {
+            Ok(tag) => tag,
+            Err(RecvTimeoutError::Timeout) => {
+                if let Err(e) = p.receive(false) {
+                    break Err(e);
+                }
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => break Ok(()),
         };
-        let ts = RtmpTimestamp::new(tag.timestamp);
-        let outcome = match tag.kind {
-            FlvTag::VIDEO => p
-                .session
-                .publish_video_data(Bytes::from(tag.data), ts, false),
-            FlvTag::AUDIO => p
-                .session
-                .publish_audio_data(Bytes::from(tag.data), ts, false),
-            _ => continue,
-        };
-        if let Err(e) = outcome.map_err(protocol).and_then(|r| p.send(r)) {
+        let drops = sub.dropped.load(Ordering::Relaxed);
+        if drops != seen_drops {
+            seen_drops = drops;
+            waiting_keyframe = true;
+        }
+        if tag.is_sequence_header() {
+            let ts = base.map_or(0, |b| tag.timestamp.saturating_sub(b));
+            if let Err(e) = p.publish(&tag, ts) {
+                break Err(e);
+            }
+            continue;
+        }
+        if waiting_keyframe {
+            if !tag.is_keyframe() {
+                continue;
+            }
+            waiting_keyframe = false;
+        }
+        let ts = tag
+            .timestamp
+            .saturating_sub(*base.get_or_insert(tag.timestamp));
+        if let Err(e) = p.publish(&tag, ts) {
             break Err(e);
         }
         stats
@@ -370,6 +423,42 @@ pub fn publish<R: Read>(
         let _ = p.send_all(results);
     }
     result
+}
+
+// [OUT-44]
+pub fn publish_loop(
+    target: &RtmpTarget,
+    stream_key: &str,
+    hub: &TagHub,
+    stats: &Arc<NetStats>,
+    stop: &AtomicBool,
+) {
+    let mut attempt = 0usize;
+    while !stop.load(Ordering::Relaxed) {
+        let Some(sub) = hub.subscribe(crate::hub::DEFAULT_CAPACITY) else {
+            return;
+        };
+        match publish_session(target, stream_key, sub, stats, stop) {
+            Ok(()) => return,
+            Err(err) => {
+                stats.connected.store(false, Ordering::Relaxed);
+                stats.set_error(Some(err.to_string()));
+            }
+        }
+        if stop.load(Ordering::Relaxed) || hub.is_closed() {
+            return;
+        }
+        let wait = BACKOFF_SECS[attempt.min(BACKOFF_SECS.len() - 1)];
+        attempt += 1;
+        stats.reconnects.fetch_add(1, Ordering::Relaxed);
+        let deadline = Instant::now() + Duration::from_secs(wait);
+        while Instant::now() < deadline {
+            if stop.load(Ordering::Relaxed) || hub.is_closed() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
 }
 
 #[cfg(test)]

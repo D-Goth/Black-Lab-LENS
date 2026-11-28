@@ -400,8 +400,9 @@ function renderOutput(v) {
   const s = v.settings;
   fillSelect("out-service", v.services.map((x) => [x.key, x.label]), s.service);
   const svc = v.services.find((x) => x.key === s.service);
+  renderTargets(v.destinations);
   const server = document.getElementById("out-server");
-  server.value = s.server;
+  server.value = (s.servers && s.servers[s.service]) || "";
   server.placeholder = svc && svc.server ? `Automatique : ${svc.server}` : "rtmp(s)://… copié depuis le tableau de bord";
   const twitch = s.service === "twitch";
   const auto = twitch && v.twitch_account;
@@ -438,11 +439,35 @@ function renderOutput(v) {
   if (v.error) showBanner(v.error);
 }
 
+// [APP-102]
+function renderTargets(destinations) {
+  const box = document.getElementById("out-targets");
+  box.replaceChildren(...destinations.map((d) => {
+    const input = el("input", { type: "checkbox" });
+    input.checked = d.enabled;
+    input.dataset.key = d.key;
+    let state;
+    if (d.account) state = "clé via le compte";
+    else if (d.has_key) state = "clé enregistrée";
+    else state = "clé manquante";
+    if (!d.server) state += " · serveur à indiquer";
+    const row = el("label", { class: "check" });
+    row.append(input, ` ${d.label}`, el("span", { class: "muted small", text: state }));
+    return row;
+  }));
+}
+
 function readOutputForm() {
   const [w, h] = document.getElementById("out-res").value.split("x").map(Number);
+  const prev = out.view ? out.view.settings : { servers: {}, service: "twitch" };
+  const servers = { ...(prev.servers || {}) };
+  servers[prev.service] = document.getElementById("out-server").value.trim();
+  const targets = [...document.querySelectorAll("#out-targets input:checked")].map((i) => i.dataset.key);
   return {
     service: document.getElementById("out-service").value,
-    server: document.getElementById("out-server").value.trim(),
+    server: "",
+    servers,
+    targets,
     video_source: document.getElementById("out-video").value,
     audio_source: document.getElementById("out-audio").value,
     width: w,
@@ -498,19 +523,41 @@ function onOutputStatus(s) {
   pill.hidden = !(s.streaming || s.recording);
   const parts = [];
   if (s.streaming) parts.push(`${s.connected ? "LIVE" : "Connexion…"} ${formatUptime(s.uptime_s)}`);
+  const targets = s.targets || [];
+  if (s.streaming && targets.length > 1) {
+    for (const t of targets) parts.push(`${t.label} ${t.connected ? "✓" : t.reconnects > 0 ? "reconnexion…" : "…"}`);
+  }
   if (s.recording) parts.push(`REC ${formatUptime(s.record_uptime_s)}`);
   pill.textContent = parts.join(" · ");
   setMetric("ENC", `${dbf.format(s.enc_pct)} %`, level(s.enc_pct, 15, 50));
   setMetric("DROP", `${dbf.format(s.drop_pct)} %`, level(s.drop_pct, 15, 50));
   setMetric("NET", s.streaming ? `${nf.format(Math.round(s.net_kbps))} kb/s` : "—", s.streaming ? "good" : "muted");
   setMetric("CONG", s.streaming ? `${dbf.format(s.cong_pct)} %` : "—", s.streaming ? level(s.cong_pct, 25, 60) : "muted");
-  if (s.error) showBanner(s.error);
+  const failing = targets.find((t) => !t.connected && t.error);
+  if (s.error) {
+    showBanner(s.error);
+  } else if (failing) {
+    out.targetBanner = true;
+    showBanner(`${failing.label} : ${failing.error} (nouvelle tentative automatique)`);
+  } else if (out.targetBanner) {
+    out.targetBanner = false;
+    showBanner("");
+  }
+}
+
+// [APP-98]
+function onSystemLoad(l) {
+  setMetric("CPU", `${dbf.format(l.cpu_pct)} %`, level(l.cpu_pct, 60, 85));
+  setMetric("RAM", `${nf.format(l.ram_mb)} Mo`, level(l.ram_pct, 60, 85));
+  if (l.gpu_pct === null || l.gpu_pct === undefined) setMetric("GPU", "—", "muted");
+  else setMetric("GPU", `${l.gpu_pct} %`, level(l.gpu_pct, 60, 85));
 }
 
 // [APP-89]
 async function initOutput() {
   const ev = window.__TAURI__ && window.__TAURI__.event;
   if (ev) {
+    ev.listen("lens://system", (msg) => onSystemLoad(msg.payload));
     ev.listen("lens://output", (msg) => onOutputStatus(msg.payload));
     ev.listen("lens://output-changed", async () => renderOutput(await call("output_state")));
   }
@@ -524,8 +571,12 @@ async function initOutput() {
     }
   });
   document.getElementById("out-service").addEventListener("change", async () => {
-    const v = await call("output_save", { settings: { ...readOutputForm(), server: "" } });
+    const v = await call("output_save", { settings: readOutputForm() });
     if (v) renderOutput(v);
+  });
+  document.getElementById("out-targets").addEventListener("change", async () => {
+    const v = await call("output_save", { settings: readOutputForm() });
+    renderOutput(v || await call("output_state"));
   });
   document.getElementById("out-key-save").addEventListener("click", async () => {
     const input = document.getElementById("out-key");

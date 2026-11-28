@@ -372,6 +372,23 @@ buffer.extend(data.iter().map(|s| s.to_sample::<f32>()));
 **Fichier** : `crates/lens-core/src/config.rs`
 Réglages de diffusion non secrets : service, serveur, sources, résolution, images/s, encodeur, débits, dossier d'enregistrement, chemin de FFmpeg. Par défaut : Twitch, 1920×1080, 60 i/s, 6 000 kb/s, encodeur automatique, AAC 160 kb/s.
 
+### [COR-19] Migration de la configuration de diffusion
+**Fichier** : `crates/lens-core/src/config.rs`
+Passe de l'ancien format (un seul champ `server`) au nouveau : une adresse par service (`servers`) et la liste des destinations cochées (`targets`). Une ancienne configuration est reprise telle quelle, rien n'est perdu (règle 5). Si aucune destination n'est cochée, le service affiché devient la destination.
+```rust
+pub fn normalized(mut self) -> Self {
+    let legacy = self.server.trim().to_owned();
+    if !legacy.is_empty() && !self.servers.contains_key(&self.service) {
+        self.servers.insert(self.service.clone(), legacy);
+    }
+    self.server.clear();
+    if self.targets.is_empty() {
+        self.targets.push(self.service.clone());
+    }
+    ...
+}
+```
+
 ---
 
 ## lens-output (`OUT`)
@@ -550,6 +567,55 @@ pub fn snapshot(&self) -> JobSnapshot
 ### [OUT-36] Arrêt propre
 **Fichier** : `crates/lens-output/src/pipeline.rs`
 Envoie `q` à FFmpeg (il termine proprement le fichier ou le flux), attend 5 s maximum, puis force l'arrêt.
+
+### [OUT-37] En-tête de codec FLV
+**Fichier** : `crates/lens-output/src/flv.rs`
+Reconnaît les deux paquets « mode d'emploi » du flux (paramètres H.264 et AAC). Un serveur RTMP en a besoin avant toute image : on les garde de côté pour les renvoyer à chaque (re)connexion.
+```rust
+pub fn is_sequence_header(&self) -> bool
+```
+
+### [OUT-38] Image clé
+**Fichier** : `crates/lens-output/src/flv.rs`
+Une image clé se décode seule. Après une connexion ou une perte de paquets, on attend la suivante avant d'envoyer la vidéo, sinon le spectateur verrait des artefacts.
+```rust
+pub fn is_keyframe(&self) -> bool { self.kind == TagKind::Video && self.data.first().is_some_and(|b| b >> 4 == 1) }
+```
+
+### [OUT-39] `Subscription`
+**Fichier** : `crates/lens-output/src/hub.rs`
+Ce que reçoit une destination : les en-têtes déjà connus, un canal de paquets et un compteur de paquets perdus (destination trop lente).
+
+### [OUT-40] `TagHub`
+**Fichier** : `crates/lens-output/src/hub.rs`
+Le « répartiteur » : un seul encodage FFmpeg, distribué à plusieurs destinations. C'est ce qui permet la multi-diffusion sans encoder deux fois.
+
+### [OUT-41] Distribution d'un paquet
+**Fichier** : `crates/lens-output/src/hub.rs`
+Mémorise les en-têtes, puis envoie à chaque abonné sans jamais attendre (`try_send`) : une destination lente perd des paquets mais ne ralentit pas les autres. Les abonnés partis sont retirés.
+
+### [OUT-42] Abonnement
+**Fichier** : `crates/lens-output/src/hub.rs`
+Crée un canal borné (600 paquets ≈ quelques secondes) et le remplit avec les en-têtes déjà vus.
+
+### [OUT-43] Fermeture
+**Fichier** : `crates/lens-output/src/hub.rs`
+Vide la liste des abonnés : leurs canaux se ferment et les threads de publication s'arrêtent.
+
+### [OUT-44] Publication avec reconnexion
+**Fichier** : `crates/lens-output/src/rtmp.rs`
+Boucle autour de `[OUT-17]` : si la connexion tombe, on réessaie après 5, 5, 10, 10 puis 30 s, tant que le stream n'est pas arrêté. Chaque tentative incrémente `reconnects` et garde le dernier message d'erreur pour l'interface. Les horodatages sont recalés à chaque session pour que le serveur reparte de zéro proprement.
+```rust
+pub fn publish_loop(target: &RtmpTarget, stream_key: &str, hub: &TagHub, stats: &Arc<NetStats>, stop: &AtomicBool)
+```
+
+### [OUT-45] `StreamTarget`
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+Une destination : un nom affiché, une adresse RTMP(S) et sa clé.
+
+### [OUT-46] `TargetSnapshot`
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+État d'une destination à un instant : connectée, octets envoyés, temps bloqué, nombre de reconnexions, dernière erreur.
 
 ---
 
@@ -1703,6 +1769,42 @@ Twitch avec compte lié → clé de l'API ; sinon → clé du trousseau. La clé
 ### [APP-93] Mode test Twitch
 **Fichier** : `crates/lens-app/src/output.rs`
 Ajoute `?bandwidthtest=true` (ou `&bandwidthtest=true`) une seule fois.
+
+### [APP-94] `SystemLoad`
+**Fichier** : `crates/lens-app/src/sysmon.rs`
+Ce que la Status Bar reçoit chaque seconde : CPU, RAM (Mo et %) et GPU (absent si aucune carte NVIDIA).
+
+### [APP-95] Charge de LENS et de ses processus
+**Fichier** : `crates/lens-app/src/sysmon.rs`
+Comme le Status Bar d'origine : on mesure la charge de l'application (LENS + FFmpeg + WebView), pas de toute la machine. Le CPU est ramené sur 100 % en divisant par le nombre de cœurs.
+
+### [APP-96] Utilisation GPU
+**Fichier** : `crates/lens-app/src/sysmon.rs`
+Via NVML, chargée dynamiquement : sans pilote NVIDIA, la valeur reste vide au lieu d'échouer.
+
+### [APP-97] Surveillance système
+**Fichier** : `crates/lens-app/src/sysmon.rs`
+Thread qui ne mesure rien tant que le module « Status Bar » est déchargé (règle 1), puis émet `lens://system` chaque seconde.
+
+### [APP-98] Affichage CPU/GPU/RAM
+**Fichier** : `crates/lens-app/ui/app.js`
+Couleurs selon les seuils du Status Bar d'origine : 60 % (orange) et 85 % (rouge).
+
+### [APP-99] Adresse d'un service
+**Fichier** : `crates/lens-app/src/output.rs`
+L'adresse saisie pour ce service si elle existe, sinon l'adresse par défaut (Twitch, YouTube). Kick et Personnalisé n'en ont pas : il faut la saisir.
+
+### [APP-100] `Destination`
+**Fichier** : `crates/lens-app/src/output.rs`
+Ligne de la liste « Diffuser vers » : cochée ou non, clé présente (trousseau ou compte Twitch), adresse connue.
+
+### [APP-101] `TargetStatus`
+**Fichier** : `crates/lens-app/src/output.rs`
+État par destination envoyé à l'interface. NET est la somme des destinations, CONG la pire d'entre elles, « LIVE » dès qu'une destination est connectée.
+
+### [APP-102] Liste des destinations
+**Fichier** : `crates/lens-app/ui/app.js`
+Cases à cocher construites avec le DOM (aucun `innerHTML`). Cocher ou décocher enregistre aussitôt.
 
 ### Sécurité de la fenêtre (`tauri.conf.json` et `capabilities/default.json`)
 - **CSP stricte** : scripts et styles uniquement depuis l'application (`'self'`), aucun script en ligne, aucune ressource externe (pas de polices Google, pas de CDN, donc aucun appel réseau caché).
