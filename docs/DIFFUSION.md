@@ -29,14 +29,14 @@ Dans **Paramètres › Diffusion**, la ligne FFmpeg doit afficher « FFmpeg x.y 
 
 | Service | Serveur | Où trouver la clé |
 |---|---|---|
-| **Twitch** | automatique (`rtmp://live.twitch.tv/app`) | Tableau de bord des créateurs › Paramètres › Stream › Clé de stream principale |
+| **Twitch** | automatique (`rtmp://live.twitch.tv/app`) | **Rien à copier** si ton compte est connecté (Paramètres › Comptes) : LENS récupère la clé tout seul. Sinon : Tableau de bord des créateurs › Paramètres › Stream |
 | **YouTube** | automatique (RTMPS, port 443) | YouTube Studio › Passer en direct › Diffuser › Clé de flux |
 | **Kick** | à copier : « Stream URL » (`rtmps://…/app/`) | Tableau de bord Kick › Paramètres › Stream › Stream Key |
 | **Personnalisé** | n'importe quel `rtmp://` ou `rtmps://` | celle de ton serveur |
 
 Colle la clé, **Enregistrer la clé** : elle part dans le trousseau du système (KWallet sous Kubuntu, Gestionnaire d'identification sous Windows). Seuls les 4 derniers caractères s'affichent ensuite.
 
-> Astuce Twitch : ajoute `?bandwidthtest=true` à la fin de ta clé pour tester sans être visible en direct (le flux apparaît seulement dans Twitch Inspector).
+> Astuce Twitch : coche **Mode test Twitch** pour diffuser sans être visible en direct (le flux apparaît seulement dans Twitch Inspector).
 
 ## 3. Réglages conseillés
 

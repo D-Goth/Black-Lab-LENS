@@ -28,6 +28,7 @@ pub struct Identity {
     pub login: String,
     pub user_id: String,
     pub expires_in: u64,
+    pub scopes: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -59,6 +60,8 @@ struct RawValidate {
     login: String,
     user_id: String,
     expires_in: u64,
+    #[serde(default)]
+    scopes: Vec<String>,
 }
 
 // [PLT-20]
@@ -128,6 +131,7 @@ pub fn parse_validate_response(status: u16, body: &str) -> Result<Identity, Twit
                 login: raw.login,
                 user_id: raw.user_id,
                 expires_in: raw.expires_in,
+                scopes: raw.scopes,
             })
         }
         401 => Err(TwitchError::Unauthorized),

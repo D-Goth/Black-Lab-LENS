@@ -112,12 +112,14 @@
         <label for="out-server">Serveur</label>
         <input id="out-server" type="text" spellcheck="false" autocomplete="off" maxlength="512">
         <label for="out-key">Clé de stream</label>
-        <div class="inline">
+        <div class="inline" id="out-key-row">
           <input id="out-key" type="password" spellcheck="false" autocomplete="off" maxlength="256" placeholder="Colle ta clé de stream">
           <button type="button" class="btn" id="out-key-save">Enregistrer la clé</button>
           <button type="button" class="btn" id="out-key-clear" hidden>Supprimer</button>
         </div>
         <span></span><span class="muted small" id="out-key-hint"></span>
+        <label for="out-bwtest" id="out-bwtest-label">Mode test Twitch</label>
+        <label class="check" id="out-bwtest-row"><input type="checkbox" id="out-bwtest"> Tester sans passer en direct (visible seulement dans Twitch Inspector)</label>
 
         <h2 class="form-title">Vidéo</h2>
         <label for="out-video">Source</label>

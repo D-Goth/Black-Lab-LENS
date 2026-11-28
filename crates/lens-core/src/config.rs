@@ -42,6 +42,7 @@ pub struct OutputConfig {
     pub audio_kbps: u32,
     pub record_dir: String,
     pub ffmpeg_path: String,
+    pub twitch_bandwidth_test: bool,
 }
 
 impl Default for OutputConfig {
@@ -59,6 +60,7 @@ impl Default for OutputConfig {
             audio_kbps: 160,
             record_dir: String::new(),
             ffmpeg_path: String::new(),
+            twitch_bandwidth_test: false,
         }
     }
 }

@@ -847,7 +847,7 @@ pub const EVENTSUB_URL: &str = "wss://eventsub.wss.twitch.tv/ws";
 **Fichier** : `crates/lens-platforms/src/twitch/mod.rs`
 Le minimum pour le chat, les followers, les abonnements et la modification du titre. Détail dans `docs/TWITCH.md`.
 ```rust
-pub const SCOPES: &[&str] = &["user:read:chat", "user:write:chat", "moderator:read:followers", "channel:read:subscriptions", "channel:manage:broadcast"];
+pub const SCOPES: &[&str] = &["user:read:chat", "user:write:chat", "moderator:read:followers", "channel:read:subscriptions", "channel:manage:broadcast", "channel:read:stream_key"];
 ```
 
 ### [PLT-16] `TwitchError`
@@ -1101,6 +1101,27 @@ Les six événements suivis pour la chaîne connectée.
 Connexion, attente du message de bienvenue (15 s max), abonnements, puis lecture. Si Twitch se tait plus longtemps que `keepalive + 10` secondes, la connexion est considérée morte et relancée.
 ```rust
 let silence = Duration::from_secs(keepalive_secs.saturating_add(10));
+```
+
+### [PLT-48] Clé de stream via l'API
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+`GET /helix/streams/key?broadcaster_id=…` (autorisation `channel:read:stream_key`). La clé revient dans un `Secret`.
+```rust
+pub async fn stream_key(&self, broadcaster_id: &str) -> Result<Secret, TwitchError>
+```
+
+### [PLT-49] Lecture de la clé
+**Fichier** : `crates/lens-platforms/src/twitch/helix.rs`
+Fonction pure : la clé doit être non vide, 256 caractères max, ASCII visible.
+```rust
+pub fn parse_stream_key(body: &Value) -> Option<Secret>
+```
+
+### [PLT-50] Récupérer la clé depuis le compte
+**Fichier** : `crates/lens-platforms/src/twitch/account.rs`
+Rafraîchit le jeton si besoin, valide, vérifie que l'autorisation `channel:read:stream_key` a été accordée (sinon : « reconnecte ton compte »), puis demande la clé. Renvoie aussi les jetons rafraîchis pour qu'ils soient enregistrés.
+```rust
+pub async fn fetch_stream_key(http: &reqwest::Client, client_id: &str, tokens: TokenSet) -> Result<(Secret, Option<TokenSet>), TwitchError>
 ```
 
 ---
@@ -1666,6 +1687,22 @@ Pastille `LIVE hh:mm:ss` / `REC hh:mm:ss` et Status Bar ENC, DROP, NET, CONG col
 
 ### [APP-89] Branchement de la diffusion (interface)
 **Fichier** : `crates/lens-app/ui/app.js`
+
+### [APP-90] Compte Twitch lié ?
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Vrai si des jetons Twitch sont dans le trousseau : l'écran Diffusion masque alors le champ de clé.
+
+### [APP-91] Clé Twitch depuis le compte
+**Fichier** : `crates/lens-app/src/platforms.rs`
+Lit les jetons, relâche le verrou avant tout appel réseau, récupère la clé (`[PLT-50]`) et enregistre les jetons rafraîchis. `None` si aucun compte n'est lié.
+
+### [APP-92] Choix de la clé au démarrage
+**Fichier** : `crates/lens-app/src/output.rs`
+Twitch avec compte lié → clé de l'API ; sinon → clé du trousseau. La clé n'existe qu'en mémoire jusqu'au thread de publication.
+
+### [APP-93] Mode test Twitch
+**Fichier** : `crates/lens-app/src/output.rs`
+Ajoute `?bandwidthtest=true` (ou `&bandwidthtest=true`) une seule fois.
 
 ### Sécurité de la fenêtre (`tauri.conf.json` et `capabilities/default.json`)
 - **CSP stricte** : scripts et styles uniquement depuis l'application (`'self'`), aucun script en ligne, aucune ressource externe (pas de polices Google, pas de CDN, donc aucun appel réseau caché).

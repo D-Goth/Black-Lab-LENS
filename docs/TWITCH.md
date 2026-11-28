@@ -30,6 +30,15 @@ Le compte reste lié entre deux lancements. **Déconnecter** révoque le jeton c
 | `moderator:read:followers` | Nombre de followers et alertes de follow |
 | `channel:read:subscriptions` | Alertes d'abonnement (ignoré si ta chaîne n'est pas affiliée) |
 | `channel:manage:broadcast` | Modifier titre et catégorie depuis LENS (prochaine étape) |
+| `channel:read:stream_key` | Récupérer ta clé de stream pour diffuser, comme le bouton « Connecter le compte » d'OBS |
+
+## Clé de stream automatique
+
+Une fois le compte connecté, **Paramètres › Diffusion** n'a plus besoin de la clé : au clic sur **Commencer le stream**, LENS la demande à Twitch (`GET /helix/streams/key`), la garde en mémoire le temps de la diffusion, et ne l'affiche ni ne l'enregistre. Si tu réinitialises ta clé sur Twitch, LENS récupère la nouvelle tout seul.
+
+Si tu avais connecté ton compte avant cette version, **reconnecte-le** (Déconnecter puis Se connecter) pour accorder l'autorisation `channel:read:stream_key`.
+
+Case **Mode test Twitch** : ajoute `?bandwidthtest=true` à la clé, le flux n'est visible que dans https://inspector.twitch.tv.
 
 ## Quand LENS est connecté à Twitch
 

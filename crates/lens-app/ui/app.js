@@ -271,7 +271,10 @@ function initPlatforms() {
   const ev = window.__TAURI__ && window.__TAURI__.event;
   if (ev) {
     ev.listen("lens://event", (msg) => onPlatformEvent(msg.payload));
-    ev.listen("lens://platforms", (msg) => renderTwitch(msg.payload));
+    ev.listen("lens://platforms", async (msg) => {
+      renderTwitch(msg.payload);
+      if (["connected", "paused", "disconnected"].includes(msg.payload.state)) renderOutput(await call("output_state"));
+    });
   }
   const run = async (command, args) => renderTwitch(await call(command, args));
   document.getElementById("tw-save").addEventListener("click", () =>
@@ -400,10 +403,24 @@ function renderOutput(v) {
   const server = document.getElementById("out-server");
   server.value = s.server;
   server.placeholder = svc && svc.server ? `Automatique : ${svc.server}` : "rtmp(s)://… copié depuis le tableau de bord";
-  document.getElementById("out-key-hint").textContent = v.key_hint
-    ? `Clé enregistrée dans le trousseau : ${v.key_hint}`
-    : "Aucune clé enregistrée pour ce service.";
-  document.getElementById("out-key-clear").hidden = !v.key_hint;
+  const twitch = s.service === "twitch";
+  const auto = twitch && v.twitch_account;
+  document.getElementById("out-key-row").hidden = auto;
+  let hint;
+  if (auto) {
+    hint = "Récupérée automatiquement depuis ton compte Twitch connecté, à chaque démarrage. Jamais affichée ni enregistrée par LENS.";
+  } else if (v.key_hint) {
+    hint = `Clé enregistrée dans le trousseau : ${v.key_hint}`;
+  } else if (twitch) {
+    hint = "Astuce : connecte ton compte dans Comptes et plateformes, LENS récupérera la clé tout seul (comme OBS).";
+  } else {
+    hint = "Aucune clé enregistrée pour ce service.";
+  }
+  document.getElementById("out-key-hint").textContent = hint;
+  document.getElementById("out-key-clear").hidden = !v.key_hint || auto;
+  document.getElementById("out-bwtest-label").hidden = !twitch;
+  document.getElementById("out-bwtest-row").hidden = !twitch;
+  document.getElementById("out-bwtest").checked = !!s.twitch_bandwidth_test;
   fillSelect("out-video", [["test", "Mire de test"], ["screen", "Écran entier (X11 ou Windows)"]], s.video_source);
   fillSelect("out-res", v.resolutions.map((r) => [r, r.replace("x", " × ")]), `${s.width}x${s.height}`);
   fillSelect("out-fps", [[30, "30"], [60, "60"]], s.fps);
@@ -436,6 +453,7 @@ function readOutputForm() {
     audio_kbps: Number(document.getElementById("out-akbps").value),
     record_dir: document.getElementById("out-recdir").value.trim(),
     ffmpeg_path: document.getElementById("out-ffmpeg").value.trim(),
+    twitch_bandwidth_test: document.getElementById("out-bwtest").checked,
   };
 }
 

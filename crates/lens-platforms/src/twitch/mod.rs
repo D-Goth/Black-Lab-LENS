@@ -1,12 +1,14 @@
+mod account;
 mod eventsub;
 mod helix;
 mod oauth;
 mod session;
 
+pub use account::fetch_stream_key;
 pub use eventsub::{
     WsMessage, event_from_notification, is_trusted_reconnect_url, parse_ws_message,
 };
-pub use helix::{Helix, StreamInfo, parse_followers_total, parse_stream};
+pub use helix::{Helix, StreamInfo, parse_followers_total, parse_stream, parse_stream_key};
 pub use oauth::{
     DeviceAuthorization, Identity, PollOutcome, is_trusted_verification_uri, parse_device_response,
     parse_token_response, parse_validate_response, poll_token, refresh, request_device_code,
@@ -28,7 +30,10 @@ pub const SCOPES: &[&str] = &[
     "moderator:read:followers",
     "channel:read:subscriptions",
     "channel:manage:broadcast",
+    "channel:read:stream_key",
 ];
+
+pub const STREAM_KEY_SCOPE: &str = "channel:read:stream_key";
 
 // [PLT-16]
 #[derive(Debug, thiserror::Error)]
@@ -47,6 +52,10 @@ pub enum TwitchError {
     Unauthorized,
     #[error("adresse non autorisée : {0}")]
     UntrustedUrl(String),
+    #[error(
+        "autorisation « {0} » manquante : reconnecte ton compte Twitch dans Paramètres › Comptes"
+    )]
+    MissingScope(&'static str),
     #[error(transparent)]
     Credential(#[from] CredentialError),
 }

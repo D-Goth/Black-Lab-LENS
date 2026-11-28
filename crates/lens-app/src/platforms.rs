@@ -2,8 +2,8 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
 use lens_platforms::twitch::{
-    DeviceAuthorization, PollOutcome, TwitchError, TwitchSession, is_trusted_verification_uri,
-    poll_token, request_device_code, revoke,
+    DeviceAuthorization, PollOutcome, TwitchError, TwitchSession, fetch_stream_key,
+    is_trusted_verification_uri, poll_token, request_device_code, revoke,
 };
 use lens_platforms::{
     ConnectionStatus, CredentialStore, KeyringStore, Platform, PlatformEvent, TokenSet, now_secs,
@@ -248,6 +248,41 @@ async fn poll_until_granted(app: AppHandle, client_id: String, auth: DeviceAutho
 fn current_view(app: &AppHandle, manager: &PlatformManager) -> TwitchView {
     let (_, raw, _) = app_snapshot(app);
     manager.view(&raw)
+}
+
+// [APP-90]
+pub fn twitch_account_linked() -> bool {
+    KeyringStore.get(Platform::Twitch).ok().flatten().is_some()
+}
+
+// [APP-91]
+pub async fn twitch_stream_key(app: &AppHandle) -> Result<Option<String>, String> {
+    let (client_id, _, _) = app_snapshot(app);
+    let Some(client_id) = client_id else {
+        return Ok(None);
+    };
+    let shared = app.state::<Shared>();
+    let (http, store, tokens) = {
+        let manager = shared.lock().await;
+        (
+            manager.http.clone(),
+            manager.store.clone(),
+            manager.stored_tokens(),
+        )
+    };
+    let Some(tokens) = tokens else {
+        return Ok(None);
+    };
+    let (key, refreshed) = fetch_stream_key(&http, &client_id, tokens)
+        .await
+        .map_err(|e| e.to_string())?;
+    if let Some(fresh) = refreshed
+        && let Ok(secret) = fresh.to_secret()
+        && let Ok(mut store) = store.lock()
+    {
+        let _ = store.set(Platform::Twitch, secret);
+    }
+    Ok(Some(key.expose().to_owned()))
 }
 
 // [APP-35]

@@ -47,6 +47,15 @@ impl Helix<'_> {
         Ok(parse_stream(&body))
     }
 
+    // [PLT-48]
+    pub async fn stream_key(&self, broadcaster_id: &str) -> Result<Secret, TwitchError> {
+        let body = self
+            .get("streams/key", &[("broadcaster_id", broadcaster_id)])
+            .await?;
+        parse_stream_key(&body)
+            .ok_or_else(|| TwitchError::Parse("clé de stream absente".to_owned()))
+    }
+
     // [PLT-33]
     pub async fn subscribe(
         &self,
@@ -117,9 +126,29 @@ pub fn parse_stream(body: &Value) -> Option<StreamInfo> {
     })
 }
 
+// [PLT-49]
+pub fn parse_stream_key(body: &Value) -> Option<Secret> {
+    let key = body
+        .get("data")?
+        .as_array()?
+        .first()?
+        .get("stream_key")?
+        .as_str()?;
+    (!key.is_empty() && key.len() <= 256 && key.chars().all(|c| c.is_ascii_graphic()))
+        .then(|| Secret::new(key))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cle_de_stream_lue_et_verifiee() {
+        let ok = serde_json::json!({"data": [{"stream_key": "live_123_abc"}]});
+        assert_eq!(parse_stream_key(&ok).unwrap().expose(), "live_123_abc");
+        assert!(parse_stream_key(&serde_json::json!({"data": [{"stream_key": "a b"}]})).is_none());
+        assert!(parse_stream_key(&serde_json::json!({"data": []})).is_none());
+    }
 
     #[test]
     fn total_des_followers() {

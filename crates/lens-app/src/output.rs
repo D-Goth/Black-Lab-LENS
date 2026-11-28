@@ -83,6 +83,7 @@ pub struct OutputView {
     resolutions: Vec<String>,
     audio_kbps: Vec<u32>,
     key_hint: Option<String>,
+    twitch_account: bool,
     ffmpeg: Option<FfmpegInfo>,
     detected: bool,
     streaming: bool,
@@ -152,6 +153,7 @@ fn view(app: &AppHandle) -> Result<OutputView, String> {
             .collect(),
         audio_kbps: AUDIO_KBPS.to_vec(),
         key_hint,
+        twitch_account: crate::platforms::twitch_account_linked(),
         ffmpeg: m.ffmpeg.clone(),
         detected: m.detected,
         streaming: m.stream.is_some(),
@@ -420,9 +422,7 @@ pub async fn output_start_stream(app: AppHandle) -> Result<OutputView, String> {
         c.server.trim().to_owned()
     };
     let target = parse_target(&server).map_err(|e| e.to_string())?;
-    let key = StreamKeyVault::get(svc)
-        .map_err(|e| e.to_string())?
-        .ok_or("aucune clé de stream enregistrée pour ce service")?;
+    let key = resolve_key(&app, svc, &c).await?;
 
     let job_app = app.clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
@@ -451,6 +451,34 @@ pub async fn output_start_stream(app: AppHandle) -> Result<OutputView, String> {
     .map_err(|e| e.to_string())??;
     notify(&app);
     view(&app)
+}
+
+// [APP-92]
+async fn resolve_key(app: &AppHandle, svc: Service, c: &OutputConfig) -> Result<String, String> {
+    let from_account = if svc == Service::Twitch {
+        crate::platforms::twitch_stream_key(app).await?
+    } else {
+        None
+    };
+    let key = match from_account {
+        Some(key) => key,
+        None => StreamKeyVault::get(svc)
+            .map_err(|e| e.to_string())?
+            .ok_or("aucune clé de stream : connecte ton compte Twitch ou enregistre une clé")?,
+    };
+    Ok(with_bandwidth_test(
+        key,
+        svc == Service::Twitch && c.twitch_bandwidth_test,
+    ))
+}
+
+// [APP-93]
+fn with_bandwidth_test(key: String, enabled: bool) -> String {
+    if !enabled || key.contains("bandwidthtest=") {
+        return key;
+    }
+    let sep = if key.contains('?') { '&' } else { '?' };
+    format!("{key}{sep}bandwidthtest=true")
 }
 
 // [APP-83]
@@ -563,6 +591,23 @@ mod tests {
             ..OutputConfig::default()
         };
         assert!(validate_config(&c).is_err());
+    }
+
+    #[test]
+    fn mode_test_twitch() {
+        assert_eq!(
+            with_bandwidth_test("live_1".to_owned(), true),
+            "live_1?bandwidthtest=true"
+        );
+        assert_eq!(
+            with_bandwidth_test("live_1?a=b".to_owned(), true),
+            "live_1?a=b&bandwidthtest=true"
+        );
+        assert_eq!(
+            with_bandwidth_test("live_1?bandwidthtest=true".to_owned(), true),
+            "live_1?bandwidthtest=true"
+        );
+        assert_eq!(with_bandwidth_test("live_1".to_owned(), false), "live_1");
     }
 
     #[test]
