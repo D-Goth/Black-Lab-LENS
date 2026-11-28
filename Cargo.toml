@@ -27,6 +27,8 @@ ebur128 = "0.1"
 rml_rtmp = "0.8"
 bytes = "1"
 native-tls = "0.2"
+sysinfo = "0.40"
+nvml-wrapper = "0.13"
 lens-core = { path = "crates/lens-core" }
 lens-modules = { path = "crates/lens-modules" }
 lens-platforms = { path = "crates/lens-platforms" }

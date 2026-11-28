@@ -6,6 +6,7 @@ mod commands;
 mod output;
 mod platforms;
 mod state;
+mod sysmon;
 
 use std::sync::Mutex;
 
@@ -24,6 +25,8 @@ fn main() -> anyhow::Result<()> {
             let (sink, rx) = tokio::sync::mpsc::unbounded_channel();
             app.manage(tokio::sync::Mutex::new(PlatformManager::new(sink)));
             platforms::spawn_forwarder(app.handle().clone(), rx);
+
+            sysmon::spawn(app.handle().clone());
 
             app.manage(Mutex::new(output::OutputManager::default()));
             output::spawn_monitor(app.handle().clone());
