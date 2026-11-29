@@ -2339,6 +2339,14 @@ Quand la source vidéo est « Scène active », chaque travail lancé (aperçu, 
 **Fichier** : `crates/lens-app/src/audio.rs`
 La liste des entrées et sorties est relue au plus toutes les 30 s (ou si un nom demandé n'y figure pas). Sous Linux, chaque relecture fait tester tous les périphériques ALSA, qui écrivent des dizaines d'erreurs sans gravité dans le terminal ; avant, ça arrivait à chaque mouvement de fader.
 
+### [APP-154] Liste des périphériques en ligne de commande
+**Fichier** : `crates/lens-app/src/audio.rs`
+`lens --list-audio-devices` écrit la liste des entrées et sorties en JSON puis s'arrête, sans ouvrir de fenêtre.
+
+### [APP-155] Liste silencieuse sous Linux
+**Fichier** : `crates/lens-app/src/audio.rs`
+Sous Linux, LENS se relance lui-même avec `--list-audio-devices` en jetant ses messages d'erreur : les dizaines de lignes « ALSA lib … » restent dans ce processus jetable au lieu de remplir le terminal. Seuls des noms courts sans caractères de contrôle sont acceptés en retour. Si ça échoue, on revient à la liste directe.
+
 ### Sécurité de la fenêtre (`tauri.conf.json` et `capabilities/default.json`)
 - **CSP stricte** : scripts et styles uniquement depuis l'application (`'self'`), aucun script en ligne, aucune ressource externe (pas de polices Google, pas de CDN, donc aucun appel réseau caché).
 - **Permissions** : la fenêtre n'a que `core:default`. Pas d'accès au système de fichiers, au shell ni au réseau depuis l'interface ; tout passe par les commandes Rust listées dans `[APP-01]`.

@@ -31,16 +31,65 @@ struct DeviceCache {
 static DEVICES: Mutex<Option<DeviceCache>> = Mutex::new(None);
 const DEVICE_TTL: std::time::Duration = std::time::Duration::from_secs(30);
 
+pub const LIST_FLAG: &str = "--list-audio-devices";
+
+// [APP-154]
+pub fn print_device_list() {
+    let inputs: Vec<String> = list_inputs().into_iter().map(|d| d.name).collect();
+    let outputs: Vec<String> = list_outputs().into_iter().map(|d| d.name).collect();
+    let json = serde_json::json!({ "inputs": inputs, "outputs": outputs });
+    println!("{json}");
+}
+
+// [APP-155]
+fn enumerate() -> (Vec<String>, Vec<String>) {
+    if cfg!(target_os = "linux")
+        && let Some(found) = enumerate_quietly()
+    {
+        return found;
+    }
+    (
+        list_inputs().into_iter().map(|d| d.name).collect(),
+        list_outputs().into_iter().map(|d| d.name).collect(),
+    )
+}
+
+fn enumerate_quietly() -> Option<(Vec<String>, Vec<String>)> {
+    let exe = std::env::current_exe().ok()?;
+    let out = std::process::Command::new(exe)
+        .arg(LIST_FLAG)
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    let names = |key: &str| -> Vec<String> {
+        v.get(key)
+            .and_then(|a| a.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|s| s.as_str())
+                    .filter(|s| s.len() <= 256 && !s.chars().any(char::is_control))
+                    .take(256)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    Some((names("inputs"), names("outputs")))
+}
+
 fn devices(force: bool) -> (Vec<String>, Vec<String>) {
     let Ok(mut cache) = DEVICES.lock() else {
         return (Vec::new(), Vec::new());
     };
     let fresh = cache.as_ref().is_some_and(|c| c.at.elapsed() < DEVICE_TTL);
     if force || !fresh {
+        let (inputs, outputs) = enumerate();
         *cache = Some(DeviceCache {
             at: std::time::Instant::now(),
-            inputs: list_inputs().into_iter().map(|d| d.name).collect(),
-            outputs: list_outputs().into_iter().map(|d| d.name).collect(),
+            inputs,
+            outputs,
         });
     }
     cache
