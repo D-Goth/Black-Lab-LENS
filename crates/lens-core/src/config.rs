@@ -60,6 +60,7 @@ impl OutputConfig {
             self.targets.push(self.service.clone());
         }
         self.servers.retain(|_, v| !v.trim().is_empty());
+        self.video_source = "scene".to_owned();
         self
     }
 }

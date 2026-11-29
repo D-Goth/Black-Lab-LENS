@@ -137,7 +137,9 @@ fn load_source(comp: &mut Compositor, src: &Source, settings: &ProgramSettings) 
             }
             Feed::Idle
         }
-        SourceKind::Text { .. } | SourceKind::Module { .. } => Feed::Idle,
+        SourceKind::Text { .. } | SourceKind::Module { .. } | SourceKind::Scene { .. } => {
+            Feed::Idle
+        }
         SourceKind::Image { path } => {
             match decode_image(Path::new(path)) {
                 Ok((w, h, px)) => {
@@ -351,16 +353,13 @@ fn run(
             }
             last_reload = Instant::now();
         }
-        let Some(scene) = collection.active_scene().cloned() else {
-            thread::sleep(frame_time);
-            continue;
-        };
-        let wanted: Vec<u32> = scene
-            .items
-            .iter()
-            .filter(|i| i.visible)
-            .map(|i| i.source)
+        let root = collection.active;
+        let items: Vec<lens_core::SceneItem> = collection
+            .visible_items(root)
+            .into_iter()
+            .cloned()
             .collect();
+        let wanted: Vec<u32> = items.iter().map(|i| i.source).collect();
         loaded.retain(|id, l| {
             wanted.contains(id)
                 && collection
@@ -390,7 +389,7 @@ fn run(
         }
 
         let overlay = crate::overlay::snapshot(stream_uptime(app));
-        for item in scene.items.iter().filter(|i| i.visible) {
+        for item in &items {
             let Some(src) = collection.source(item.source) else {
                 continue;
             };
@@ -415,7 +414,7 @@ fn run(
         let due = (elapsed.as_secs_f64() * f64::from(settings.fps)) as u64 + 1;
         if sent < due {
             let frame = comp
-                .render(&scene, &collection.sources, elapsed.as_secs_f32())
+                .render(&collection, root, elapsed.as_secs_f32())
                 .map_err(|e| e.to_string())?;
             let copies = (due - sent).min(u64::from(settings.fps.max(1)) * u64::from(MAX_CATCH_UP));
             for _ in 0..copies {

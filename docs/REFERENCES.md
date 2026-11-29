@@ -450,7 +450,7 @@ Réglages de diffusion non secrets : service, serveur, sources, résolution, ima
 
 ### [COR-19] Migration de la configuration de diffusion
 **Fichier** : `crates/lens-core/src/config.rs`
-Passe de l'ancien format (un seul champ `server`) au nouveau : une adresse par service (`servers`) et la liste des destinations cochées (`targets`). Une ancienne configuration est reprise telle quelle, rien n'est perdu (règle 5). Si aucune destination n'est cochée, le service affiché devient la destination.
+Passe de l'ancien format (un seul champ `server`) au nouveau : une adresse par service (`servers`) et la liste des destinations cochées (`targets`). Une ancienne configuration est reprise telle quelle, rien n'est perdu (règle 5). Si aucune destination n'est cochée, le service affiché devient la destination. La source vidéo est toujours la scène active : l'ancien choix « Mire de test / Écran entier » des Paramètres est retiré, ce qui est envoyé suit la scène choisie dans le Studio.
 ```rust
 pub fn normalized(mut self) -> Self {
     let legacy = self.server.trim().to_owned();
@@ -462,6 +462,8 @@ pub fn normalized(mut self) -> Self {
         self.targets.push(self.service.clone());
     }
     ...
+    self.video_source = "scene".to_owned();
+    self
 }
 ```
 
@@ -634,6 +636,17 @@ Derniers messages, du bas vers le haut, nom dans la couleur du spectateur, texte
 **Fichier** : `crates/lens-render/src/overlay.rs`
 Utilisé pour un module déchargé ou pas encore disponible (Input Display).
 
+### [RND-26] Rendu des scènes imbriquées
+**Fichier** : `crates/lens-render/src/gpu.rs`
+Chaque scène imbriquée est d'abord dessinée dans sa propre texture (taille de la sortie, fond transparent), puis cette texture sert de source à la scène parente, avec position, filtres et mode de fusion comme n'importe quelle source. Tout se fait dans un seul passage sur la carte graphique.
+```rust
+for (source, child) in scenes.nested_order(root) {
+    self.ensure_scene_target(source);
+    let draws = self.draws(child_scene, &scenes.sources, time);
+    self.pass(&mut encoder, &view, &draws, wgpu::Color::TRANSPARENT);
+}
+```
+
 ### Effets du shader (`compose.wgsl`)
 Ordre d'application : défilement, découpe en bandes, glitch, puis incrustation, correction des couleurs, look photo, look des bandes, opacité.
 - **Découpe en bandes** : les bandes se décalent (aléatoirement si « immobiles », en boucle sinon), avec espace et formes aléatoires ; le look est appliqué selon la répartition choisie.
@@ -645,6 +658,28 @@ Ordre d'application : défilement, découpe en bandes, glitch, puis incrustation
 ### [COR-39] Taille par défaut d'une source
 **Fichier** : `crates/lens-core/src/scenes.rs`
 Une capture ou une image occupe tout l'écran ; un texte, la Gamebar, le chat ou l'Input Display arrivent à une taille et une place raisonnables (Gamebar en bas, chat à droite).
+
+### [COR-40] Scène dans une scène
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Une scène peut être ajoutée comme source d'une autre (type `SourceKind::Scene`), comme dans OBS : par exemple une scène « Caméra » avec ses effets, réutilisée partout. Une seule source par scène imbriquée : la rajouter ailleurs crée une référence, donc modifier la scène « Caméra » la modifie partout. `contains_scene` refuse les boucles (une scène qui se contiendrait, directement ou par un détour) avec l'erreur `Cycle`. Supprimer une scène retire aussi ses apparitions dans les autres.
+```rust
+fn check_nesting(&self, into: u32, source: u32) -> Result<(), SceneError> {
+    if let Some(Source { kind: SourceKind::Scene { scene }, .. }) = self.source(source)
+        && self.contains_scene(*scene, into)
+    {
+        return Err(SceneError::Cycle);
+    }
+    Ok(())
+}
+```
+
+### [COR-41] `nested_order`
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Liste des scènes imbriquées visibles à dessiner avant la scène principale, les plus profondes d'abord (profondeur limitée à `MAX_NESTING` = 8). Le compositeur s'en sert pour savoir dans quel ordre préparer les images.
+
+### [COR-42] `visible_items`
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Tous les éléments visibles de la scène active, y compris ceux des scènes imbriquées : ce sont les sources à capturer. Une source masquée ou dans une scène imbriquée masquée ne démarre rien.
 
 ---
 
@@ -2476,6 +2511,32 @@ Ce qui alimente une source chargée : rien (couleur, image, texte, module), une 
 ### [APP-172] `pump_feed`
 **Fichier** : `crates/lens-app/src/program.rs`
 À chaque image du programme, envoie au compositeur la dernière image reçue si elle a changé. Pour le portail : tant que l'utilisateur n'a pas répondu, l'encadré « En attente d'autorisation » reste affiché ; en cas de refus ou d'outil manquant, le message s'affiche une seule fois dans la source.
+
+### [APP-173] Édition dans le Programme
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Calque transparent posé sur l'image du Programme. Les positions sont converties de l'écran vers le canevas logique 1920 × 1080 : la disposition est la même quelle que soit la taille de la fenêtre ou de la sortie. Un clic sélectionne la source la plus haute sous le curseur (la même que dans la liste Sources) ; clic sur le vide = aucune sélection.
+```js
+function toLogical(e) {
+  const { r, k } = stageScale();
+  return { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k };
+}
+```
+
+### [APP-174] Aimantation
+**Fichier** : `crates/lens-app/ui/scenes.js`
+En déplaçant, le bord gauche, le centre ou le bord droit de la source (et pareil en hauteur) se colle aux bords et au centre de l'écran à moins de 8 pixels écran ; une ligne bleue montre l'aimantation. Maintenir **Alt** pour la désactiver.
+
+### [APP-175] Déplacer et redimensionner
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Glisser la source la déplace ; les 8 poignées la redimensionnent. Les coins gardent les proportions (comme OBS), **Maj** les libère ; les poignées des côtés étirent dans un seul sens. Taille minimale 8 px. Pendant le geste, la transformation est envoyée au fil de l'eau (une requête à la fois, la dernière position n'est jamais perdue), le Programme suit en direct. Une source verrouillée affiche un cadre en pointillés et ne bouge pas. Flèches : 1 px, **Maj** + flèches : 10 px ; **Suppr** retire la source ; double-clic : Propriétés ; clic droit : le menu de la source.
+
+### [APP-176] Cadre et guides
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Cadre rouge autour de la source sélectionnée, et quatre guides vers les bords de l'écran avec la distance en pixels (gauche, droite, haut, bas), comme dans OBS. Un guide disparaît quand la source touche ou dépasse le bord.
+
+### [APP-177] Ajouter une scène comme source
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Menu « Ajouter une source › Scène » : liste les autres scènes. Une scène qui créerait une boucle est refusée avec un message.
 
 ### Sécurité de la fenêtre (`tauri.conf.json` et `capabilities/default.json`)
 - **CSP stricte** : scripts et styles uniquement depuis l'application (`'self'`), aucun script en ligne, aucune ressource externe (pas de polices Google, pas de CDN, donc aucun appel réseau caché).

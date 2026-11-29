@@ -1,7 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use lens_core::{
-    BlendMode, Filter, FilterKind, ScaleFilter, Scene, SceneItem, Source, SourceKind, Transform,
+    BlendMode, Filter, FilterKind, ScaleFilter, Scene, SceneCollection, SceneItem, Source,
+    SourceKind, Transform,
 };
 use lens_render::{Canvas, Compositor, RenderError, color_image};
 
@@ -41,6 +42,15 @@ fn source(id: u32, color: &str, filters: Vec<Filter>) -> Source {
             height: 4,
         },
         filters,
+    }
+}
+
+fn coll(scenes: Vec<Scene>, sources: Vec<Source>) -> SceneCollection {
+    SceneCollection {
+        scenes,
+        sources,
+        active: 1,
+        next_id: 100,
     }
 }
 
@@ -90,7 +100,7 @@ fn position_ordre_et_opacite() {
         source(1, "#ff0000", vec![]),
         source(2, "#0000ff", vec![opacity]),
     ];
-    let frame = c.render(&scene, &sources, 0.0).unwrap();
+    let frame = c.render(&coll(vec![scene], sources), 1, 0.0).unwrap();
     assert_eq!(frame.rgba.len(), 64 * 32 * 4);
     let right = px(&frame.rgba, 64, 50, 16);
     assert_eq!(&right[..3], &[255, 0, 0]);
@@ -123,11 +133,57 @@ fn masque_et_addition() {
         filters: vec![],
     };
     let sources = vec![source(1, "#800000", vec![])];
-    let frame = c.render(&scene, &sources, 0.0).unwrap();
+    let frame = c
+        .render(&coll(vec![scene.clone()], sources.clone()), 1, 0.0)
+        .unwrap();
     let p = px(&frame.rgba, 64, 5, 5);
     assert!(p[0] >= 254, "{p:?}");
     scene.items[0].visible = false;
     scene.items[1].visible = false;
-    let frame = c.render(&scene, &sources, 0.0).unwrap();
+    let frame = c.render(&coll(vec![scene], sources), 1, 0.0).unwrap();
     assert_eq!(&px(&frame.rgba, 64, 5, 5)[..3], &[0, 0, 0]);
+}
+
+#[test]
+fn scene_dans_une_scene() {
+    let Some(mut c) = compositor() else { return };
+    let (w, h, red) = color_image("#ff0000").unwrap();
+    c.upload(1, w, h, &red).unwrap();
+    let half = Transform {
+        x: 0.0,
+        y: 0.0,
+        width: 960.0,
+        height: 1080.0,
+        ..Transform::default()
+    };
+    let camera = Scene {
+        id: 2,
+        name: "Caméra".into(),
+        items: vec![item(20, 1, half, BlendMode::Normal)],
+        filters: vec![],
+    };
+    let main = Scene {
+        id: 1,
+        name: "Principale".into(),
+        items: vec![item(10, 5, Transform::default(), BlendMode::Normal)],
+        filters: vec![],
+    };
+    let nested = Source {
+        id: 5,
+        name: "Caméra".into(),
+        kind: SourceKind::Scene { scene: 2 },
+        filters: vec![],
+    };
+    let frame = c
+        .render(
+            &coll(
+                vec![main, camera],
+                vec![source(1, "#ff0000", vec![]), nested],
+            ),
+            1,
+            0.0,
+        )
+        .unwrap();
+    assert_eq!(&px(&frame.rgba, 64, 10, 16)[..3], &[255, 0, 0]);
+    assert_eq!(&px(&frame.rgba, 64, 50, 16)[..3], &[0, 0, 0]);
 }
