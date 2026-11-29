@@ -14,7 +14,8 @@ Plusieurs s'inspirent de filtres OBS en Lua publiés par **蓬莱軒 (Horaiken, 
 | Netteté | intensité |
 | Défilement | vitesse horizontale, verticale |
 | Opacité | opacité |
-| Découpe en bandes | nombre, orientation, mouvement, vitesse, décalage, formes aléatoires, graine |
+| Découpe en bandes | nombre, orientation, mouvement, vitesse, décalage, formes aléatoires, graine, **look des bandes** (un des 12 looks, appliqué à toutes les bandes, une sur deux, au hasard ou en dégradé), intensité du look, espace entre bandes |
+| Look photo | 12 looks (vintage, noir et blanc, sépia, teal & orange, cyberpunk, duotone, VHS, pastel, glacé, néon, infrarouge), intensité, grain, vignettage, délavé, température |
 | Glitch | intensité, fréquence, taille des blocs, décalage RVB, bruit, lignes de balayage, graine |
 
 ## À ajouter avec le compositeur

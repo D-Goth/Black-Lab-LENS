@@ -179,7 +179,23 @@ pub enum FilterKind {
     Opacity,
     Slices,
     Glitch,
+    Look,
 }
+
+const LOOKS: &[&str] = &[
+    "Aucun",
+    "Vintage",
+    "Noir et blanc",
+    "Sépia",
+    "Teal & orange",
+    "Cyberpunk",
+    "Duotone",
+    "VHS",
+    "Pastel",
+    "Glacé",
+    "Néon",
+    "Infrarouge",
+];
 
 pub struct FilterParam {
     pub key: &'static str,
@@ -224,7 +240,7 @@ const fn p(
 }
 
 impl FilterKind {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::ColorCorrection,
         Self::ChromaKey,
         Self::Crop,
@@ -233,6 +249,7 @@ impl FilterKind {
         Self::Opacity,
         Self::Slices,
         Self::Glitch,
+        Self::Look,
     ];
 
     pub fn label(self) -> &'static str {
@@ -245,6 +262,7 @@ impl FilterKind {
             Self::Opacity => "Opacité",
             Self::Slices => "Découpe en bandes",
             Self::Glitch => "Glitch",
+            Self::Look => "Look photo",
         }
     }
 
@@ -274,7 +292,7 @@ impl FilterKind {
             p("speed_y", "Vitesse verticale", -500.0, 500.0, 0.0),
         ];
         const OPACITY: [FilterParam; 1] = [p("opacity", "Opacité (%)", 0.0, 100.0, 100.0)];
-        const SLICES: [FilterParam; 7] = [
+        const SLICES: [FilterParam; 11] = [
             p("count", "Nombre de bandes", 1.0, 64.0, 8.0),
             c(
                 "direction",
@@ -297,6 +315,28 @@ impl FilterKind {
             p("offset", "Décalage max (px)", 0.0, 1000.0, 60.0),
             p("random", "Formes aléatoires (%)", 0.0, 100.0, 0.0),
             p("seed", "Graine aléatoire", 0.0, 9999.0, 1.0),
+            c("look", "Look des bandes", LOOKS, 0.0),
+            c(
+                "look_mode",
+                "Répartition du look",
+                &[
+                    "Toutes les bandes",
+                    "Une sur deux",
+                    "Au hasard",
+                    "En dégradé",
+                ],
+                1.0,
+            ),
+            p("look_strength", "Intensité du look (%)", 0.0, 100.0, 70.0),
+            p("gap", "Espace entre bandes (px)", 0.0, 200.0, 0.0),
+        ];
+        const LOOK: [FilterParam; 6] = [
+            c("look", "Look", LOOKS, 1.0),
+            p("strength", "Intensité (%)", 0.0, 100.0, 80.0),
+            p("grain", "Grain (%)", 0.0, 100.0, 10.0),
+            p("vignette", "Vignettage (%)", 0.0, 100.0, 20.0),
+            p("fade", "Délavé (%)", 0.0, 100.0, 0.0),
+            p("warmth", "Température", -100.0, 100.0, 0.0),
         ];
         const GLITCH: [FilterParam; 7] = [
             p("intensity", "Intensité (%)", 0.0, 100.0, 40.0),
@@ -316,6 +356,7 @@ impl FilterKind {
             Self::Opacity => &OPACITY,
             Self::Slices => &SLICES,
             Self::Glitch => &GLITCH,
+            Self::Look => &LOOK,
         }
     }
 }

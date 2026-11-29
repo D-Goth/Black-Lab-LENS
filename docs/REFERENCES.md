@@ -483,7 +483,7 @@ Chaque réglage est borné : couleur `#rrggbb`, tailles 1–8192, texte ≤ 2000
 
 ### [COR-24] `FilterKind`
 **Fichier** : `crates/lens-core/src/scenes.rs`
-Filtres disponibles : correction des couleurs, incrustation (fond vert), rogner, netteté, défilement, opacité, découpe en bandes (nombre, orientation, mouvement, vitesse, décalage, formes aléatoires) et glitch (intensité, fréquence, blocs, décalage RVB, bruit, lignes de balayage). Les deux derniers ont une « graine » : même graine = même découpe aléatoire, pour retrouver un rendu.
+Filtres disponibles : correction des couleurs, incrustation (fond vert), rogner, netteté, défilement, opacité, découpe en bandes (nombre, orientation, mouvement, vitesse, décalage, formes aléatoires) glitch (intensité, fréquence, blocs, décalage RVB, bruit, lignes de balayage) et look photo (12 ambiances façon application photo, avec grain, vignettage, délavé, température). La découpe en bandes peut aussi colorer ses bandes avec un de ces looks (toutes, une sur deux, au hasard, en dégradé). Les deux derniers ont une « graine » : même graine = même découpe aléatoire, pour retrouver un rendu.
 
 ### [COR-25] Paramètres d'un filtre
 **Fichier** : `crates/lens-core/src/scenes.rs`
