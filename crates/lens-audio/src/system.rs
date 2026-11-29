@@ -536,7 +536,7 @@ mod platform {
     }
 
     pub fn open(source: &SystemSource) -> Result<Box<dyn PcmReader>, String> {
-        let mut system = System::new();
+        let mut system = System::new().map_err(|e| e.to_string())?;
         system.refresh_processes(ProcessesToUpdate::All, true);
         let (pid, include, watch) = match source {
             SystemSource::Desktop => (std::process::id(), false, false),
@@ -576,7 +576,9 @@ mod platform {
 
     pub fn running_apps() -> Vec<RunningApp> {
         let _ = wasapi::initialize_mta();
-        let mut system = System::new();
+        let Ok(mut system) = System::new() else {
+            return Vec::new();
+        };
         system.refresh_processes(ProcessesToUpdate::All, true);
         let own = std::process::id();
         let mut pids = Vec::new();
