@@ -1,3 +1,4 @@
+mod audio_feed;
 mod capture;
 mod ffmpeg;
 mod flv;
@@ -8,6 +9,7 @@ mod rtmp;
 mod service;
 mod vault;
 
+pub use audio_feed::{AudioFeed, AudioPull, MIXER_CHANNELS, MixerAudio};
 pub use capture::{CaptureFeed, CaptureSpec, capture_args};
 pub use ffmpeg::{
     AudioSource, EncodeSettings, Encoder, FfProgress, FfmpegInfo, Sink, TargetOs, VideoSource,

@@ -3,8 +3,8 @@ use std::thread;
 use std::time::Duration;
 
 use lens_audio::{
-    Bus, ChannelRole, ChannelStrip, EngineInput, InputCapture, MixEngine, fader_to_db, list_inputs,
-    list_outputs,
+    Bus, ChannelRole, ChannelStrip, EngineInput, InputCapture, MixEngine, SystemSource,
+    fader_to_db, list_inputs, list_outputs,
 };
 use lens_core::MonitorConfig;
 use serde::Serialize;
@@ -234,8 +234,11 @@ pub fn sync(app: &AppHandle) {
         if manager.captures.iter().any(|(c, _)| *c == id) {
             continue;
         }
-        let device = (id != DEFAULT_INPUT).then_some(id.as_str());
-        match InputCapture::start(device) {
+        let started = match SystemSource::parse(&id) {
+            Some(source) => InputCapture::system(&source),
+            None => InputCapture::start((id != DEFAULT_INPUT).then_some(id.as_str())),
+        };
+        match started {
             Ok(capture) => manager.captures.push((id, capture)),
             Err(err) => manager.errors.push(err.to_string()),
         }
@@ -369,6 +372,9 @@ fn view(app: &AppHandle) -> Result<AudioView, String> {
             let name = match capture {
                 Some(c) if id == DEFAULT_INPUT => format!("Entrée par défaut ({})", c.device.name),
                 _ if id == DEFAULT_INPUT => "Entrée par défaut".to_owned(),
+                _ if SystemSource::parse(&id).is_some() => SystemSource::parse(&id)
+                    .map(|s| s.label())
+                    .unwrap_or_default(),
                 _ => id.clone(),
             };
             StripView {
@@ -382,7 +388,7 @@ fn view(app: &AppHandle) -> Result<AudioView, String> {
                     .map(|b| BusView {
                         bus: b.label(),
                         on: strip.buses().contains(*b),
-                        locked: b.is_monitor() && strip.role == ChannelRole::Microphone,
+                        locked: b.is_monitor() && strip.role.monitor_blocked(),
                     })
                     .collect(),
                 running: capture.is_some(),
@@ -471,6 +477,9 @@ pub fn audio_set_route(
 #[tauri::command]
 pub fn audio_set_role(app: AppHandle, id: String, role: String) -> Result<AudioView, String> {
     let role = ChannelRole::input_role(&role).ok_or("rôle inconnu")?;
+    if SystemSource::parse(&id).is_some() {
+        return Err("le rôle d'une entrée système est fixe".to_owned());
+    }
     update(&app, &id, |s| {
         s.set_role(role);
         Ok(())
@@ -513,6 +522,74 @@ pub fn audio_add_input(
         .add_audio_input(&name)?;
     sync(&app);
     view(&app)
+}
+
+// [APP-180]
+pub fn mixer_audio(app: &AppHandle) -> Option<lens_output::MixerAudio> {
+    let running = app
+        .try_state::<Shared>()?
+        .lock()
+        .ok()
+        .is_some_and(|m| m.engine.is_some());
+    if !running {
+        return None;
+    }
+    let app = app.clone();
+    Some(lens_output::MixerAudio(std::sync::Arc::new(
+        move || -> lens_output::AudioPull {
+            let tap = app.try_state::<Shared>().and_then(|m| {
+                m.lock()
+                    .ok()
+                    .and_then(|m| m.engine.as_ref().map(MixEngine::tap))
+            });
+            Box::new(move |out: &mut Vec<f32>| {
+                if let Some(tap) = &tap {
+                    tap.drain_into(out);
+                }
+            })
+        },
+    )))
+}
+
+// [APP-178]
+#[tauri::command]
+pub fn audio_add_system(
+    app: AppHandle,
+    state: State<'_, AppShared>,
+    exe: Option<String>,
+) -> Result<AudioView, String> {
+    let id = match exe {
+        None => SystemSource::desktop_id().to_owned(),
+        Some(raw) => SystemSource::app_id(&raw).ok_or("nom d'application invalide")?,
+    };
+    state
+        .lock()
+        .map_err(|_| "état interne indisponible".to_owned())?
+        .add_audio_input(&id)?;
+    sync(&app);
+    view(&app)
+}
+
+// [APP-179]
+#[derive(Debug, Serialize)]
+pub struct AppView {
+    exe: String,
+    name: String,
+}
+
+#[tauri::command]
+pub async fn audio_running_apps() -> Result<Vec<AppView>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        lens_audio::running_apps()
+            .into_iter()
+            .map(|a| AppView {
+                exe: a.exe,
+                name: a.name,
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 // [APP-61]

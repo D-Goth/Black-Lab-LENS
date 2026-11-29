@@ -71,6 +71,7 @@ pub enum VideoSource {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AudioSource {
     Microphone(Option<String>),
+    Mixer(crate::audio_feed::MixerAudio),
     Tone,
     Silence,
 }
@@ -108,6 +109,7 @@ pub struct EncodeSettings {
     pub software: String,
     pub preview: Option<String>,
     pub preview_fps: u32,
+    pub audio_url: Option<String>,
 }
 
 // [OUT-23]
@@ -242,12 +244,64 @@ pub fn build_args(s: &EncodeSettings, sink: &Sink, os: TargetOs) -> Vec<String> 
             let device = format!("audio={name}");
             push(&mut a, &["-f", "dshow", "-i", &device]);
         }
-        (AudioSource::Microphone(None), TargetOs::Windows) | (AudioSource::Silence, _) => {
+        (AudioSource::Mixer(_), _) if s.audio_url.is_some() => {
+            let url = s.audio_url.as_deref().unwrap_or_default();
+            let channels = if matches!(sink, Sink::File(_)) {
+                "6"
+            } else {
+                "2"
+            };
+            push(
+                &mut a,
+                &[
+                    "-thread_queue_size",
+                    "1024",
+                    "-f",
+                    "f32le",
+                    "-ar",
+                    "48000",
+                    "-ac",
+                    channels,
+                    "-i",
+                    url,
+                ],
+            );
+        }
+        (AudioSource::Microphone(None), TargetOs::Windows)
+        | (AudioSource::Silence, _)
+        | (AudioSource::Mixer(_), _) => {
             push(&mut a, &["-re", "-f", "lavfi", "-i", silence]);
         }
     }
 
-    push(&mut a, &["-map", "0:v:0", "-map", "1:a:0"]);
+    let tracks = matches!(s.audio, AudioSource::Mixer(_))
+        && s.audio_url.is_some()
+        && matches!(sink, Sink::File(_));
+    if tracks {
+        push(
+            &mut a,
+            &[
+                "-filter_complex",
+                "[1:a]asplit=3[s0][s1][s2];[s0]pan=stereo|c0=c0|c1=c1[a0];[s1]pan=stereo|c0=c2|c1=c3[a1];[s2]pan=stereo|c0=c4|c1=c5[a2]",
+                "-map",
+                "0:v:0",
+                "-map",
+                "[a0]",
+                "-map",
+                "[a1]",
+                "-map",
+                "[a2]",
+                "-metadata:s:a:0",
+                "title=Mix complet",
+                "-metadata:s:a:1",
+                "title=Micros seuls",
+                "-metadata:s:a:2",
+                "title=Sans les micros",
+            ],
+        );
+    } else {
+        push(&mut a, &["-map", "0:v:0", "-map", "1:a:0"]);
+    }
 
     let scale = format!("scale={}:{}:flags=bicubic", s.width, s.height);
     let filter = if s.encoder == Encoder::Vaapi {
@@ -498,6 +552,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn melangeur_et_pistes_separees() {
+        let mut s = settings();
+        s.audio = AudioSource::Mixer(crate::audio_feed::MixerAudio(std::sync::Arc::new(|| {
+            Box::new(|_: &mut Vec<f32>| {})
+        })));
+        s.audio_url = Some("tcp://127.0.0.1:7000".to_owned());
+        let stream = build_args(&s, &Sink::Pipe, TargetOs::Linux).join(" ");
+        assert!(stream.contains("-f f32le -ar 48000 -ac 2 -i tcp://127.0.0.1:7000"));
+        assert!(stream.contains("-map 0:v:0 -map 1:a:0"));
+        let rec = build_args(&s, &Sink::File("/tmp/a.mkv".into()), TargetOs::Linux).join(" ");
+        assert!(rec.contains("-ac 6 -i tcp://127.0.0.1:7000"));
+        assert!(rec.contains("-map [a0] -map [a1] -map [a2]"));
+        assert!(rec.contains("title=Micros seuls"));
+        s.audio_url = None;
+        let fallback = build_args(&s, &Sink::Pipe, TargetOs::Linux).join(" ");
+        assert!(fallback.contains("anullsrc"));
+    }
+
+    #[test]
     fn apercu_en_sortie_secondaire_et_seul() {
         let mut s = settings();
         s.preview = Some("tcp://127.0.0.1:5000".to_owned());
@@ -525,6 +598,7 @@ mod tests {
             software: String::new(),
             preview: None,
             preview_fps: 10,
+            audio_url: None,
         }
     }
 
