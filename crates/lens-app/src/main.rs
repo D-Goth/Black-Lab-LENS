@@ -7,6 +7,7 @@ mod commands;
 mod journal;
 mod output;
 mod platforms;
+mod scenes;
 mod state;
 mod sysmon;
 
@@ -73,6 +74,9 @@ fn main() -> anyhow::Result<()> {
             output::output_start_stream,
             output::output_open_journals,
             output::output_preview,
+            scenes::scenes_catalog,
+            scenes::scenes_state,
+            scenes::scenes_apply,
             output::output_stop_stream,
             output::output_start_record,
             output::output_stop_record
