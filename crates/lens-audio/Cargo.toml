@@ -11,5 +11,12 @@ cpal.workspace = true
 ebur128.workspace = true
 thiserror.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+sysinfo.workspace = true
+wasapi = "0.28"
+
 [lints]
 workspace = true

@@ -342,3 +342,4 @@ details.panel > summary h2 { margin: 0; }
 .snap-line { position: absolute; background: #5bc0ff; pointer-events: none; }
 .snap-line.v { top: 0; bottom: 0; width: 1px; }
 .snap-line.h { left: 0; right: 0; height: 1px; }
+.app-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 220px; overflow: auto; }

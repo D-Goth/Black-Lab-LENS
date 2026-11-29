@@ -317,6 +317,7 @@ fn encode_settings(
         software: format!("Black-Lab LENS {}", env!("CARGO_PKG_VERSION")),
         preview: None,
         preview_fps: c.preview_fps,
+        audio_url: None,
     }
 }
 
@@ -585,7 +586,12 @@ pub async fn output_start_stream(app: AppHandle) -> Result<OutputView, String> {
             .ffmpeg
             .clone()
             .ok_or_else(|| lens_output::OutputError::FfmpegMissing.to_string())?;
-        let settings = encode_settings(&c, &m.encoders, Some(&ffmpeg));
+        let mut settings = encode_settings(&c, &m.encoders, Some(&ffmpeg));
+        if c.audio_source == "mic"
+            && let Some(mixer) = crate::audio::mixer_audio(&job_app)
+        {
+            settings.audio = AudioSource::Mixer(mixer);
+        }
         if let Some(p) = m.preview.take() {
             p.stop();
         }
@@ -671,7 +677,12 @@ pub async fn output_start_record(app: AppHandle) -> Result<OutputView, String> {
             .ffmpeg
             .clone()
             .ok_or_else(|| lens_output::OutputError::FfmpegMissing.to_string())?;
-        let settings = encode_settings(&c, &m.encoders, Some(&ffmpeg));
+        let mut settings = encode_settings(&c, &m.encoders, Some(&ffmpeg));
+        if c.audio_source == "mic"
+            && let Some(mixer) = crate::audio::mixer_audio(&job_app)
+        {
+            settings.audio = AudioSource::Mixer(mixer);
+        }
         if let Some(p) = m.preview.take() {
             p.stop();
         }

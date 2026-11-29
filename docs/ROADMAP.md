@@ -51,7 +51,8 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] Audio actif seulement si Mélangeur ou Moniteur visuel est chargé
 - [ ] Testé avec un vrai micro (Kubuntu et Windows)
 - [x] Moteur temps réel : mélange des entrées vers les bus, sortie A1 vers le casque, rééchantillonnage (#17)
-- [ ] Entrées virtuelles (son du bureau, d'une application, BLAST via Aura)
+- [x] Entrées virtuelles : son du PC, son d'une application (BLAST via Aura : à venir)
+- [x] Stream et enregistrement alimentés par le mélangeur ; enregistrement en 3 pistes (mix, micros seuls, sans micros)
 - [x] Choix du rôle d'une entrée (Micro / Ligne) (#19)
 - [ ] Moniteur visuel : spectre et goniomètre
 

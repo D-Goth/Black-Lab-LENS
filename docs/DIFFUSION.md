@@ -99,3 +99,23 @@ Plasma 6 démarre par défaut en Wayland, qui interdit la capture d'écran class
 L'autorisation est redemandée à chaque ouverture de la source (rien n'est mémorisé). Si tu refuses, ou si GStreamer manque, la source affiche le message correspondant.
 
 La source vidéo par défaut des nouvelles configurations est maintenant « Scène active (compositeur) ».
+
+## Son : le mélangeur LENS
+
+Avec la source audio **Mélangeur LENS** (Paramètres › Diffusion), le stream reçoit le bus **B1** et l'enregistrement le bus **B2**. Si les modules audio sont déchargés, LENS revient au micro par défaut, capté directement par FFmpeg.
+
+### Entrées « Son du PC »
+
+Dans le mélangeur, **Ajouter une entrée** propose :
+
+- **Son du PC (tout)** : tout ce que l'ordinateur joue. Sous Windows, LENS s'exclut lui-même (ton écoute A1 ne revient pas dans le stream).
+- **Une application…** : choisis dans la liste des applis qui jouent du son, ou indique son exécutable (**Parcourir…**) si elle n'est pas lancée : LENS l'attend.
+
+Exemple : 1) Son du PC, que tu coupes quand tu utilises les autres ; 2) le jeu ; 3) Spotify, foobar2000 ou BLAST. Chaque tranche a son volume et son bouton Muet. Ces entrées ne vont jamais dans le casque via LENS (tu les entends déjà).
+
+- **Windows** : Windows 10 version 2004 ou plus récent.
+- **Linux (Kubuntu)** : il faut `parec` et `pactl` (`sudo apt install pulseaudio-utils`). Pour une appli, LENS crée une sortie virtuelle « LENS-<nom> » le temps de la capture ; elle disparaît à la fermeture de l'entrée. Ce que tu écoutes via A1 est aussi entendu par « Son du PC » sous Linux : pour l'écoute, préfère un casque sur une autre sortie.
+
+### Enregistrement en pistes séparées
+
+Le fichier MKV contient trois pistes audio : **Mix complet**, **Micros seuls**, **Sans les micros**. Si une alerte a couvert ta voix, remonte la piste « Micros seuls » au montage (Kdenlive, DaVinci Resolve, Shotcut… lisent les pistes séparément).

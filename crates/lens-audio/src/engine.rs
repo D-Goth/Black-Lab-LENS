@@ -1,12 +1,13 @@
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::AudioError;
 use crate::devices::OutputPlayback;
 use crate::meter::{LevelReading, SharedLevels, block_levels};
-use crate::mixer::{Bus, ChannelStrip, mix_block};
+use crate::mixer::{Bus, ChannelRole, ChannelStrip, mix_block, mix_where};
 use crate::resample::{ENGINE_CHANNELS, ENGINE_RATE};
 use crate::ring::SampleRing;
 
@@ -15,6 +16,55 @@ pub const BLOCK_SAMPLES: usize = BLOCK_FRAMES * ENGINE_CHANNELS;
 const TICK: Duration = Duration::from_millis(10);
 pub const PREFILL_SAMPLES: usize = BLOCK_SAMPLES * 3;
 const MAX_BUFFERED_SAMPLES: usize = BLOCK_SAMPLES * 12;
+
+pub const TAP_CHANNELS: usize = 8;
+const TAP_CAPACITY: usize = BLOCK_FRAMES * 100 * TAP_CHANNELS;
+
+// [AUD-53]
+#[derive(Default)]
+pub struct AudioTap {
+    queue: Mutex<VecDeque<f32>>,
+}
+
+impl AudioTap {
+    fn push(&self, frames: &[f32]) {
+        if let Ok(mut q) = self.queue.lock() {
+            q.extend(frames.iter().copied());
+            if q.len() > TAP_CAPACITY {
+                let excess = q.len() - TAP_CAPACITY;
+                let excess = (excess.div_ceil(TAP_CHANNELS) * TAP_CHANNELS).min(q.len());
+                q.drain(..excess);
+            }
+        }
+    }
+
+    pub fn drain_into(&self, out: &mut Vec<f32>) {
+        if let Ok(mut q) = self.queue.lock() {
+            let n = q.len() - q.len() % TAP_CHANNELS;
+            out.extend(q.drain(..n));
+        }
+    }
+}
+
+pub fn interleave_tap(stream: &[f32], record: &[f32], mics: &[f32], out: &mut Vec<f32>) {
+    out.clear();
+    let at = |v: &[f32], i: usize| v.get(i).copied().unwrap_or(0.0);
+    for f in 0..BLOCK_FRAMES {
+        let (l, r) = (f * 2, f * 2 + 1);
+        out.extend_from_slice(&[
+            at(stream, l),
+            at(stream, r),
+            at(record, l),
+            at(record, r),
+            at(mics, l),
+            at(mics, r),
+            at(record, l) - at(mics, l),
+            at(record, r) - at(mics, r),
+        ]);
+    }
+}
+
+type Taps = Arc<Mutex<Vec<Weak<AudioTap>>>>;
 
 // [AUD-38]
 #[derive(Clone)]
@@ -35,6 +85,7 @@ pub struct MixEngine {
     bus_levels: Arc<[SharedLevels; 4]>,
     monitor_ring: Arc<SampleRing>,
     monitor: Option<OutputPlayback>,
+    taps: Taps,
     stop: Arc<AtomicBool>,
     worker: Option<thread::JoinHandle<()>>,
 }
@@ -45,14 +96,16 @@ impl MixEngine {
         let bus_levels: Arc<[SharedLevels; 4]> = Arc::new(Default::default());
         let monitor_ring = Arc::new(SampleRing::new(ENGINE_RATE as usize));
         let stop = Arc::new(AtomicBool::new(false));
+        let taps: Taps = Arc::default();
         let worker = {
+            let taps = taps.clone();
             let routing = routing.clone();
             let bus_levels = bus_levels.clone();
             let monitor_ring = monitor_ring.clone();
             let stop = stop.clone();
             thread::Builder::new()
                 .name("lens-audio-mix".to_owned())
-                .spawn(move || run(&routing, &bus_levels, &monitor_ring, &stop))
+                .spawn(move || run(&routing, &bus_levels, &monitor_ring, &taps, &stop))
                 .map_err(|e| AudioError::Device(e.to_string()))?
         };
         Ok(Self {
@@ -60,6 +113,7 @@ impl MixEngine {
             bus_levels,
             monitor_ring,
             monitor: None,
+            taps,
             stop,
             worker: Some(worker),
         })
@@ -82,6 +136,16 @@ impl MixEngine {
         self.monitor_ring.trim_to(0);
         self.monitor = Some(OutputPlayback::start(name, self.monitor_ring.clone())?);
         Ok(())
+    }
+
+    // [AUD-54]
+    pub fn tap(&self) -> Arc<AudioTap> {
+        let tap = Arc::new(AudioTap::default());
+        if let Ok(mut list) = self.taps.lock() {
+            list.retain(|t| t.strong_count() > 0);
+            list.push(Arc::downgrade(&tap));
+        }
+        tap
     }
 
     pub fn monitor_device(&self) -> Option<&str> {
@@ -109,8 +173,11 @@ fn run(
     routing: &Mutex<Routing>,
     bus_levels: &[SharedLevels; 4],
     monitor_ring: &SampleRing,
+    taps: &Mutex<Vec<Weak<AudioTap>>>,
     stop: &AtomicBool,
 ) {
+    let mut mics: Vec<f32> = Vec::new();
+    let mut tap_block: Vec<f32> = Vec::with_capacity(BLOCK_FRAMES * TAP_CHANNELS);
     let mut buffers: Vec<Vec<f32>> = Vec::new();
     let mut strips: Vec<ChannelStrip> = Vec::new();
     let mut outputs: [Vec<f32>; 4] = Default::default();
@@ -155,6 +222,28 @@ fn run(
             let (peak, rms) = block_levels(out);
             bus_levels[bus.index()].record(peak, rms);
         }
+        let live: Vec<Arc<AudioTap>> = taps
+            .lock()
+            .map(|l| l.iter().filter_map(Weak::upgrade).collect())
+            .unwrap_or_default();
+        if !live.is_empty() {
+            mix_where(
+                &strips,
+                &views,
+                Bus::B2,
+                |r| r == ChannelRole::Microphone,
+                &mut mics,
+            );
+            interleave_tap(
+                &outputs[Bus::B1.index()],
+                &outputs[Bus::B2.index()],
+                &mics,
+                &mut tap_block,
+            );
+            for tap in &live {
+                tap.push(&tap_block);
+            }
+        }
         let a1 = &outputs[Bus::A1.index()];
         if a1.is_empty() {
             monitor_ring.push(&[0.0; BLOCK_SAMPLES]);
@@ -170,6 +259,22 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pistes_du_robinet() {
+        let stream = vec![0.1f32; BLOCK_SAMPLES];
+        let record = vec![0.5f32; BLOCK_SAMPLES];
+        let mics = vec![0.2f32; BLOCK_SAMPLES];
+        let mut out = Vec::new();
+        interleave_tap(&stream, &record, &mics, &mut out);
+        assert_eq!(out.len(), BLOCK_FRAMES * TAP_CHANNELS);
+        assert_eq!(&out[..8], &[0.1, 0.1, 0.5, 0.5, 0.2, 0.2, 0.3, 0.3]);
+        let tap = AudioTap::default();
+        tap.push(&out);
+        let mut drained = Vec::new();
+        tap.drain_into(&mut drained);
+        assert_eq!(drained.len(), out.len());
+    }
     use crate::mixer::ChannelRole;
 
     #[test]

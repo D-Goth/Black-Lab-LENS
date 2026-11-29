@@ -65,8 +65,8 @@ pub fn list_outputs() -> Vec<DeviceInfo> {
 
 // [AUD-25]
 pub struct InputCapture {
-    stop: Option<mpsc::Sender<()>>,
-    worker: Option<thread::JoinHandle<()>>,
+    pub(crate) stop: Option<mpsc::Sender<()>>,
+    pub(crate) worker: Option<thread::JoinHandle<()>>,
     pub levels: Arc<SharedLevels>,
     pub loudness: Arc<Loudness>,
     pub ring: Arc<SampleRing>,

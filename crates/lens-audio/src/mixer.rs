@@ -101,6 +101,11 @@ impl ChannelRole {
         }
     }
 
+    // [AUD-51]
+    pub fn monitor_blocked(self) -> bool {
+        matches!(self, Self::Microphone | Self::Desktop | Self::Application)
+    }
+
     pub fn key(self) -> &'static str {
         match self {
             Self::Microphone => "mic",
@@ -126,7 +131,9 @@ impl ChannelStrip {
     // [AUD-18]
     pub fn new(id: impl Into<String>, role: ChannelRole) -> Self {
         let buses = match role {
-            ChannelRole::Microphone => BusSet::of(&[Bus::B1, Bus::B2]),
+            ChannelRole::Microphone | ChannelRole::Desktop | ChannelRole::Application => {
+                BusSet::of(&[Bus::B1, Bus::B2])
+            }
             _ => BusSet::of(&[Bus::A1, Bus::B1, Bus::B2]),
         };
         Self {
@@ -147,7 +154,7 @@ impl ChannelStrip {
     }
 
     fn allowed(role: ChannelRole, set: BusSet) -> BusSet {
-        if role == ChannelRole::Microphone {
+        if role.monitor_blocked() {
             set.with(Bus::A1, false).with(Bus::A2, false)
         } else {
             set
@@ -168,6 +175,9 @@ impl ChannelStrip {
     pub fn set_route(&mut self, bus: Bus, on: bool) -> Result<(), AudioError> {
         if on && bus.is_monitor() && self.role == ChannelRole::Microphone {
             return Err(AudioError::MicMonitorBlocked);
+        }
+        if on && bus.is_monitor() && self.role.monitor_blocked() {
+            return Err(AudioError::SystemMonitorBlocked);
         }
         self.buses = self.buses.with(bus, on);
         Ok(())
@@ -206,9 +216,55 @@ pub fn mix_block(strips: &[ChannelStrip], inputs: &[&[f32]], outputs: &mut [Vec<
     }
 }
 
+// [AUD-52]
+pub fn mix_where(
+    strips: &[ChannelStrip],
+    inputs: &[&[f32]],
+    bus: Bus,
+    keep: impl Fn(ChannelRole) -> bool,
+    out: &mut Vec<f32>,
+) {
+    let len = inputs.iter().map(|i| i.len()).max().unwrap_or(0);
+    out.clear();
+    out.resize(len, 0.0);
+    for (strip, input) in strips.iter().zip(inputs) {
+        let gain = strip.gain();
+        if gain == 0.0
+            || !keep(strip.role)
+            || !ChannelStrip::allowed(strip.role, strip.buses).contains(bus)
+        {
+            continue;
+        }
+        for (o, s) in out.iter_mut().zip(input.iter()) {
+            *o += s * gain;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn piste_micros_separee() {
+        let mic = ChannelStrip::new("micro", ChannelRole::Microphone);
+        let pc = ChannelStrip::new("pc", ChannelRole::Desktop);
+        assert!(!pc.buses().contains(Bus::A1));
+        let mut pc_bad = pc.clone();
+        assert!(pc_bad.set_route(Bus::A1, true).is_err());
+        let a = [0.5f32; 4];
+        let b = [0.25f32; 4];
+        let mut out = Vec::new();
+        mix_where(
+            &[mic, pc],
+            &[&a, &b],
+            Bus::B2,
+            |r| r == ChannelRole::Microphone,
+            &mut out,
+        );
+        let g = db_to_gain(fader_to_db(crate::dsp::FADER_UNITY));
+        assert!((out[0] - 0.5 * g).abs() < 1e-6);
+    }
 
     #[test]
     fn ligne_ecoutable_et_retour_micro_securise() {
@@ -255,7 +311,7 @@ mod tests {
             false,
             BusSet::of(&[Bus::B1]).bits(),
         );
-        let desk = ChannelStrip::new("bureau", ChannelRole::Desktop).restore(
+        let desk = ChannelStrip::new("platine", ChannelRole::Line).restore(
             crate::FADER_UNITY,
             false,
             BusSet::of(&[Bus::A1, Bus::B1]).bits(),

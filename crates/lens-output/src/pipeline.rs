@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use crate::OutputError;
-use crate::ffmpeg::{EncodeSettings, FfProgress, Sink, TargetOs, build_args, command};
+use crate::audio_feed::AudioFeed;
+use crate::ffmpeg::{AudioSource, EncodeSettings, FfProgress, Sink, TargetOs, build_args, command};
 use crate::flv::FlvReader;
 use crate::hub::TagHub;
 use crate::preview::PreviewServer;
@@ -108,6 +109,8 @@ impl FrameSink {
     }
 }
 
+type Servers = (Option<PreviewServer>, Option<AudioFeed>);
+
 pub struct OutputJob {
     child: Arc<Mutex<Child>>,
     stdin: Option<ChildStdin>,
@@ -117,6 +120,20 @@ pub struct OutputJob {
     started: Instant,
     threads: Vec<JoinHandle<()>>,
     preview: Option<PreviewServer>,
+    audio: Option<AudioFeed>,
+}
+
+// [OUT-64]
+fn audio_feed(settings: &EncodeSettings, sink: &Sink) -> Option<AudioFeed> {
+    let AudioSource::Mixer(mixer) = &settings.audio else {
+        return None;
+    };
+    let channels = match sink {
+        Sink::File(_) => vec![2, 3, 4, 5, 6, 7],
+        Sink::Pipe => vec![0, 1],
+        Sink::PreviewOnly => return None,
+    };
+    AudioFeed::start((mixer.0)(), channels).ok()
 }
 
 impl OutputJob {
@@ -124,10 +141,12 @@ impl OutputJob {
         ffmpeg: &Path,
         settings: &EncodeSettings,
         sink: &Sink,
-    ) -> Result<(Child, Arc<Shared>, Option<PreviewServer>), OutputError> {
+    ) -> Result<(Child, Arc<Shared>, Servers), OutputError> {
         let preview = PreviewServer::start().ok();
+        let audio = audio_feed(settings, sink);
         let mut settings = settings.clone();
         settings.preview = preview.as_ref().map(|p| p.url().to_owned());
+        settings.audio_url = audio.as_ref().map(|a| a.url().to_owned());
         let args = build_args(&settings, sink, TargetOs::current());
         let child = command(ffmpeg)
             .args(&args)
@@ -143,7 +162,7 @@ impl OutputJob {
                 std::io::ErrorKind::NotFound => OutputError::FfmpegMissing,
                 _ => OutputError::Ffmpeg(e.to_string()),
             })?;
-        Ok((child, Arc::new(Shared::default()), preview))
+        Ok((child, Arc::new(Shared::default()), (preview, audio)))
     }
 
     fn stderr_thread(child: &mut Child, shared: Arc<Shared>) -> Option<JoinHandle<()>> {
@@ -200,7 +219,7 @@ impl OutputJob {
                 "aucun service de diffusion choisi".to_owned(),
             ));
         }
-        let (mut child, shared, preview) = Self::spawn(ffmpeg, settings, &Sink::Pipe)?;
+        let (mut child, shared, (preview, audio)) = Self::spawn(ffmpeg, settings, &Sink::Pipe)?;
         let stdout = child
             .stdout
             .take()
@@ -252,6 +271,7 @@ impl OutputJob {
             started: Instant::now(),
             threads,
             preview,
+            audio,
         })
     }
 
@@ -261,7 +281,7 @@ impl OutputJob {
         settings: &EncodeSettings,
         path: &Path,
     ) -> Result<Self, OutputError> {
-        let (mut child, shared, preview) =
+        let (mut child, shared, (preview, audio)) =
             Self::spawn(ffmpeg, settings, &Sink::File(path.to_path_buf()))?;
         let stdin = child.stdin.take();
         let mut threads: Vec<JoinHandle<()>> = Self::stderr_thread(&mut child, shared.clone())
@@ -281,12 +301,14 @@ impl OutputJob {
             started: Instant::now(),
             threads,
             preview,
+            audio,
         })
     }
 
     // [OUT-53]
     pub fn start_preview(ffmpeg: &Path, settings: &EncodeSettings) -> Result<Self, OutputError> {
-        let (mut child, shared, preview) = Self::spawn(ffmpeg, settings, &Sink::PreviewOnly)?;
+        let (mut child, shared, (preview, audio)) =
+            Self::spawn(ffmpeg, settings, &Sink::PreviewOnly)?;
         if preview.is_none() {
             let _ = child.kill();
             return Err(OutputError::Ffmpeg("aperçu indisponible".to_owned()));
@@ -309,6 +331,7 @@ impl OutputJob {
             started: Instant::now(),
             threads,
             preview,
+            audio,
         })
     }
 
@@ -370,6 +393,7 @@ impl OutputJob {
         if let Some(frames) = self.frames.take() {
             frames.close();
         }
+        self.audio.take();
         if let Some(mut stdin) = self.stdin.take() {
             let _ = stdin.write_all(b"q\n");
             let _ = stdin.flush();

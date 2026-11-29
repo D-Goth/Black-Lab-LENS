@@ -12,7 +12,7 @@ use serde::Serialize;
 use crate::catalog::{BuiltinModule, CATALOG, CatalogEntry, category_label};
 
 pub const DEFAULT_INPUT: &str = "defaut";
-const MAX_DEVICE_NAME: usize = 128;
+const MAX_DEVICE_NAME: usize = 160;
 const MAX_EXTRA_INPUTS: usize = 7;
 
 // [APP-06]
@@ -142,7 +142,11 @@ impl AppState {
             .get(id)
             .cloned()
             .unwrap_or_default();
-        let role = ChannelRole::input_role(&saved.role).unwrap_or(ChannelRole::Microphone);
+        let role = match lens_audio::SystemSource::parse(id) {
+            Some(lens_audio::SystemSource::Desktop) => ChannelRole::Desktop,
+            Some(lens_audio::SystemSource::App(_)) => ChannelRole::Application,
+            None => ChannelRole::input_role(&saved.role).unwrap_or(ChannelRole::Microphone),
+        };
         ChannelStrip::new(id, role).restore(saved.fader, saved.muted, saved.buses)
     }
 

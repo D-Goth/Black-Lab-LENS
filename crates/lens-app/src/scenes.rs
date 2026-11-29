@@ -101,14 +101,15 @@ pub async fn pick_file(app: tauri::AppHandle, kind: String) -> Result<Option<Str
                 "mp4", "mkv", "webm", "mov", "avi", "mp3", "wav", "ogg", "flac", "gif",
             ],
         ),
+        "exe" if cfg!(windows) => ("Applications", &["exe"]),
+        "exe" => ("Applications", &[]),
         _ => return Err("type de fichier inconnu".to_owned()),
     };
-    let picked = app
-        .dialog()
-        .file()
-        .set_title("Choisir un fichier")
-        .add_filter(label, ext)
-        .blocking_pick_file();
+    let mut dialog = app.dialog().file().set_title("Choisir un fichier");
+    if !ext.is_empty() {
+        dialog = dialog.add_filter(label, ext);
+    }
+    let picked = dialog.blocking_pick_file();
     let Some(path) = picked else {
         return Ok(None);
     };

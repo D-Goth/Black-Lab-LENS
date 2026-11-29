@@ -377,6 +377,14 @@ function meterPercent(db) {
 
 // [APP-116]
 function roleButton(s) {
+  if (s.role === "desktop" || s.role === "app") {
+    const what = s.role === "desktop" ? "Son du PC" : "Application";
+    return el("span", {
+      class: s.running ? "kind real role" : "kind role",
+      text: what,
+      title: "Déjà dans tes enceintes : jamais renvoyé en écoute (A1/A2), pour éviter l'écho.",
+    });
+  }
   const line = s.role === "line";
   const label = line ? "Ligne" : "Micro";
   return el("button", {
@@ -443,12 +451,23 @@ function renderMixer(v) {
   const used = new Set(v.strips.map((s) => s.id));
   const free = v.devices.filter((d) => !used.has(d));
   const children = [...strips];
-  if (free.length) {
-    const select = el("select", { "aria-label": "Ajouter une entrée audio" }, free.map((d) => el("option", { value: d, text: d })));
+  if (v.active) {
+    const options = [];
+    if (free.length) options.push(el("optgroup", { label: "Micros et entrées" }, free.map((d) => el("option", { value: d, text: d }))));
+    const system = [];
+    if (!used.has("systeme:bureau")) system.push(el("option", { value: "@desktop", text: "Son du PC (tout)" }));
+    system.push(el("option", { value: "@app", text: "Une application…" }));
+    options.push(el("optgroup", { label: "Son du PC" }, system));
+    const select = el("select", { "aria-label": "Ajouter une entrée audio" }, options);
+    const add = async () => {
+      if (select.value === "@desktop") renderMixer(await call("audio_add_system", { exe: null }));
+      else if (select.value === "@app") openAppPicker();
+      else renderMixer(await call("audio_add_input", { name: select.value }));
+    };
     children.push(el("div", { class: "strip add" }, [
       el("strong", { text: "Ajouter une entrée" }),
       select,
-      el("button", { type: "button", class: "btn", text: "Ajouter", onclick: async () => renderMixer(await call("audio_add_input", { name: select.value })) }),
+      el("button", { type: "button", class: "btn", text: "Ajouter", onclick: add }),
     ]));
   }
   children.push(masterBlock(v));
@@ -456,6 +475,32 @@ function renderMixer(v) {
     children.push(el("p", { class: "muted audio-error", text: v.errors.join(" · ") }));
   }
   mixer.replaceChildren(...children);
+}
+
+// [APP-181]
+async function openAppPicker() {
+  const body = el("div", { class: "dialog-body" }, [el("p", { class: "muted small", text: "Recherche des applications qui jouent du son…" })]);
+  openDialog("Capter le son d'une application", body);
+  const choose = async (exe) => {
+    const v = await call("audio_add_system", { exe });
+    if (v) { closeDialog(); renderMixer(v); }
+  };
+  const apps = (await call("audio_running_apps")) || [];
+  const list = apps.length
+    ? el("div", { class: "app-list" }, apps.map((a) => el("button", { type: "button", class: "btn", text: a.name === a.exe ? a.name : `${a.name} (${a.exe})`, onclick: () => choose(a.exe) })))
+    : el("p", { class: "muted small", text: "Aucune application ne joue de son en ce moment. Lance-la, ou choisis son exécutable." });
+  const manual = el("input", { type: "text", maxlength: "128", placeholder: "ex. spotify.exe, foobar2000, blast", "aria-label": "Nom de l'exécutable" });
+  const browse = el("button", { type: "button", class: "btn", text: "Parcourir…", onclick: async () => {
+    const path = await call("pick_file", { kind: "exe" });
+    if (path) manual.value = path;
+  } });
+  const ok = el("button", { type: "button", class: "btn primary", text: "Ajouter", onclick: () => { if (manual.value.trim()) choose(manual.value.trim()); } });
+  body.replaceChildren(
+    el("p", { class: "muted small", text: "Seul le son de l'application choisie arrive dans cette tranche. Si elle n'est pas lancée, LENS l'attend et la capte dès qu'elle démarre." }),
+    list,
+    el("label", { class: "field" }, [el("span", { text: "Ou par son exécutable" }), el("div", { class: "inline" }, [manual, browse])]),
+    el("div", { class: "inline end" }, [ok]),
+  );
 }
 
 // [APP-122]
@@ -560,7 +605,7 @@ function renderOutput(v) {
   fillSelect("out-encoder", [["auto", "Automatique (meilleur disponible)"], ...v.encoders.map((e) => [e.key, e.label])],
     v.encoders.some((e) => e.key === s.encoder) ? s.encoder : "auto");
   document.getElementById("out-vkbps").value = s.video_kbps;
-  fillSelect("out-audio", [["mic", "Micro par défaut"], ["tone", "Bip de test (440 Hz)"], ["none", "Aucun son"]], s.audio_source);
+  fillSelect("out-audio", [["mic", "Mélangeur LENS (B1 au stream, B2 à l'enregistrement)"], ["tone", "Bip de test (440 Hz)"], ["none", "Aucun son"]], s.audio_source);
   fillSelect("out-akbps", v.audio_kbps.map((k) => [k, String(k)]), s.audio_kbps);
   document.getElementById("out-recdir").value = s.record_dir;
   document.getElementById("out-ffmpeg").value = s.ffmpeg_path;

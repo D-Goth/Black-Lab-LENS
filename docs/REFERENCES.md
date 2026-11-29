@@ -444,6 +444,59 @@ Cadence fixe de 10 ms calée sur une échéance (pas de dérive si un tour prend
 **Fichier** : `crates/lens-audio/src/ring.rs`
 On attend 30 ms d'avance avant de lire ; après un manque, on attend à nouveau 30 ms. Les cartes son livrent par paquets irréguliers : sans cette avance, le casque entendait des trous de 10 ms (mesuré : 20 trous en 4 s avant, aucun en 11 s après).
 
+### [AUD-44] `SystemSource`
+**Fichier** : `crates/lens-audio/src/system.rs`
+Entrée « système » du mélangeur : **Son du PC** (tout ce que l'ordinateur joue) ou **une application** désignée par le nom de son exécutable. Identifiants dans la config : `systeme:bureau` et `systeme:app:<exécutable>`. On garde le nom de l'exécutable et pas un numéro de processus : l'entrée retrouve l'appli après un redémarrage de celle-ci ou du PC.
+```rust
+pub enum SystemSource { Desktop, App(String) }
+```
+
+### [AUD-45] `exe_name` et `same_exe`
+**Fichier** : `crates/lens-audio/src/system.rs`
+Un chemin choisi avec « Parcourir… » est réduit au nom du fichier (`C:\…\Spotify.exe` → `Spotify.exe`). La comparaison ignore la casse et l'extension `.exe` : `spotify` et `Spotify.exe` désignent la même appli, sous Windows comme sous Linux.
+
+### [AUD-46] `running_apps`
+**Fichier** : `crates/lens-audio/src/system.rs`
+Applications qui ont un flux audio ouvert. Windows : sessions audio de chaque sortie (WASAPI), reliées à leur processus. Linux : flux de lecture de PipeWire/PulseAudio (`pactl -f json list sink-inputs`). LENS lui-même est exclu.
+
+### [AUD-47] `InputCapture::system`
+**Fichier** : `crates/lens-audio/src/system.rs`
+Même interface qu'une entrée micro (anneau d'échantillons, vumètre, LUFS) : le reste du mélangeur ne voit pas la différence. Un fil lit le son en 48 kHz stéréo ; si l'appli n'est pas lancée ou se ferme, il réessaie chaque seconde, sans erreur affichée.
+
+### [AUD-48] Linux : son du PC
+**Fichier** : `crates/lens-audio/src/system.rs`
+`parec` (paquet `pulseaudio-utils`, présent avec PipeWire) lit le « moniteur » de la sortie par défaut, c'est-à-dire ce que tu entends.
+```rust
+"--device", "@DEFAULT_MONITOR@", "--format=float32le", "--rate=48000", "--channels=2"
+```
+
+### [AUD-49] Linux : son d'une application
+**Fichier** : `crates/lens-audio/src/system.rs`
+PipeWire ne sait pas isoler une appli sans aide. LENS crée une sortie virtuelle `lens_app_<nom>` (null-sink), la renvoie vers tes enceintes (loopback : tu continues d'entendre l'appli), puis toutes les 2 s déplace les flux de l'appli vers cette sortie et capte son moniteur. Fermer l'entrée ou LENS retire la sortie virtuelle ; les flux reviennent seuls sur la sortie par défaut. Une sortie laissée par un plantage est nettoyée au lancement suivant.
+
+### [AUD-50] Windows : capture par processus
+**Fichier** : `crates/lens-audio/src/system.rs`
+Windows 10 (2004) et 11 savent capter le son d'un processus et de ses enfants (« process loopback », crate `wasapi`). Pour une appli, LENS prend le processus racine qui porte ce nom. Pour **Son du PC**, il capte tout **sauf LENS** : ce que tu écoutes dans le casque via LENS ne revient pas dans le stream.
+
+### [AUD-51] Pas de retour en écoute pour le son du PC
+**Fichier** : `crates/lens-audio/src/mixer.rs`
+Son du PC et applications sont déjà dans tes enceintes : les envoyer aussi sur A1/A2 doublerait le son, et sous Linux créerait un larsen (la sortie captée rejouerait sa propre capture). Comme le micro, ces entrées sont bloquées sur A1/A2 ; elles partent par défaut sur B1 et B2.
+
+### [AUD-52] `mix_where`
+**Fichier** : `crates/lens-audio/src/mixer.rs`
+Mélange d'un seul bus en ne gardant que certains rôles. Sert à fabriquer la piste « micros seuls » de l'enregistrement.
+
+### [AUD-53] `AudioTap` (robinet de sortie)
+**Fichier** : `crates/lens-audio/src/engine.rs`
+Toutes les 10 ms, le moteur écrit 8 canaux entrelacés dans chaque robinet ouvert : B1 (stream), B2 (enregistrement), micros seuls de B2, B2 sans les micros. Chaque diffusion ou enregistrement a son propre robinet ; un robinet abandonné est oublié tout seul. Plafond : 1 s, au-delà les plus anciens échantillons partent.
+```rust
+[b1_l, b1_r, b2_l, b2_r, micros_l, micros_r, b2_l - micros_l, b2_r - micros_r]
+```
+
+### [AUD-54] `MixEngine::tap`
+**Fichier** : `crates/lens-audio/src/engine.rs`
+Ouvre un robinet. Tant qu'aucun n'est ouvert, le moteur ne calcule pas les pistes en plus.
+
 ### [COR-18] `OutputConfig`
 **Fichier** : `crates/lens-core/src/config.rs`
 Réglages de diffusion non secrets : service, serveur, sources, résolution, images/s, encodeur, débits, dossier d'enregistrement, chemin de FFmpeg. Par défaut : Twitch, 1920×1080, 60 i/s, 6 000 kb/s, encodeur automatique, AAC 160 kb/s.
@@ -967,6 +1020,29 @@ Lit les images de ce FFmpeg et garde la dernière. Supprimer la source arrête F
 Même lecture que `start`, mais à partir d'une commande déjà préparée par l'appelant (programme et entrée standard au choix). Sert à la capture Wayland, où c'est GStreamer qui produit les images.
 ```rust
 pub fn spawn(mut cmd: Command, width: u32, height: u32) -> Result<Self, OutputError>
+```
+
+### [OUT-60] `MixerAudio`
+**Fichier** : `crates/lens-output/src/audio_feed.rs`
+Source audio « mélangeur LENS » : une fabrique qui ouvre un robinet (`[AUD-53]`) par diffusion ou enregistrement. `lens-output` ne dépend pas de `lens-audio` : il reçoit juste une fonction qui lui donne des échantillons.
+
+### [OUT-61] `select_channels`
+**Fichier** : `crates/lens-output/src/audio_feed.rs`
+Garde les canaux utiles des 8 du robinet : 0-1 pour le stream (B1), 2 à 7 pour l'enregistrement (trois pistes stéréo).
+
+### [OUT-62] `pacing`
+**Fichier** : `crates/lens-output/src/audio_feed.rs`
+Si le mélangeur se tait (module déchargé, moteur redémarré), on envoie du silence pour que FFmpeg reste à l'heure et que la vidéo ne se bloque pas. S'il prend plus de 200 ms d'avance, le surplus est jeté.
+
+### [OUT-63] `AudioFeed`
+**Fichier** : `crates/lens-output/src/audio_feed.rs`
+Petit serveur local (127.0.0.1, port libre) auquel FFmpeg se connecte pour lire le son en `f32le` 48 kHz. Il s'arrête avant FFmpeg à la fin : FFmpeg voit la fin du son et ferme proprement le fichier.
+
+### [OUT-64] Pistes séparées à l'enregistrement
+**Fichier** : `crates/lens-output/src/pipeline.rs` et `ffmpeg.rs`
+L'enregistrement MKV contient trois pistes audio nommées : **Mix complet** (B2), **Micros seuls**, **Sans les micros**. Au montage, on peut remonter ou remplacer la voix là où une alerte la couvrait. Le stream, lui, n'a qu'une piste (B1).
+```text
+[1:a]asplit=3[s0][s1][s2];[s0]pan=stereo|c0=c0|c1=c1[a0];[s1]pan=stereo|c0=c2|c1=c3[a1];[s2]pan=stereo|c0=c4|c1=c5[a2]
 ```
 
 ### [OUT-45] `StreamTarget`
@@ -2515,6 +2591,22 @@ Ce qui alimente une source chargée : rien (couleur, image, texte, module), une 
 ### [APP-172] `pump_feed`
 **Fichier** : `crates/lens-app/src/program.rs`
 À chaque image du programme, envoie au compositeur la dernière image reçue si elle a changé. Pour le portail : tant que l'utilisateur n'a pas répondu, l'encadré « En attente d'autorisation » reste affiché ; en cas de refus ou d'outil manquant, le message s'affiche une seule fois dans la source.
+
+### [APP-178] Commande `audio_add_system`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Ajoute « Son du PC » (sans argument) ou une application (nom ou chemin d'exécutable, réduit au nom).
+
+### [APP-179] Commande `audio_running_apps`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Liste les applis qui jouent du son, pour la fenêtre de choix.
+
+### [APP-180] `mixer_audio`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Si le mélangeur tourne, le stream et l'enregistrement prennent leur son dans le mélangeur LENS (B1 et B2). Sinon, comme avant, FFmpeg capte directement le micro par défaut.
+
+### [APP-181] Fenêtre « Capter le son d'une application »
+**Fichier** : `crates/lens-app/ui/app.js`
+Liste des applis qui jouent du son, plus un champ « par son exécutable » avec **Parcourir…** pour une appli pas encore lancée.
 
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`
