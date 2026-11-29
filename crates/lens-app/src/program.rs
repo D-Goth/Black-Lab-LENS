@@ -13,6 +13,7 @@ use lens_render::{
 };
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::portal::{PortalSlot, PortalState};
 use crate::state::AppState;
 
 type AppShared = Mutex<AppState>;
@@ -73,9 +74,16 @@ impl Program {
     }
 }
 
+// [APP-171]
+enum Feed {
+    Idle,
+    Capture(CaptureFeed),
+    Portal { slot: PortalSlot, notified: bool },
+}
+
 struct Loaded {
     key: String,
-    feed: Option<CaptureFeed>,
+    feed: Feed,
     last_count: u64,
 }
 
@@ -121,19 +129,15 @@ fn placeholder(comp: &mut Compositor, src: &Source, detail: &str) {
 }
 
 // [APP-150]
-fn load_source(
-    comp: &mut Compositor,
-    src: &Source,
-    settings: &ProgramSettings,
-) -> Option<CaptureFeed> {
+fn load_source(comp: &mut Compositor, src: &Source, settings: &ProgramSettings) -> Feed {
     match &src.kind {
         SourceKind::Color { color, .. } => {
             if let Some((w, h, px)) = color_image(color) {
                 let _ = comp.upload(src.id, w, h, &px);
             }
-            None
+            Feed::Idle
         }
-        SourceKind::Text { .. } | SourceKind::Module { .. } => None,
+        SourceKind::Text { .. } | SourceKind::Module { .. } => Feed::Idle,
         SourceKind::Image { path } => {
             match decode_image(Path::new(path)) {
                 Ok((w, h, px)) => {
@@ -141,18 +145,24 @@ fn load_source(
                 }
                 Err(_) => placeholder(comp, src, "Image à choisir : Propriétés › Parcourir…"),
             }
-            None
+            Feed::Idle
         }
         SourceKind::Screen { .. } | SourceKind::Window { .. } if wayland() => {
             placeholder(
                 comp,
                 src,
-                "Wayland : capture pas encore prise en charge. Ouvre une session « Plasma (X11) » en attendant.",
+                "En attente d'autorisation : choisis l'écran dans la fenêtre du système",
             );
-            None
+            let window = matches!(src.kind, SourceKind::Window { .. });
+            Feed::Portal {
+                slot: crate::portal::request(window, settings.width, settings.height, settings.fps),
+                notified: false,
+            }
         }
         kind => {
-            let spec = capture_spec(kind)?;
+            let Some(spec) = capture_spec(kind) else {
+                return Feed::Idle;
+            };
             let (w, h) = (settings.width, settings.height);
             let Some(args) = capture_args(
                 &spec,
@@ -168,17 +178,56 @@ fn load_source(
                     src,
                     "Source non prise en charge ici : vérifie ses propriétés",
                 );
-                return None;
+                return Feed::Idle;
             };
-            let feed = CaptureFeed::start(&settings.ffmpeg, &args, w, h).ok();
-            if feed.is_none() {
-                placeholder(
-                    comp,
-                    src,
-                    "Capture impossible : vérifie les propriétés de la source",
-                );
+            match CaptureFeed::start(&settings.ffmpeg, &args, w, h) {
+                Ok(feed) => Feed::Capture(feed),
+                Err(_) => {
+                    placeholder(
+                        comp,
+                        src,
+                        "Capture impossible : vérifie les propriétés de la source",
+                    );
+                    Feed::Idle
+                }
             }
-            feed
+        }
+    }
+}
+
+// [APP-172]
+fn pump_feed(comp: &mut Compositor, id: u32, l: &mut Loaded, collection: &SceneCollection) {
+    match &mut l.feed {
+        Feed::Idle => {}
+        Feed::Capture(feed) => {
+            if let Some((count, frame)) = feed.frame()
+                && count != l.last_count
+            {
+                l.last_count = count;
+                let _ = comp.upload(id, feed.width, feed.height, &frame);
+            }
+        }
+        Feed::Portal { slot, notified } => {
+            let Ok(state) = slot.lock() else {
+                return;
+            };
+            match &*state {
+                PortalState::Waiting => {}
+                PortalState::Ready(cap) => {
+                    if let Some((count, frame)) = cap.feed.frame()
+                        && count != l.last_count
+                    {
+                        l.last_count = count;
+                        let _ = comp.upload(id, cap.feed.width, cap.feed.height, &frame);
+                    }
+                }
+                PortalState::Failed(message) => {
+                    if !*notified && let Some(src) = collection.source(id) {
+                        placeholder(comp, src, message);
+                        *notified = true;
+                    }
+                }
+            }
         }
     }
 }
@@ -337,13 +386,7 @@ fn run(
             );
         }
         for (id, l) in &mut loaded {
-            if let Some(feed) = &l.feed
-                && let Some((count, frame)) = feed.frame()
-                && count != l.last_count
-            {
-                l.last_count = count;
-                let _ = comp.upload(*id, feed.width, feed.height, &frame);
-            }
+            pump_feed(&mut comp, *id, l, &collection);
         }
 
         let overlay = crate::overlay::snapshot(stream_uptime(app));

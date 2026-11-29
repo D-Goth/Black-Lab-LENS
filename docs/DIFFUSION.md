@@ -64,7 +64,7 @@ LENS envoie une image clé toutes les 2 secondes, en débit constant (exigé par
 ## Limites de cette version
 
 - **Écran entier sous Windows** : avec FFmpeg 6 ou plus (la version gyan.dev convient), LENS capture l'écran par la carte graphique (`ddagrab`), comme OBS. Avec un FFmpeg plus ancien, il revient à `gdigrab`, plus lent : 1080p60 peut alors être instable.
-- **Écran entier sous Kubuntu** : la capture passe par X11. Sous **Wayland** (le mode par défaut de Plasma 6), l'image sera noire ou refusée : utilise la mire de test pour l'instant. La capture Wayland (portail PipeWire) est prévue.
+- **Écran entier sous Kubuntu** : sous X11, la capture passe par `x11grab` ; sous **Wayland** (le mode par défaut de Plasma 6), elle passe par le portail du bureau et PipeWire (voir plus bas).
 - GPU de la Status Bar : seulement les cartes NVIDIA pour l'instant (« — » sinon).
 
 ## Journal de diffusion
@@ -79,6 +79,15 @@ Seules les sources visibles de la scène active sont capturées. Pas encore : te
 
 ### Kubuntu sous Wayland
 
-Plasma 6 démarre par défaut en Wayland, qui interdit la capture d'écran classique : la source « Capture d'écran » affiche alors un message au lieu d'une image noire. En attendant la capture par le portail du bureau, choisis **Plasma (X11)** sur l'écran de connexion.
+Plasma 6 démarre par défaut en Wayland, qui interdit la capture d'écran classique. LENS passe alors par le portail du bureau :
+
+1. Installe GStreamer (une fois) :
+   ```sh
+   sudo apt install gstreamer1.0-tools gstreamer1.0-pipewire
+   ```
+2. Ajoute une source « Capture d'écran » (ou « Capture de fenêtre ») et rends-la visible dans la scène active, programme lancé (aperçu ou diffusion).
+3. Plasma ouvre sa fenêtre « Partage d'écran » : choisis l'écran ou la fenêtre, puis **Partager**. La source affiche « En attente d'autorisation » jusque-là.
+
+L'autorisation est redemandée à chaque ouverture de la source (rien n'est mémorisé). Si tu refuses, ou si GStreamer manque, la source affiche le message correspondant.
 
 La source vidéo par défaut des nouvelles configurations est maintenant « Scène active (compositeur) ».

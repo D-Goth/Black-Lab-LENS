@@ -923,6 +923,13 @@ Un petit FFmpeg par source, qui décode et redimensionne à la définition de so
 **Fichier** : `crates/lens-output/src/capture.rs`
 Lit les images de ce FFmpeg et garde la dernière. Supprimer la source arrête FFmpeg.
 
+### [OUT-59] `CaptureFeed::spawn`
+**Fichier** : `crates/lens-output/src/capture.rs`
+Même lecture que `start`, mais à partir d'une commande déjà préparée par l'appelant (programme et entrée standard au choix). Sert à la capture Wayland, où c'est GStreamer qui produit les images.
+```rust
+pub fn spawn(mut cmd: Command, width: u32, height: u32) -> Result<Self, OutputError>
+```
+
 ### [OUT-45] `StreamTarget`
 **Fichier** : `crates/lens-output/src/pipeline.rs`
 Une destination : un nom affiché, une adresse RTMP(S) et sa clé.
@@ -2419,7 +2426,7 @@ Sous Linux, LENS se relance lui-même avec `--list-audio-devices` en jetant ses 
 
 ### [APP-163] Session Wayland
 **Fichier** : `crates/lens-app/src/program.rs`
-Sous Wayland (KDE Plasma 6, GNOME récents), `x11grab` ne voit qu'un écran noir avec le curseur : la sécurité de Wayland interdit de lire l'écran sans passer par le « portail » du bureau. LENS le détecte et affiche un message au lieu d'une image noire. La capture via le portail (PipeWire) viendra dans une étape dédiée.
+Sous Wayland (KDE Plasma 6, GNOME récents), `x11grab` ne voit qu'un écran noir avec le curseur : la sécurité de Wayland interdit de lire l'écran sans passer par le « portail » du bureau. LENS le détecte et passe alors par le portail (`[APP-167]` à `[APP-172]`) pour les sources Capture d'écran et Capture de fenêtre.
 
 ### [APP-164] Image d'attente
 **Fichier** : `crates/lens-app/src/program.rs`
@@ -2432,6 +2439,43 @@ Ouvre la fenêtre « Ouvrir un fichier » du système (plugin officiel Tauri), f
 ### [APP-166] Bouton « Parcourir… »
 **Fichier** : `crates/lens-app/ui/scenes.js`
 À côté du champ chemin des sources Image et Média ; le chemin reste modifiable à la main.
+
+### [APP-167] `PortalState`
+**Fichier** : `crates/lens-app/src/portal.rs`
+État d'une demande de capture Wayland : en attente de la réponse de l'utilisateur, prête, ou refusée (avec le message à afficher dans la source).
+```rust
+pub enum PortalState { Waiting, Ready(PortalCapture), Failed(String) }
+```
+
+### [APP-168] `PortalCapture`
+**Fichier** : `crates/lens-app/src/portal.rs`
+Une capture accordée : le flux d'images lu depuis GStreamer et la session du portail. Tant que la structure vit, la session reste ouverte ; la supprimer (source masquée, retirée, changement de scène) arrête GStreamer et le partage.
+```rust
+pub struct PortalCapture { pub feed: CaptureFeed, _session: Session<Screencast> }
+```
+
+### [APP-169] `gst_args`
+**Fichier** : `crates/lens-app/src/portal.rs`
+Arguments de `gst-launch-1.0` : `pipewiresrc` lit le flux PipeWire reçu sur l'entrée standard (`fd=0`), le convertit en RGBA à la taille et à la cadence du programme, puis l'écrit sur la sortie standard (`fdsink fd=1`). C'est le même format brut que les captures FFmpeg, donc `CaptureFeed` le lit sans changement. GStreamer est utilisé ici parce que FFmpeg ne sait pas lire PipeWire sur les versions livrées par Ubuntu.
+```rust
+"pipewiresrc", "fd=0", &format!("path={node}"), …, "fdsink", "fd=1", "sync=false"
+```
+
+### [APP-170] `request`
+**Fichier** : `crates/lens-app/src/portal.rs`
+Demande la capture au portail `org.freedesktop.portal.ScreenCast` (crate `ashpd`) dans un fil séparé : la fenêtre de choix du système peut rester ouverte longtemps sans bloquer le rendu. Étapes : créer une session, choisir écran ou fenêtre (curseur inclus), démarrer, récupérer le numéro du flux PipeWire, ouvrir le descripteur PipeWire et le donner à GStreamer comme entrée standard (`Stdio::from(fd)`, sans `unsafe`). Rien n'est mémorisé : chaque ouverture de la source redemande l'autorisation, l'utilisateur garde la main.
+```rust
+let fd = proxy.open_pipe_wire_remote(&session, Default::default()).await?;
+cmd.args(gst_args(node, width, height, fps)).stdin(Stdio::from(fd));
+```
+
+### [APP-171] `Feed`
+**Fichier** : `crates/lens-app/src/program.rs`
+Ce qui alimente une source chargée : rien (couleur, image, texte, module), une capture FFmpeg, ou une demande au portail Wayland.
+
+### [APP-172] `pump_feed`
+**Fichier** : `crates/lens-app/src/program.rs`
+À chaque image du programme, envoie au compositeur la dernière image reçue si elle a changé. Pour le portail : tant que l'utilisateur n'a pas répondu, l'encadré « En attente d'autorisation » reste affiché ; en cas de refus ou d'outil manquant, le message s'affiche une seule fois dans la source.
 
 ### Sécurité de la fenêtre (`tauri.conf.json` et `capabilities/default.json`)
 - **CSP stricte** : scripts et styles uniquement depuis l'application (`'self'`), aucun script en ligne, aucune ressource externe (pas de polices Google, pas de CDN, donc aucun appel réseau caché).
