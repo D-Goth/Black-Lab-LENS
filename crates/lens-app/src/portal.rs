@@ -20,6 +20,7 @@ pub struct PortalCapture {
 }
 
 // [APP-169]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn gst_args(node: u32, width: u32, height: u32, fps: u32) -> Vec<String> {
     let caps = format!(
         "video/x-raw,format=RGBA,width={width},height={height},framerate={}/1",
