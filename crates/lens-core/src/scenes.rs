@@ -96,6 +96,26 @@ impl SourceKind {
         })
     }
 
+    // [COR-39]
+    pub fn default_transform(&self) -> Transform {
+        let at = |x: f32, y: f32, width: f32, height: f32| Transform {
+            x,
+            y,
+            width,
+            height,
+            ..Transform::default()
+        };
+        match self {
+            Self::Text { .. } => at(100.0, 100.0, 800.0, 160.0),
+            Self::Module { module } => match module.as_str() {
+                "gamebar" => at(40.0, 990.0, 1840.0, 72.0),
+                "chat-overlay" => at(1300.0, 280.0, 580.0, 760.0),
+                _ => at(60.0, 720.0, 600.0, 300.0),
+            },
+            _ => Transform::default(),
+        }
+    }
+
     pub fn label(&self) -> &'static str {
         match self {
             Self::Screen { .. } => "Capture d'écran",
@@ -801,12 +821,18 @@ impl SceneCollection {
     }
 
     fn new_item(&mut self, source: u32) -> SceneItem {
+        let transform = self
+            .sources
+            .iter()
+            .find(|s| s.id == source)
+            .map(|s| s.kind.default_transform())
+            .unwrap_or_default();
         SceneItem {
             id: self.new_id(),
             source,
             visible: true,
             locked: false,
-            transform: Transform::default(),
+            transform,
             blend: BlendMode::Normal,
             scale_filter: ScaleFilter::Auto,
         }

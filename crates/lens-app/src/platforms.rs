@@ -194,6 +194,7 @@ pub fn spawn_forwarder(app: AppHandle, mut rx: mpsc::UnboundedReceiver<PlatformE
                 })
                 .unwrap_or(false);
             if allowed {
+                crate::overlay::record(&event);
                 let _ = app.emit(EVENT_CHANNEL, &event);
             }
         }

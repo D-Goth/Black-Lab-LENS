@@ -7,7 +7,10 @@ use std::time::{Duration, Instant};
 
 use lens_core::{SceneCollection, Source, SourceKind};
 use lens_output::{CaptureFeed, CaptureSpec, FrameSink, TargetOs, capture_args};
-use lens_render::{Canvas, Compositor, color_image, decode_image};
+use lens_render::{
+    Canvas, Canvas2D, Compositor, color_image, decode_image, parse_hex_color, render_chat,
+    render_gamebar, render_notice, render_text,
+};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::state::AppState;
@@ -117,6 +120,7 @@ fn load_source(
             }
             None
         }
+        SourceKind::Text { .. } | SourceKind::Module { .. } => None,
         SourceKind::Image { path } => {
             if let Ok((w, h, px)) = decode_image(Path::new(path)) {
                 let _ = comp.upload(src.id, w, h, &px);
@@ -140,6 +144,89 @@ fn load_source(
     }
 }
 
+fn module_loaded(app: &AppHandle, id: &str) -> bool {
+    app.try_state::<AppShared>()
+        .and_then(|s| s.lock().ok().map(|s| s.is_loaded(id)))
+        .unwrap_or(false)
+}
+
+fn stream_uptime(app: &AppHandle) -> Option<u64> {
+    crate::output::stream_uptime(app)
+}
+
+// [APP-161]
+fn dynamic_key(
+    app: &AppHandle,
+    kind: &SourceKind,
+    size: (u32, u32),
+    overlay: &(u64, lens_render::OverlayData),
+) -> Option<String> {
+    let (w, h) = size;
+    let (version, data) = overlay;
+    match kind {
+        SourceKind::Text { .. } => Some(format!("{kind:?}|{w}x{h}")),
+        SourceKind::Module { module } => Some(format!(
+            "{module}|{w}x{h}|{version}|{}|{:?}|{}",
+            data.time,
+            data.uptime_s,
+            module_loaded(app, module_catalog_id(module))
+        )),
+        _ => None,
+    }
+}
+
+fn draw_dynamic(
+    app: &AppHandle,
+    kind: &SourceKind,
+    size: (u32, u32),
+    data: &lens_render::OverlayData,
+    scale: f32,
+) -> Option<Canvas2D> {
+    let (w, h) = size;
+    match kind {
+        SourceKind::Text { text, size, color } => {
+            let rgb = parse_hex_color(color).unwrap_or([255, 255, 255]);
+            Some(render_text(w, h, text, *size as f32 * scale, rgb))
+        }
+        SourceKind::Module { module } => {
+            if !module_loaded(app, module_catalog_id(module)) {
+                return Some(render_notice(
+                    w,
+                    h,
+                    module_label(module),
+                    "Module déchargé : à charger dans le Catalogue",
+                ));
+            }
+            Some(match module.as_str() {
+                "gamebar" => render_gamebar(w, h, data),
+                "chat-overlay" => render_chat(w, h, data),
+                _ => render_notice(
+                    w,
+                    h,
+                    "Input Display",
+                    "Bientôt : clavier, souris et manettes",
+                ),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn module_catalog_id(module: &str) -> &str {
+    match module {
+        "chat-overlay" => "chat",
+        other => other,
+    }
+}
+
+fn module_label(module: &str) -> &'static str {
+    match module {
+        "gamebar" => "Gamebar",
+        "chat-overlay" => "Chat à l'écran",
+        _ => "Input Display",
+    }
+}
+
 // [APP-151]
 fn run(
     app: &AppHandle,
@@ -157,6 +244,7 @@ fn run(
     let mut collection = scenes(app).unwrap_or_default();
     let mut last_reload = Instant::now();
     let mut sent: u64 = 0;
+    let mut drawn: HashMap<u32, String> = HashMap::new();
 
     loop {
         let open: Vec<FrameSink> = match sinks.lock() {
@@ -218,6 +306,28 @@ fn run(
                 let _ = comp.upload(*id, feed.width, feed.height, &frame);
             }
         }
+
+        let overlay = crate::overlay::snapshot(stream_uptime(app));
+        for item in scene.items.iter().filter(|i| i.visible) {
+            let Some(src) = collection.source(item.source) else {
+                continue;
+            };
+            let scale = settings.width as f32 / lens_core::CANVAS_W;
+            let w = ((item.transform.width * scale).round() as u32).clamp(1, 4096);
+            let h = ((item.transform.height * scale).round() as u32).clamp(1, 4096);
+            let Some(key) = dynamic_key(app, &src.kind, (w, h), &overlay) else {
+                continue;
+            };
+            if drawn.get(&item.source) == Some(&key) {
+                continue;
+            }
+            let Some(canvas) = draw_dynamic(app, &src.kind, (w, h), &overlay.1, scale) else {
+                continue;
+            };
+            let _ = comp.upload(item.source, canvas.width, canvas.height, &canvas.rgba);
+            drawn.insert(item.source, key);
+        }
+        drawn.retain(|id, _| loaded.contains_key(id));
 
         let elapsed = started.elapsed();
         let due = (elapsed.as_secs_f64() * f64::from(settings.fps)) as u64 + 1;

@@ -784,6 +784,7 @@ async function main() {
     applyState(await call("set_glass", { enabled: !ui.state.glass }));
   });
 
+  call("set_utc_offset", { minutes: -new Date().getTimezoneOffset() });
   renderStudioDemo();
   initPlatforms();
   initTwitchTools();

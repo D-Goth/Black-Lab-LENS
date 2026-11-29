@@ -771,6 +771,13 @@ fn feed_program(
     }
 }
 
+// [APP-162]
+pub fn stream_uptime(app: &AppHandle) -> Option<u64> {
+    let shared = app.try_state::<Shared>()?;
+    let m = shared.try_lock().ok()?;
+    m.stream.as_ref().map(|s| s.snapshot().uptime_s)
+}
+
 // [APP-127]
 pub fn spawn_preview(app: AppHandle) {
     let _ = thread::Builder::new()

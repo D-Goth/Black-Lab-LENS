@@ -6,6 +6,7 @@ mod catalog;
 mod commands;
 mod journal;
 mod output;
+mod overlay;
 mod platforms;
 mod program;
 mod scenes;
@@ -79,6 +80,7 @@ fn main() -> anyhow::Result<()> {
             scenes::scenes_catalog,
             scenes::scenes_state,
             scenes::scenes_apply,
+            overlay::set_utc_offset,
             output::output_stop_stream,
             output::output_start_record,
             output::output_stop_record

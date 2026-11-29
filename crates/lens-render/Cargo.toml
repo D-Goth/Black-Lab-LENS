@@ -11,6 +11,7 @@ lens-core.workspace = true
 thiserror.workspace = true
 wgpu.workspace = true
 pollster.workspace = true
+fontdue.workspace = true
 image.workspace = true
 
 [lints]

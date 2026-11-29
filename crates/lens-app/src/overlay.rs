@@ -1,0 +1,165 @@
+use std::collections::VecDeque;
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use lens_platforms::PlatformEvent;
+use lens_render::{ChatLine, OverlayData, parse_hex_color};
+
+const MAX_CHAT: usize = 30;
+const MAX_ACTIVITY: usize = 10;
+const DAYS: [&str; 7] = ["jeu.", "ven.", "sam.", "dim.", "lun.", "mar.", "mer."];
+const MONTHS: [&str; 12] = [
+    "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.",
+    "déc.",
+];
+
+// [APP-156]
+#[derive(Default)]
+struct OverlayState {
+    live: bool,
+    viewers: Option<u64>,
+    followers: Option<u64>,
+    activity: VecDeque<String>,
+    chat: VecDeque<ChatLine>,
+    version: u64,
+    offset_min: i32,
+}
+
+static STATE: Mutex<Option<OverlayState>> = Mutex::new(None);
+
+fn with<T>(f: impl FnOnce(&mut OverlayState) -> T) -> Option<T> {
+    let mut guard = STATE.lock().ok()?;
+    Some(f(guard.get_or_insert_with(OverlayState::default)))
+}
+
+fn push<T>(list: &mut VecDeque<T>, item: T, max: usize) {
+    list.push_front(item);
+    list.truncate(max);
+}
+
+// [APP-157]
+pub fn record(event: &PlatformEvent) {
+    with(|s| {
+        match event {
+            PlatformEvent::Chat {
+                user, text, color, ..
+            } => {
+                let rgb = color
+                    .as_deref()
+                    .and_then(parse_hex_color)
+                    .unwrap_or([180, 190, 255]);
+                push(
+                    &mut s.chat,
+                    ChatLine {
+                        user: user.as_str().to_owned(),
+                        color: rgb,
+                        text: text.as_str().to_owned(),
+                    },
+                    MAX_CHAT,
+                );
+            }
+            PlatformEvent::Follow { user, .. } => push(
+                &mut s.activity,
+                format!("Nouveau follower : {}", user.as_str()),
+                MAX_ACTIVITY,
+            ),
+            PlatformEvent::Subscribe { user, .. } => push(
+                &mut s.activity,
+                format!("Abonnement : {}", user.as_str()),
+                MAX_ACTIVITY,
+            ),
+            PlatformEvent::Raid { from, viewers, .. } => push(
+                &mut s.activity,
+                format!("Raid de {} ({viewers})", from.as_str()),
+                MAX_ACTIVITY,
+            ),
+            PlatformEvent::Live { live, .. } => s.live = *live,
+            PlatformEvent::Stats {
+                live,
+                viewers,
+                followers,
+                ..
+            } => {
+                s.live = *live;
+                s.viewers = *viewers;
+                s.followers = *followers;
+            }
+            PlatformEvent::Status { .. } => return,
+        }
+        s.version += 1;
+    });
+}
+
+// [APP-158]
+#[tauri::command]
+pub fn set_utc_offset(minutes: i32) -> Result<(), String> {
+    if !(-840..=840).contains(&minutes) {
+        return Err("décalage horaire invalide".to_owned());
+    }
+    with(|s| s.offset_min = minutes);
+    Ok(())
+}
+
+// [APP-159]
+pub fn local_clock(unix_s: i64, offset_min: i32) -> (String, String) {
+    let t = unix_s + i64::from(offset_min) * 60;
+    let days = t.div_euclid(86_400);
+    let secs = t.rem_euclid(86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let weekday = DAYS[days.rem_euclid(7) as usize];
+    let date = format!("{weekday} {day} {}", MONTHS[(month - 1) as usize]);
+    let time = format!("{:02}:{:02}", secs / 3600, (secs / 60) % 60);
+    (date, time)
+}
+
+// [APP-160]
+pub fn snapshot(uptime_s: Option<u64>) -> (u64, OverlayData) {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    with(|s| {
+        let (date, time) = local_clock(now, s.offset_min);
+        (
+            s.version,
+            OverlayData {
+                live: s.live || uptime_s.is_some(),
+                uptime_s,
+                viewers: s.viewers,
+                followers: s.followers,
+                activity: s.activity.iter().cloned().collect(),
+                chat: s.chat.iter().cloned().collect(),
+                date,
+                time,
+            },
+        )
+    })
+    .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn horloge_locale_en_francais() {
+        let (date, time) = local_clock(1_795_927_500, 60);
+        assert_eq!(date, "dim. 29 nov.");
+        assert_eq!(time, "05:45");
+        let (date, _) = local_clock(0, 0);
+        assert_eq!(date, "jeu. 1 janv.");
+    }
+
+    #[test]
+    fn decalage_borne() {
+        assert!(set_utc_offset(900).is_err());
+        assert!(set_utc_offset(60).is_ok());
+    }
+}

@@ -7,7 +7,8 @@ pub use config::{
     PlatformsConfig, StripConfig, TwitchConfig, UserConfig, is_valid_client_id,
 };
 pub use scenes::{
-    BlendMode, Filter, FilterKind, FilterParam, Order, ScaleFilter, Scene, SceneCollection,
-    SceneError, SceneItem, SceneOp, Source, SourceKind, Transform, TransformAction,
+    BlendMode, CANVAS_H, CANVAS_W, Filter, FilterKind, FilterParam, Order, ScaleFilter, Scene,
+    SceneCollection, SceneError, SceneItem, SceneOp, Source, SourceKind, Transform,
+    TransformAction,
 };
 pub use text::{ExternalText, MAX_MESSAGE_CHARS, MAX_TITLE_CHARS, MAX_USERNAME_CHARS};
