@@ -27,6 +27,7 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let config_path = app.path().app_config_dir()?.join("config.json");
             app.manage(Mutex::new(AppState::init(Some(config_path))));
@@ -84,6 +85,7 @@ fn main() -> anyhow::Result<()> {
             scenes::scenes_catalog,
             scenes::scenes_state,
             scenes::scenes_apply,
+            scenes::pick_file,
             overlay::set_utc_offset,
             output::output_stop_stream,
             output::output_start_record,

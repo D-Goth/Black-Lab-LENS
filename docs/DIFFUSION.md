@@ -76,3 +76,9 @@ Chaque stream écrit un fichier `diffusion_<date>.csv` (bouton **Journaux de dif
 Dans Paramètres › Diffusion › Source, choisis **Scène active (compositeur)** : LENS assemble lui-même les sources de la scène affichée (couleur, image, capture d'écran, fenêtre sous Windows, webcam, vidéo) avec leurs positions, modes de fusion et filtres, sur la carte graphique, puis envoie le résultat à FFmpeg. Changer de scène ou de réglage se voit en direct, dans l'aperçu comme dans le stream.
 
 Seules les sources visibles de la scène active sont capturées. Pas encore : texte, Gamebar, Input Display, chat à l'écran.
+
+### Kubuntu sous Wayland
+
+Plasma 6 démarre par défaut en Wayland, qui interdit la capture d'écran classique : la source « Capture d'écran » affiche alors un message au lieu d'une image noire. En attendant la capture par le portail du bureau, choisis **Plasma (X11)** sur l'écran de connexion.
+
+La source vidéo par défaut des nouvelles configurations est maintenant « Scène active (compositeur) ».

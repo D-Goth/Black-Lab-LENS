@@ -107,6 +107,19 @@ fn capture_spec(kind: &SourceKind) -> Option<CaptureSpec> {
     }
 }
 
+// [APP-163]
+fn wayland() -> bool {
+    cfg!(target_os = "linux")
+        && (std::env::var_os("WAYLAND_DISPLAY").is_some()
+            || std::env::var("XDG_SESSION_TYPE").is_ok_and(|v| v == "wayland"))
+}
+
+// [APP-164]
+fn placeholder(comp: &mut Compositor, src: &Source, detail: &str) {
+    let c = render_notice(960, 540, &src.name, detail);
+    let _ = comp.upload(src.id, c.width, c.height, &c.rgba);
+}
+
 // [APP-150]
 fn load_source(
     comp: &mut Compositor,
@@ -122,15 +135,26 @@ fn load_source(
         }
         SourceKind::Text { .. } | SourceKind::Module { .. } => None,
         SourceKind::Image { path } => {
-            if let Ok((w, h, px)) = decode_image(Path::new(path)) {
-                let _ = comp.upload(src.id, w, h, &px);
+            match decode_image(Path::new(path)) {
+                Ok((w, h, px)) => {
+                    let _ = comp.upload(src.id, w, h, &px);
+                }
+                Err(_) => placeholder(comp, src, "Image à choisir : Propriétés › Parcourir…"),
             }
+            None
+        }
+        SourceKind::Screen { .. } | SourceKind::Window { .. } if wayland() => {
+            placeholder(
+                comp,
+                src,
+                "Wayland : capture pas encore prise en charge. Ouvre une session « Plasma (X11) » en attendant.",
+            );
             None
         }
         kind => {
             let spec = capture_spec(kind)?;
             let (w, h) = (settings.width, settings.height);
-            let args = capture_args(
+            let Some(args) = capture_args(
                 &spec,
                 TargetOs::current(),
                 w,
@@ -138,8 +162,23 @@ fn load_source(
                 settings.fps,
                 &settings.display,
                 settings.desktop_duplication,
-            )?;
-            CaptureFeed::start(&settings.ffmpeg, &args, w, h).ok()
+            ) else {
+                placeholder(
+                    comp,
+                    src,
+                    "Source non prise en charge ici : vérifie ses propriétés",
+                );
+                return None;
+            };
+            let feed = CaptureFeed::start(&settings.ffmpeg, &args, w, h).ok();
+            if feed.is_none() {
+                placeholder(
+                    comp,
+                    src,
+                    "Capture impossible : vérifie les propriétés de la source",
+                );
+            }
+            feed
         }
     }
 }

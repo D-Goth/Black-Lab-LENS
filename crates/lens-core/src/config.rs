@@ -69,7 +69,7 @@ impl Default for OutputConfig {
         Self {
             service: "twitch".to_owned(),
             server: String::new(),
-            video_source: "test".to_owned(),
+            video_source: "scene".to_owned(),
             audio_source: "mic".to_owned(),
             width: 1920,
             height: 1080,
