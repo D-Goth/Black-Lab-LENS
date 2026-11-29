@@ -328,3 +328,17 @@ details.panel > summary h2 { margin: 0; }
 .param { display: grid; grid-template-columns: 160px 1fr 56px; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
 .dialog .inline { display: flex; gap: 8px; align-items: center; }
 .dialog .inline input { flex: 1; }
+
+.stage-edit { position: absolute; inset: 0; z-index: 2; touch-action: none; outline: none; }
+.sel-box { position: absolute; border: 2px solid #ff5a5a; box-sizing: border-box; pointer-events: none; }
+.sel-box.locked { border-style: dashed; border-color: rgba(255, 255, 255, 0.6); }
+.sel-box .handle { position: absolute; width: 10px; height: 10px; background: #ff5a5a; border: 1px solid #fff; border-radius: 2px; transform: translate(-50%, -50%); pointer-events: auto; }
+.h-nw, .h-se { cursor: nwse-resize; }
+.h-ne, .h-sw { cursor: nesw-resize; }
+.h-n, .h-s { cursor: ns-resize; }
+.h-e, .h-w { cursor: ew-resize; }
+.guide { position: absolute; background: #ff5a5a; pointer-events: none; }
+.guide-label { position: absolute; transform: translate(-50%, -50%); background: rgba(0, 0, 0, 0.72); color: #fff; font-size: 11px; padding: 1px 5px; border-radius: 4px; white-space: nowrap; pointer-events: none; }
+.snap-line { position: absolute; background: #5bc0ff; pointer-events: none; }
+.snap-line.v { top: 0; bottom: 0; width: 1px; }
+.snap-line.h { left: 0; right: 0; height: 1px; }

@@ -25,7 +25,11 @@ pub enum SceneError {
     InvalidValue(&'static str),
     #[error("cette source est verrouillée")]
     Locked,
+    #[error("une scène ne peut pas se contenir elle-même")]
+    Cycle,
 }
+
+pub const MAX_NESTING: usize = 8;
 
 // [COR-22]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -59,6 +63,9 @@ pub enum SourceKind {
     },
     Module {
         module: String,
+    },
+    Scene {
+        scene: u32,
     },
 }
 
@@ -126,6 +133,7 @@ impl SourceKind {
             Self::Color { .. } => "Couleur",
             Self::Text { .. } => "Texte",
             Self::Module { .. } => "Module",
+            Self::Scene { .. } => "Scène",
         }
     }
 
@@ -584,6 +592,10 @@ pub enum SceneOp {
         kind: String,
         name: String,
     },
+    AddSceneSource {
+        scene: u32,
+        nested: u32,
+    },
     RenameSource {
         source: u32,
         name: String,
@@ -742,6 +754,11 @@ impl SceneCollection {
             .max()
             .unwrap_or(0);
         self.next_id = self.next_id.max(max + 1);
+        let scene_ids: Vec<u32> = self.scenes.iter().map(|s| s.id).collect();
+        self.sources.retain(|s| match s.kind {
+            SourceKind::Scene { scene } => scene_ids.contains(&scene),
+            _ => true,
+        });
         let known: Vec<u32> = self.sources.iter().map(|s| s.id).collect();
         for scene in &mut self.scenes {
             scene.items.retain(|i| known.contains(&i.source));
@@ -905,6 +922,15 @@ impl SceneCollection {
                 if self.active == scene {
                     self.active = self.scenes[index.min(self.scenes.len() - 1)].id;
                 }
+                let gone: Vec<u32> = self
+                    .sources
+                    .iter()
+                    .filter(|s| s.kind == SourceKind::Scene { scene })
+                    .map(|s| s.id)
+                    .collect();
+                for sc in &mut self.scenes {
+                    sc.items.retain(|i| !gone.contains(&i.source));
+                }
                 self.drop_orphans();
             }
             SceneOp::MoveScene { scene, order } => {
@@ -929,6 +955,31 @@ impl SceneCollection {
                     filters: Vec::new(),
                 });
                 let item = self.new_item(id);
+                self.scene_mut(scene)?.items.insert(0, item);
+            }
+            SceneOp::AddSceneSource { scene, nested } => {
+                self.check_item_count(scene)?;
+                self.scene_index(nested)?;
+                let kind = SourceKind::Scene { scene: nested };
+                let source = match self.sources.iter().find(|s| s.kind == kind) {
+                    Some(s) => s.id,
+                    None => {
+                        let base = self.scenes[self.scene_index(nested)?].name.clone();
+                        let name = self.free_name(&base, |n| {
+                            self.sources.iter().any(|s| s.name.eq_ignore_ascii_case(n))
+                        });
+                        let id = self.new_id();
+                        self.sources.push(Source {
+                            id,
+                            name,
+                            kind,
+                            filters: Vec::new(),
+                        });
+                        id
+                    }
+                };
+                self.check_nesting(scene, source)?;
+                let item = self.new_item(source);
                 self.scene_mut(scene)?.items.insert(0, item);
             }
             SceneOp::RenameSource { source, name } => {
@@ -1000,7 +1051,9 @@ impl SceneCollection {
             SceneOp::SetSourceKind { source, kind } => {
                 kind.validate()?;
                 let s = self.source_mut(source)?;
-                if std::mem::discriminant(&s.kind) != std::mem::discriminant(&kind) {
+                if std::mem::discriminant(&s.kind) != std::mem::discriminant(&kind)
+                    || (matches!(kind, SourceKind::Scene { .. }) && s.kind != kind)
+                {
                     return Err(SceneError::InvalidValue("type"));
                 }
                 s.kind = kind;
@@ -1010,6 +1063,7 @@ impl SceneCollection {
                 if !self.sources.iter().any(|s| s.id == source) {
                     return Err(SceneError::NotFound);
                 }
+                self.check_nesting(scene, source)?;
                 let item = self.new_item(source);
                 self.scene_mut(scene)?.items.insert(0, item);
             }
@@ -1134,6 +1188,88 @@ impl SceneCollection {
         self.sources.retain(|s| used.contains(&s.id));
     }
 
+    // [COR-40]
+    fn nested_of(&self, scene: &Scene, visible_only: bool) -> Vec<(u32, u32)> {
+        scene
+            .items
+            .iter()
+            .filter(|i| i.visible || !visible_only)
+            .filter_map(|i| match self.source(i.source)?.kind {
+                SourceKind::Scene { scene } => Some((i.source, scene)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub fn contains_scene(&self, outer: u32, target: u32) -> bool {
+        let mut stack = vec![outer];
+        let mut seen = Vec::new();
+        while let Some(id) = stack.pop() {
+            if id == target {
+                return true;
+            }
+            if seen.contains(&id) {
+                continue;
+            }
+            seen.push(id);
+            if let Some(scene) = self.scenes.iter().find(|s| s.id == id) {
+                stack.extend(self.nested_of(scene, false).into_iter().map(|(_, s)| s));
+            }
+        }
+        false
+    }
+
+    fn check_nesting(&self, into: u32, source: u32) -> Result<(), SceneError> {
+        if let Some(Source {
+            kind: SourceKind::Scene { scene },
+            ..
+        }) = self.source(source)
+            && self.contains_scene(*scene, into)
+        {
+            return Err(SceneError::Cycle);
+        }
+        Ok(())
+    }
+
+    // [COR-41]
+    pub fn nested_order(&self, root: u32) -> Vec<(u32, u32)> {
+        let mut out = Vec::new();
+        self.walk_nested(root, 0, &mut vec![root], &mut out);
+        out
+    }
+
+    fn walk_nested(&self, id: u32, depth: usize, path: &mut Vec<u32>, out: &mut Vec<(u32, u32)>) {
+        if depth >= MAX_NESTING {
+            return;
+        }
+        let Some(scene) = self.scenes.iter().find(|s| s.id == id) else {
+            return;
+        };
+        for (source, child) in self.nested_of(scene, true) {
+            if path.contains(&child) || out.iter().any(|(s, _)| *s == source) {
+                continue;
+            }
+            path.push(child);
+            self.walk_nested(child, depth + 1, path, out);
+            path.pop();
+            out.push((source, child));
+        }
+    }
+
+    // [COR-42]
+    pub fn visible_items(&self, root: u32) -> Vec<&SceneItem> {
+        let mut ids = vec![root];
+        ids.extend(self.nested_order(root).into_iter().map(|(_, s)| s));
+        ids.iter()
+            .filter_map(|id| self.scenes.iter().find(|s| s.id == *id))
+            .flat_map(|s| s.items.iter().filter(|i| i.visible))
+            .collect()
+    }
+
+    pub fn scene(&self, id: u32) -> Option<&Scene> {
+        self.scenes.iter().find(|s| s.id == id)
+    }
+
     pub fn active_scene(&self) -> Option<&Scene> {
         self.scenes.iter().find(|s| s.id == self.active)
     }
@@ -1252,6 +1388,55 @@ mod tests {
             .unwrap();
         assert_eq!(c.sources.len(), 2);
         assert_eq!(c.sources[1].name, "Écran 2");
+    }
+
+    #[test]
+    fn scene_imbriquee() {
+        let mut c = SceneCollection::default();
+        c.apply(SceneOp::AddScene {
+            name: "Caméra".into(),
+        })
+        .unwrap();
+        let cam = c.active;
+        c.apply(SceneOp::AddSource {
+            scene: cam,
+            kind: "text".into(),
+            name: "Pseudo".into(),
+        })
+        .unwrap();
+        c.apply(SceneOp::AddSceneSource {
+            scene: 1,
+            nested: cam,
+        })
+        .unwrap();
+        let nested = c.scenes[0].items[0].source;
+        assert_eq!(c.source(nested).unwrap().name, "Caméra");
+        assert_eq!(c.nested_order(1), vec![(nested, cam)]);
+        assert_eq!(c.visible_items(1).len(), 2);
+        assert_eq!(
+            c.apply(SceneOp::AddSceneSource {
+                scene: cam,
+                nested: 1
+            }),
+            Err(SceneError::Cycle)
+        );
+        assert_eq!(
+            c.apply(SceneOp::AddSceneSource {
+                scene: cam,
+                nested: cam
+            }),
+            Err(SceneError::Cycle)
+        );
+        assert_eq!(
+            c.apply(SceneOp::PasteReference {
+                scene: cam,
+                source: nested
+            }),
+            Err(SceneError::Cycle)
+        );
+        c.apply(SceneOp::RemoveScene { scene: cam }).unwrap();
+        assert!(c.scenes[0].items.is_empty());
+        assert!(c.sources.is_empty());
     }
 
     #[test]

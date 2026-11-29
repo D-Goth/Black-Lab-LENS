@@ -71,11 +71,19 @@ LENS envoie une image clé toutes les 2 secondes, en débit constant (exigé par
 
 Chaque stream écrit un fichier `diffusion_<date>.csv` (bouton **Journaux de diffusion** dans Paramètres › Diffusion). Il contient, seconde par seconde, ce que LENS envoie à chaque destination : débit, horodatages vidéo/audio, images/s et vitesse de FFmpeg. Aucun secret dedans : on peut l'envoyer tel quel pour diagnostiquer un « Unstable » de Twitch Inspector.
 
-## Source vidéo « Scène active »
+## Ce qui est envoyé : la scène active
 
-Dans Paramètres › Diffusion › Source, choisis **Scène active (compositeur)** : LENS assemble lui-même les sources de la scène affichée (couleur, image, capture d'écran, fenêtre sous Windows, webcam, vidéo) avec leurs positions, modes de fusion et filtres, sur la carte graphique, puis envoie le résultat à FFmpeg. Changer de scène ou de réglage se voit en direct, dans l'aperçu comme dans le stream.
+Il n'y a plus de choix de source vidéo dans les Paramètres : LENS envoie toujours la **scène active** du Studio. Il assemble lui-même les sources de la scène affichée (couleur, image, capture d'écran, fenêtre sous Windows, webcam, vidéo) avec leurs positions, modes de fusion et filtres, sur la carte graphique, puis envoie le résultat à FFmpeg. Changer de scène ou de réglage se voit en direct, dans l'aperçu comme dans le stream.
 
-Seules les sources visibles de la scène active sont capturées. Pas encore : texte, Gamebar, Input Display, chat à l'écran.
+Seules les sources visibles de la scène active (et des scènes qu'elle contient) sont capturées.
+
+## Disposer les sources dans le Programme
+
+Clique sur une source dans le Programme (ou dans la liste Sources) : un cadre rouge apparaît avec des guides qui donnent la distance aux bords de l'écran. Glisse pour déplacer, tire une poignée pour redimensionner (coins : proportions gardées, **Maj** pour les libérer). La source s'aimante aux bords et au centre ; **Alt** désactive l'aimantation. Flèches du clavier : 1 px, **Maj** + flèches : 10 px.
+
+## Scène dans une scène
+
+**Ajouter une source › Scène** insère une autre scène comme une couche : prépare par exemple une scène « Caméra » avec ses filtres, puis ajoute-la dans toutes tes scènes. La modifier une fois la modifie partout.
 
 ### Kubuntu sous Wayland
 

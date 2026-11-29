@@ -18,6 +18,7 @@ function sourceById(id) {
 }
 
 function kindLabel(kind) {
+  if (kind.type === "scene") return "Scène";
   const found = sc.catalog && sc.catalog.source_types.find(([key]) => key === (kind.type === "module" ? kind.module : kind.type));
   return found ? found[1] : kind.type;
 }
@@ -157,7 +158,7 @@ async function addSource(kind, label) {
 
 function addSourceMenu() {
   const types = (sc.catalog ? sc.catalog.source_types : []).map(([key, label]) => ({ label, run: () => addSource(key, label) }));
-  return [...types, "-", { label: "Source existante", disabled: !sc.data || !sc.data.sources.length, sub: existingSourcesMenu() }];
+  return [...types, { label: "Scène", sub: nestedSceneMenu() }, "-", { label: "Source existante", disabled: !sc.data || !sc.data.sources.length, sub: existingSourcesMenu() }];
 }
 
 // [APP-145]
@@ -292,6 +293,11 @@ function openProperties(item) {
       fields.push(field("Couleur", bind("color", input("color", kind.color), text)));
       break;
     }
+    case "scene": {
+      const nested = sc.data.scenes.find((x) => x.id === kind.scene);
+      fields.push(el("p", { class: "muted", text: `Affiche la scène « ${nested ? nested.name : "?"} ». Pour la modifier, sélectionne-la dans la liste des scènes.` }));
+      break;
+    }
     default: fields.push(el("p", { class: "muted", text: "Ce module se règle depuis le Catalogue." }));
   }
   const msg = el("span", { class: "muted small" });
@@ -403,6 +409,7 @@ function renderScenes(data) {
   const sources = document.getElementById("sources");
   if (!scene || !scene.items.length) {
     sources.replaceChildren(el("li", { class: "empty muted small", text: "Clic droit ou « + » pour ajouter une source." }));
+    drawStage();
     return;
   }
   sources.replaceChildren(...scene.items.map((item) => {
@@ -428,6 +435,251 @@ function renderScenes(data) {
     });
     return row;
   }));
+  drawStage();
+}
+
+// [APP-173]
+const CANVAS = { w: 1920, h: 1080 };
+const stage = { node: null, drag: null, sending: false, dirty: false };
+const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+
+function stageScale() {
+  const r = stage.node.getBoundingClientRect();
+  return { r, k: r.width / CANVAS.w };
+}
+
+function toLogical(e) {
+  const { r, k } = stageScale();
+  return { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k };
+}
+
+function itemAt(p) {
+  const scene = activeScene();
+  if (!scene) return null;
+  return scene.items.find((i) => {
+    const t = i.transform;
+    return i.visible && p.x >= t.x && p.x <= t.x + t.width && p.y >= t.y && p.y <= t.y + t.height;
+  }) || null;
+}
+
+function selectedItem() {
+  const scene = activeScene();
+  return scene ? scene.items.find((i) => i.id === sc.selected) || null : null;
+}
+
+// [APP-174]
+function snapAxis(start, size, limit, tol, lines) {
+  const marks = [0, limit / 2, limit];
+  let best = null;
+  for (const [offset, kind] of [[0, "start"], [size / 2, "mid"], [size, "end"]]) {
+    for (const m of marks) {
+      const d = m - (start + offset);
+      if (Math.abs(d) <= tol && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, m, kind };
+    }
+  }
+  if (!best) return start;
+  lines.push(best.m);
+  return start + best.d;
+}
+
+// [APP-175]
+function dragTransform(d, p, e) {
+  const t = { ...d.start };
+  const dx = p.x - d.origin.x;
+  const dy = p.y - d.origin.y;
+  const tol = e.altKey ? 0 : 8 / d.k;
+  const snapX = [];
+  const snapY = [];
+  if (d.mode === "move") {
+    t.x = snapAxis(d.start.x + dx, t.width, CANVAS.w, tol, snapX);
+    t.y = snapAxis(d.start.y + dy, t.height, CANVAS.h, tol, snapY);
+    return { t, snapX, snapY };
+  }
+  let left = d.start.x;
+  let top = d.start.y;
+  let right = d.start.x + d.start.width;
+  let bottom = d.start.y + d.start.height;
+  const edge = (v, limit, lines) => {
+    if (!tol) return v;
+    for (const m of [0, limit / 2, limit]) if (Math.abs(v - m) <= tol) { lines.push(m); return m; }
+    return v;
+  };
+  if (d.mode.includes("w")) left = edge(left + dx, CANVAS.w, snapX);
+  if (d.mode.includes("e")) right = edge(right + dx, CANVAS.w, snapX);
+  if (d.mode.includes("n")) top = edge(top + dy, CANVAS.h, snapY);
+  if (d.mode.includes("s")) bottom = edge(bottom + dy, CANVAS.h, snapY);
+  const min = 8;
+  if (right - left < min) { if (d.mode.includes("w")) left = right - min; else right = left + min; }
+  if (bottom - top < min) { if (d.mode.includes("n")) top = bottom - min; else bottom = top + min; }
+  const corner = d.mode.length === 2;
+  if (corner && !e.shiftKey && d.start.width > 0 && d.start.height > 0) {
+    const ratio = d.start.width / d.start.height;
+    const w = right - left;
+    const h = bottom - top;
+    if (w / h > ratio) {
+      const nh = w / ratio;
+      if (d.mode.includes("n")) top = bottom - nh; else bottom = top + nh;
+    } else {
+      const nw = h * ratio;
+      if (d.mode.includes("w")) left = right - nw; else right = left + nw;
+    }
+  }
+  t.x = left;
+  t.y = top;
+  t.width = right - left;
+  t.height = bottom - top;
+  return { t, snapX, snapY };
+}
+
+async function pushTransform(item, t) {
+  if (stage.sending) { stage.dirty = true; return; }
+  stage.sending = true;
+  const transform = { ...t, x: Math.round(t.x), y: Math.round(t.y), width: Math.round(t.width), height: Math.round(t.height) };
+  await sceneOp({ op: "set_transform", scene: activeScene().id, item: item.id, transform });
+  stage.sending = false;
+  if (stage.dirty) {
+    stage.dirty = false;
+    const current = stage.drag ? stage.drag.t : null;
+    if (current) pushTransform(item, current);
+  }
+}
+
+// [APP-176]
+function drawStage() {
+  if (!stage.node) return;
+  const item = selectedItem();
+  const nodes = [];
+  if (item && item.visible) {
+    const { k } = stageScale();
+    const t = stage.drag && stage.drag.item === item.id ? stage.drag.t : item.transform;
+    const px = (v) => `${v * k}px`;
+    const box = el("div", { class: `sel-box${item.locked ? " locked" : ""}` });
+    Object.assign(box.style, { left: px(t.x), top: px(t.y), width: px(t.width), height: px(t.height) });
+    if (!item.locked) {
+      for (const h of HANDLES) {
+        const node = el("span", { class: `handle h-${h}`, "data-handle": h });
+        node.style.left = h.includes("w") ? "0" : h.includes("e") ? "100%" : "50%";
+        node.style.top = h.includes("n") ? "0" : h.includes("s") ? "100%" : "50%";
+        box.append(node);
+      }
+    }
+    nodes.push(box);
+    const cx = t.x + t.width / 2;
+    const cy = t.y + t.height / 2;
+    const guide = (x1, y1, x2, y2, value) => {
+      if (Math.round(value) <= 0) return;
+      const g = el("div", { class: "guide" });
+      Object.assign(g.style, { left: px(Math.min(x1, x2)), top: px(Math.min(y1, y2)), width: x1 === x2 ? "1px" : px(Math.abs(x2 - x1)), height: y1 === y2 ? "1px" : px(Math.abs(y2 - y1)) });
+      const label = el("span", { class: "guide-label", text: `${Math.round(value)} px` });
+      Object.assign(label.style, { left: px((x1 + x2) / 2), top: px((y1 + y2) / 2) });
+      nodes.push(g, label);
+    };
+    guide(0, cy, t.x, cy, t.x);
+    guide(t.x + t.width, cy, CANVAS.w, cy, CANVAS.w - t.x - t.width);
+    guide(cx, 0, cx, t.y, t.y);
+    guide(cx, t.y + t.height, cx, CANVAS.h, CANVAS.h - t.y - t.height);
+    if (stage.drag) {
+      for (const x of stage.drag.snapX || []) { const l = el("div", { class: "snap-line v" }); l.style.left = px(x); nodes.push(l); }
+      for (const y of stage.drag.snapY || []) { const l = el("div", { class: "snap-line h" }); l.style.top = px(y); nodes.push(l); }
+    }
+  }
+  stage.node.replaceChildren(...nodes);
+}
+
+function initStage() {
+  const screen = document.getElementById("program-img").parentElement;
+  stage.node = el("div", { class: "stage-edit", tabindex: "0", "aria-label": "Disposition de la scène" });
+  screen.append(stage.node);
+  new ResizeObserver(drawStage).observe(stage.node);
+
+  stage.node.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    stage.node.focus();
+    const p = toLogical(e);
+    const handle = e.target.dataset ? e.target.dataset.handle : undefined;
+    let item = selectedItem();
+    if (!handle) {
+      const t = item && item.transform;
+      const inside = t && item.visible && p.x >= t.x && p.x <= t.x + t.width && p.y >= t.y && p.y <= t.y + t.height;
+      if (!inside) item = itemAt(p);
+      if (!item) { sc.selected = null; renderScenes(sc.data); return; }
+      if (sc.selected !== item.id) { sc.selected = item.id; renderScenes(sc.data); }
+    }
+    if (!item || item.locked) return;
+    stage.drag = { item: item.id, mode: handle || "move", origin: p, start: { ...item.transform }, t: { ...item.transform }, k: stageScale().k, moved: false };
+    stage.node.setPointerCapture(e.pointerId);
+  });
+
+  stage.node.addEventListener("pointermove", (e) => {
+    const d = stage.drag;
+    if (!d) {
+      const handle = e.target.dataset ? e.target.dataset.handle : undefined;
+      stage.node.style.cursor = handle ? "" : itemAt(toLogical(e)) ? "move" : "default";
+      return;
+    }
+    const r = dragTransform(d, toLogical(e), e);
+    d.t = r.t;
+    d.snapX = r.snapX;
+    d.snapY = r.snapY;
+    d.moved = true;
+    drawStage();
+    const item = selectedItem();
+    if (item) pushTransform(item, d.t);
+  });
+
+  const end = async () => {
+    const d = stage.drag;
+    if (!d) return;
+    const item = selectedItem();
+    const t = d.t;
+    stage.drag = null;
+    if (d.moved && item) { stage.dirty = false; await waitIdle(); await pushTransform(item, t); }
+    drawStage();
+  };
+  stage.node.addEventListener("pointerup", end);
+  stage.node.addEventListener("pointercancel", end);
+
+  stage.node.addEventListener("dblclick", (e) => {
+    const item = itemAt(toLogical(e));
+    if (item) openProperties(item);
+  });
+  stage.node.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const item = itemAt(toLogical(e));
+    if (item) {
+      sc.selected = item.id;
+      renderScenes(sc.data);
+      menu.open(e.clientX, e.clientY, itemMenu(item));
+    } else {
+      menu.open(e.clientX, e.clientY, [{ label: "Ajouter une source", sub: addSourceMenu() }]);
+    }
+  });
+  stage.node.addEventListener("keydown", (e) => {
+    const item = selectedItem();
+    if (!item || item.locked) return;
+    const step = e.shiftKey ? 10 : 1;
+    const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (move) {
+      e.preventDefault();
+      pushTransform(item, { ...item.transform, x: item.transform.x + move[0], y: item.transform.y + move[1] });
+    }
+    if (e.key === "Delete") { e.preventDefault(); sceneOp({ op: "remove_item", scene: activeScene().id, item: item.id }); }
+  });
+}
+
+function waitIdle() {
+  return new Promise((resolve) => {
+    const tick = () => (stage.sending ? setTimeout(tick, 15) : resolve());
+    tick();
+  });
+}
+
+// [APP-177]
+function nestedSceneMenu() {
+  const here = activeScene();
+  const others = sc.data ? sc.data.scenes.filter((s) => here && s.id !== here.id) : [];
+  if (!others.length) return [{ label: "Aucune autre scène", disabled: true, run: () => {} }];
+  return others.map((s) => ({ label: s.name, run: () => sceneOp({ op: "add_scene_source", scene: here.id, nested: s.id }) }));
 }
 
 // [APP-144]
@@ -458,6 +710,7 @@ async function initScenes() {
       { label: "Coller (dupliquer)", disabled: !sc.clipboard, run: pasteDuplicate },
     ]);
   });
+  initStage();
   renderScenes(data);
 }
 

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::mpsc;
 
-use lens_core::{BlendMode, Scene, Source};
+use lens_core::{BlendMode, Scene, SceneCollection, Source};
 
 use crate::RenderError;
 use crate::params::{Canvas, ITEM_BYTES, item_uniform, to_bytes};
@@ -21,6 +21,7 @@ struct SourceTexture {
     texture: wgpu::Texture,
     width: u32,
     height: u32,
+    render: bool,
 }
 
 // [RND-05]
@@ -259,6 +260,7 @@ impl Compositor {
                     texture,
                     width,
                     height,
+                    render: false,
                 },
             );
         }
@@ -295,16 +297,55 @@ impl Compositor {
         self.textures.retain(|id, _| keep.contains(id));
     }
 
-    // [RND-09]
-    pub fn render(
-        &mut self,
+    // [RND-26]
+    fn ensure_scene_target(&mut self, source: u32) {
+        let (width, height) = (self.canvas.width, self.canvas.height);
+        if self
+            .textures
+            .get(&source)
+            .is_some_and(|t| t.render && t.width == width && t.height == height)
+        {
+            return;
+        }
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("scene"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.textures.insert(
+            source,
+            SourceTexture {
+                view,
+                texture,
+                width,
+                height,
+                render: true,
+            },
+        );
+    }
+
+    fn draws(
+        &self,
         scene: &Scene,
         sources: &[Source],
         time: f32,
-    ) -> Result<Frame, RenderError> {
-        let view = self
-            .target
-            .create_view(&wgpu::TextureViewDescriptor::default());
+    ) -> Vec<(BlendMode, wgpu::BindGroup)> {
+        let logical = Canvas {
+            width: lens_core::CANVAS_W as u32,
+            height: lens_core::CANVAS_H as u32,
+        };
         let mut draws = Vec::new();
         for item in scene.items.iter().rev().filter(|i| i.visible) {
             let Some(src) = sources.iter().find(|s| s.id == item.source) else {
@@ -312,10 +353,6 @@ impl Compositor {
             };
             let Some(tex) = self.textures.get(&item.source) else {
                 continue;
-            };
-            let logical = Canvas {
-                width: lens_core::CANVAS_W as u32,
-                height: lens_core::CANVAS_H as u32,
             };
             let uniform = item_uniform(item, &src.filters, logical, (tex.width, tex.height), time);
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -345,38 +382,73 @@ impl Compositor {
             });
             draws.push((item.blend, group));
         }
+        draws
+    }
 
+    fn pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        draws: &[(BlendMode, wgpu::BindGroup)],
+        clear: wgpu::Color,
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("compose"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(clear),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        for (blend, group) in draws {
+            let Some(pipeline) = self.pipelines.get(blend) else {
+                continue;
+            };
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, group, &[]);
+            pass.draw(0..6, 0..1);
+        }
+    }
+
+    // [RND-09]
+    pub fn render(
+        &mut self,
+        scenes: &SceneCollection,
+        root: u32,
+        time: f32,
+    ) -> Result<Frame, RenderError> {
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("frame"),
             });
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("program"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    resolve_target: None,
-                    depth_slice: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            for (blend, group) in &draws {
-                let Some(pipeline) = self.pipelines.get(blend) else {
-                    continue;
-                };
-                pass.set_pipeline(pipeline);
-                pass.set_bind_group(0, group, &[]);
-                pass.draw(0..6, 0..1);
-            }
+        for (source, child) in scenes.nested_order(root) {
+            let Some(child_scene) = scenes.scene(child) else {
+                continue;
+            };
+            self.ensure_scene_target(source);
+            let draws = self.draws(child_scene, &scenes.sources, time);
+            let Some(view) = self.textures.get(&source).map(|t| t.view.clone()) else {
+                continue;
+            };
+            self.pass(&mut encoder, &view, &draws, wgpu::Color::TRANSPARENT);
         }
+        let draws = scenes
+            .scene(root)
+            .map(|scene| self.draws(scene, &scenes.sources, time))
+            .unwrap_or_default();
+        let view = self
+            .target
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        self.pass(&mut encoder, &view, &draws, wgpu::Color::BLACK);
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &self.target,
