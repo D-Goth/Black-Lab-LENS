@@ -36,7 +36,7 @@ impl Eq for MixerAudio {}
 
 // [OUT-61]
 pub fn select_channels(frames: &[f32], channels: &[usize], out: &mut Vec<u8>) {
-    for frame in frames.chunks_exact(MIXER_CHANNELS) {
+    for frame in frames.as_chunks::<MIXER_CHANNELS>().0 {
         for &c in channels {
             out.extend_from_slice(&frame.get(c).copied().unwrap_or(0.0).to_le_bytes());
         }
@@ -149,8 +149,10 @@ mod tests {
         let mut out = Vec::new();
         select_channels(&frames, &[2, 3], &mut out);
         let values: Vec<f32> = out
-            .chunks_exact(4)
-            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
             .collect();
         assert_eq!(values, vec![2.0, 3.0, 10.0, 11.0]);
     }

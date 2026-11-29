@@ -240,8 +240,9 @@ mod platform {
                 self.bytes[n..n + rest.len()].copy_from_slice(&rest);
             }
             let count = n.div_ceil(4);
-            for (dst, src) in out.iter_mut().zip(self.bytes[..count * 4].chunks_exact(4)) {
-                *dst = f32::from_le_bytes([src[0], src[1], src[2], src[3]]);
+            let (words, _) = self.bytes[..count * 4].as_chunks::<4>();
+            for (dst, src) in out.iter_mut().zip(words) {
+                *dst = f32::from_le_bytes(*src);
             }
             Ok(count)
         }
