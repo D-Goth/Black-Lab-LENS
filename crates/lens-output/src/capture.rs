@@ -1,6 +1,6 @@
 use std::io::Read;
 use std::path::Path;
-use std::process::{Child, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -142,13 +142,18 @@ impl CaptureFeed {
         width: u32,
         height: u32,
     ) -> Result<Self, OutputError> {
+        let mut cmd = command(ffmpeg);
+        cmd.args(args).stdin(Stdio::null());
+        Self::spawn(cmd, width, height)
+    }
+
+    // [OUT-59]
+    pub fn spawn(mut cmd: Command, width: u32, height: u32) -> Result<Self, OutputError> {
         let frame_len = (width as usize) * (height as usize) * 4;
         if frame_len == 0 {
             return Err(OutputError::Ffmpeg("taille de capture invalide".to_owned()));
         }
-        let mut child = command(ffmpeg)
-            .args(args)
-            .stdin(Stdio::null())
+        let mut child = cmd
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()

@@ -8,6 +8,7 @@ mod journal;
 mod output;
 mod overlay;
 mod platforms;
+mod portal;
 mod program;
 mod scenes;
 mod state;
