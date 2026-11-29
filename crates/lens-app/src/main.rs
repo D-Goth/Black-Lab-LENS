@@ -22,6 +22,10 @@ use crate::state::AppState;
 
 // [APP-01]
 fn main() -> anyhow::Result<()> {
+    if std::env::args().nth(1).as_deref() == Some(audio::LIST_FLAG) {
+        audio::print_device_list();
+        return Ok(());
+    }
     tauri::Builder::default()
         .setup(|app| {
             let config_path = app.path().app_config_dir()?.join("config.json");
