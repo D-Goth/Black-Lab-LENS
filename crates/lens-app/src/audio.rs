@@ -21,6 +21,39 @@ const METER_EVERY: Duration = Duration::from_millis(66);
 const SILENCE_DB: f32 = -100.0;
 
 // [APP-50]
+// [APP-153]
+struct DeviceCache {
+    at: std::time::Instant,
+    inputs: Vec<String>,
+    outputs: Vec<String>,
+}
+
+static DEVICES: Mutex<Option<DeviceCache>> = Mutex::new(None);
+const DEVICE_TTL: std::time::Duration = std::time::Duration::from_secs(30);
+
+fn devices(force: bool) -> (Vec<String>, Vec<String>) {
+    let Ok(mut cache) = DEVICES.lock() else {
+        return (Vec::new(), Vec::new());
+    };
+    let fresh = cache.as_ref().is_some_and(|c| c.at.elapsed() < DEVICE_TTL);
+    if force || !fresh {
+        *cache = Some(DeviceCache {
+            at: std::time::Instant::now(),
+            inputs: list_inputs().into_iter().map(|d| d.name).collect(),
+            outputs: list_outputs().into_iter().map(|d| d.name).collect(),
+        });
+    }
+    cache
+        .as_ref()
+        .map(|c| (c.inputs.clone(), c.outputs.clone()))
+        .unwrap_or_default()
+}
+
+fn device_known(name: &str, output: bool) -> bool {
+    let pick = |(i, o): (Vec<String>, Vec<String>)| if output { o } else { i };
+    pick(devices(false)).iter().any(|d| d == name) || pick(devices(true)).iter().any(|d| d == name)
+}
+
 #[derive(Default)]
 pub struct AudioManager {
     captures: Vec<(String, InputCapture)>,
@@ -310,10 +343,7 @@ fn view(app: &AppHandle) -> Result<AudioView, String> {
         .collect();
 
     let (devices, outputs) = if active {
-        (
-            list_inputs().into_iter().map(|d| d.name).collect(),
-            list_outputs().into_iter().map(|d| d.name).collect(),
-        )
+        devices(false)
     } else {
         (Vec::new(), Vec::new())
     };
@@ -407,7 +437,7 @@ pub fn audio_set_monitor(
     device: String,
 ) -> Result<AudioView, String> {
     let device = device.trim().to_owned();
-    if !device.is_empty() && !list_outputs().iter().any(|d| d.name == device) {
+    if !device.is_empty() && !device_known(&device, true) {
         return Err("sortie audio introuvable".to_owned());
     }
     state
@@ -425,7 +455,7 @@ pub fn audio_add_input(
     state: State<'_, AppShared>,
     name: String,
 ) -> Result<AudioView, String> {
-    if !list_inputs().iter().any(|d| d.name == name) {
+    if !device_known(&name, false) {
         return Err("périphérique introuvable".to_owned());
     }
     state

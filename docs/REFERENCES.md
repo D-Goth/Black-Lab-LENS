@@ -2112,6 +2112,8 @@ Ce que la Status Bar reçoit chaque seconde : CPU, RAM (Mo et %) et GPU (absent 
 **Fichier** : `crates/lens-app/src/sysmon.rs`
 Comme le Status Bar d'origine : on mesure la charge de l'application (LENS + FFmpeg + WebView), pas de toute la machine. Le CPU est ramené sur 100 % en divisant par le nombre de cœurs.
 
+Sous Linux, la liste des processus contient aussi chaque fil d'exécution (thread) avec la mémoire de tout le processus : on les écarte (`thread_kind`), sinon la RAM était comptée des dizaines de fois (8 Go affichés sous KDE pour ~400 Mo réels).
+
 ### [APP-96] Utilisation GPU
 **Fichier** : `crates/lens-app/src/sysmon.rs`
 Via NVML, chargée dynamiquement : sans pilote NVIDIA, la valeur reste vide au lieu d'échouer.
@@ -2332,6 +2334,10 @@ Calée sur l'horloge : à 30 i/s, après 10 s il doit y avoir 300 images envoyé
 ### [APP-152] Alimenter un FFmpeg
 **Fichier** : `crates/lens-app/src/output.rs`
 Quand la source vidéo est « Scène active », chaque travail lancé (aperçu, stream, enregistrement) reçoit les images du compositeur.
+
+### [APP-153] Cache des périphériques audio
+**Fichier** : `crates/lens-app/src/audio.rs`
+La liste des entrées et sorties est relue au plus toutes les 30 s (ou si un nom demandé n'y figure pas). Sous Linux, chaque relecture fait tester tous les périphériques ALSA, qui écrivent des dizaines d'erreurs sans gravité dans le terminal ; avant, ça arrivait à chaque mouvement de fader.
 
 ### Sécurité de la fenêtre (`tauri.conf.json` et `capabilities/default.json`)
 - **CSP stricte** : scripts et styles uniquement depuis l'application (`'self'`), aucun script en ligne, aucune ressource externe (pas de polices Google, pas de CDN, donc aucun appel réseau caché).
