@@ -549,7 +549,7 @@ Le compositeur : il assemble les sources de la scène active en une seule image,
 
 ### [RND-01] `Canvas`
 **Fichier** : `crates/lens-render/src/params.rs`
-Taille de l'image produite (celle de la sortie : 1920 × 1080, 1280 × 720…). Les positions des sources restent exprimées en 1920 × 1080 : la scène s'adapte toute seule à la définition de sortie.
+Taille de l'image produite (celle de la sortie : 1920 × 1080, 1280 × 720…). Les positions des sources restent exprimées en 1920 × 1080 : le shader reçoit toujours ce repère « logique », et la scène s'adapte toute seule à la définition de sortie.
 
 ### [RND-02] Zone de texture lue
 **Fichier** : `crates/lens-render/src/params.rs`
@@ -595,6 +595,45 @@ Une petite texture 4 × 4 de la couleur, étirée par la transformation.
 **Fichier** : `crates/lens-render/src/sources.rs`
 PNG ou JPEG, 8192 px de côté au maximum (la taille est vérifiée avant de décoder).
 
+### [RND-14] Police du système
+**Fichier** : `crates/lens-render/src/draw.rs`
+LENS n'embarque pas de police : il prend DejaVu Sans, Noto Sans ou Liberation Sans sous Linux, Segoe UI ou Arial sous Windows. Chargée une seule fois. Sans police trouvée, le texte n'est simplement pas dessiné.
+
+### [RND-15] `Canvas2D`
+**Fichier** : `crates/lens-render/src/draw.rs`
+Petite surface de dessin en mémoire (RVBA) pour fabriquer les textes et les modules, envoyée ensuite à la carte graphique comme une image.
+
+### [RND-16] Rectangle arrondi
+### [RND-17] Texte
+**Fichier** : `crates/lens-render/src/draw.rs`
+Lettres dessinées par `fontdue` et gardées en cache (4096 au plus), mélangées avec la transparence.
+
+### [RND-18] Largeur d'un texte
+### [RND-19] Retour à la ligne
+**Fichier** : `crates/lens-render/src/draw.rs`
+Coupe aux espaces pour tenir dans la largeur ; respecte les retours à la ligne voulus.
+
+### [RND-20] `ChatLine`
+### [RND-21] `OverlayData`
+**Fichier** : `crates/lens-render/src/overlay.rs`
+Ce que les modules affichent : en direct ou non, durée, spectateurs, followers, activité récente, derniers messages, date et heure locales. Le moteur de rendu ne connaît pas les plateformes : l'application lui donne ces données toutes prêtes.
+
+### [RND-22] Source texte
+**Fichier** : `crates/lens-render/src/overlay.rs`
+Le texte est dessiné à la taille réelle de son cadre (pas d'étirement) et revient à la ligne.
+
+### [RND-23] Gamebar
+**Fichier** : `crates/lens-render/src/overlay.rs`
+Bandeau : pastille « EN DIRECT » / « HORS LIGNE », durée, spectateurs, followers, dernière activité (tronquée), date et heure à droite.
+
+### [RND-24] Chat à l'écran
+**Fichier** : `crates/lens-render/src/overlay.rs`
+Derniers messages, du bas vers le haut, nom dans la couleur du spectateur, texte coupé à la largeur. Transparent quand il n'y a aucun message.
+
+### [RND-25] Encadré d'information
+**Fichier** : `crates/lens-render/src/overlay.rs`
+Utilisé pour un module déchargé ou pas encore disponible (Input Display).
+
 ### Effets du shader (`compose.wgsl`)
 Ordre d'application : défilement, découpe en bandes, glitch, puis incrustation, correction des couleurs, look photo, look des bandes, opacité.
 - **Découpe en bandes** : les bandes se décalent (aléatoirement si « immobiles », en boucle sinon), avec espace et formes aléatoires ; le look est appliqué selon la répartition choisie.
@@ -602,6 +641,10 @@ Ordre d'application : défilement, découpe en bandes, glitch, puis incrustation
 - **Incrustation** : distance de teinte à la couleur de clé, adoucie par le lissage ; le débordement désature les bords.
 - **Look photo** : 11 ambiances calculées (pas de fichier LUT), plus grain animé, vignettage, délavé et température.
 - Pas encore : netteté, filtres de scène, ordre des filtres choisi par l'utilisateur (l'ordre est fixe pour l'instant).
+
+### [COR-39] Taille par défaut d'une source
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Une capture ou une image occupe tout l'écran ; un texte, la Gamebar, le chat ou l'Input Display arrivent à une taille et une place raisonnables (Gamebar en bas, chat à droite).
 
 ---
 
@@ -2334,6 +2377,33 @@ Calée sur l'horloge : à 30 i/s, après 10 s il doit y avoir 300 images envoyé
 ### [APP-152] Alimenter un FFmpeg
 **Fichier** : `crates/lens-app/src/output.rs`
 Quand la source vidéo est « Scène active », chaque travail lancé (aperçu, stream, enregistrement) reçoit les images du compositeur.
+
+### [APP-156] Données des modules
+**Fichier** : `crates/lens-app/src/overlay.rs`
+Gardées en mémoire seulement (30 messages, 10 activités), jamais écrites sur le disque.
+
+### [APP-157] Enregistrement d'un événement
+**Fichier** : `crates/lens-app/src/overlay.rs`
+Appelé seulement pour les événements déjà autorisés (module chargé). Les textes viennent d'`ExternalText` et sont dessinés comme du texte, jamais interprétés.
+
+### [APP-158] Commande `set_utc_offset`
+**Fichier** : `crates/lens-app/src/overlay.rs`
+L'interface donne le décalage horaire du système au démarrage (sans dépendance de fuseau horaire côté Rust). Borné à ±14 h.
+
+### [APP-159] Date et heure locales
+**Fichier** : `crates/lens-app/src/overlay.rs`
+Calcul du calendrier à partir du nombre de jours depuis 1970 (algorithme « civil from days »), noms de jours et de mois en français.
+
+### [APP-160] Photo des données
+**Fichier** : `crates/lens-app/src/overlay.rs`
+Avec un numéro de version : le moteur ne redessine un module que si les données, l'heure (à la minute) ou la durée ont changé.
+
+### [APP-161] Sources dessinées
+**Fichier** : `crates/lens-app/src/program.rs`
+Texte et modules sont dessinés à la taille de leur cadre dans la définition de sortie, puis redessinés seulement quand leur « clé » change (texte, taille, données, heure, module chargé ou non).
+
+### [APP-162] Durée du stream
+**Fichier** : `crates/lens-app/src/output.rs`
 
 ### [APP-153] Cache des périphériques audio
 **Fichier** : `crates/lens-app/src/audio.rs`

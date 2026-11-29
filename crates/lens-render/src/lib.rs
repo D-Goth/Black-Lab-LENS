@@ -1,8 +1,14 @@
+mod draw;
 mod gpu;
+mod overlay;
 mod params;
 mod sources;
 
+pub use draw::{Canvas2D, measure, system_font, wrap};
 pub use gpu::{Compositor, Frame};
+pub use overlay::{
+    ChatLine, OverlayData, render_chat, render_gamebar, render_notice, render_text, uptime,
+};
 pub use params::{Canvas, item_uniform, uv_rect};
 pub use sources::{color_image, decode_image, parse_hex_color};
 

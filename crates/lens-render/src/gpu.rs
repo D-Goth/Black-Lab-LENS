@@ -313,13 +313,11 @@ impl Compositor {
             let Some(tex) = self.textures.get(&item.source) else {
                 continue;
             };
-            let uniform = item_uniform(
-                item,
-                &src.filters,
-                self.canvas,
-                (tex.width, tex.height),
-                time,
-            );
+            let logical = Canvas {
+                width: lens_core::CANVAS_W as u32,
+                height: lens_core::CANVAS_H as u32,
+            };
+            let uniform = item_uniform(item, &src.filters, logical, (tex.width, tex.height), time);
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("item"),
                 size: ITEM_BYTES as u64,

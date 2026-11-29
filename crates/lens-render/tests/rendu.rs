@@ -59,15 +59,15 @@ fn position_ordre_et_opacite() {
     let half = Transform {
         x: 0.0,
         y: 0.0,
-        width: 32.0,
-        height: 32.0,
+        width: 960.0,
+        height: 1080.0,
         ..Transform::default()
     };
     let full = Transform {
         x: 0.0,
         y: 0.0,
-        width: 64.0,
-        height: 32.0,
+        width: 1920.0,
+        height: 1080.0,
         ..Transform::default()
     };
     let opacity = Filter {
@@ -109,8 +109,8 @@ fn masque_et_addition() {
     let full = Transform {
         x: 0.0,
         y: 0.0,
-        width: 64.0,
-        height: 32.0,
+        width: 1920.0,
+        height: 1080.0,
         ..Transform::default()
     };
     let mut scene = Scene {

@@ -31,6 +31,7 @@ sysinfo = "0.40"
 nvml-wrapper = "0.13"
 wgpu = "30"
 pollster = "1"
+fontdue = "0.9"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 lens-core = { path = "crates/lens-core" }
 lens-modules = { path = "crates/lens-modules" }
