@@ -28,7 +28,7 @@ pub fn family_load(sys: &System, me: Pid, cpus: usize) -> (f32, u64) {
     let (cpu, mem) = sys
         .processes()
         .iter()
-        .filter(|(pid, p)| **pid == me || p.parent() == Some(me))
+        .filter(|(pid, p)| p.thread_kind().is_none() && (**pid == me || p.parent() == Some(me)))
         .fold((0f32, 0u64), |(c, m), (_, p)| {
             (c + p.cpu_usage(), m + p.memory())
         });
