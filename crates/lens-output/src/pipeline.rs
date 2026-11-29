@@ -13,6 +13,7 @@ use crate::OutputError;
 use crate::ffmpeg::{EncodeSettings, FfProgress, Sink, TargetOs, build_args, command};
 use crate::flv::FlvReader;
 use crate::hub::TagHub;
+use crate::preview::PreviewServer;
 use crate::rtmp::{NetStats, RtmpTarget, publish_loop, stream_metadata};
 
 const LOG_LINES: usize = 20;
@@ -84,6 +85,7 @@ pub struct OutputJob {
     targets: Vec<(String, Arc<NetStats>)>,
     started: Instant,
     threads: Vec<JoinHandle<()>>,
+    preview: Option<PreviewServer>,
 }
 
 impl OutputJob {
@@ -91,8 +93,11 @@ impl OutputJob {
         ffmpeg: &Path,
         settings: &EncodeSettings,
         sink: &Sink,
-    ) -> Result<(Child, Arc<Shared>), OutputError> {
-        let args = build_args(settings, sink, TargetOs::current());
+    ) -> Result<(Child, Arc<Shared>, Option<PreviewServer>), OutputError> {
+        let preview = PreviewServer::start().ok();
+        let mut settings = settings.clone();
+        settings.preview = preview.as_ref().map(|p| p.url().to_owned());
+        let args = build_args(&settings, sink, TargetOs::current());
         let child = command(ffmpeg)
             .args(&args)
             .stdin(Stdio::piped())
@@ -107,7 +112,7 @@ impl OutputJob {
                 std::io::ErrorKind::NotFound => OutputError::FfmpegMissing,
                 _ => OutputError::Ffmpeg(e.to_string()),
             })?;
-        Ok((child, Arc::new(Shared::default())))
+        Ok((child, Arc::new(Shared::default()), preview))
     }
 
     fn stderr_thread(child: &mut Child, shared: Arc<Shared>) -> Option<JoinHandle<()>> {
@@ -164,7 +169,7 @@ impl OutputJob {
                 "aucun service de diffusion choisi".to_owned(),
             ));
         }
-        let (mut child, shared) = Self::spawn(ffmpeg, settings, &Sink::Pipe)?;
+        let (mut child, shared, preview) = Self::spawn(ffmpeg, settings, &Sink::Pipe)?;
         let stdout = child
             .stdout
             .take()
@@ -214,6 +219,7 @@ impl OutputJob {
             targets: stats,
             started: Instant::now(),
             threads,
+            preview,
         })
     }
 
@@ -223,7 +229,8 @@ impl OutputJob {
         settings: &EncodeSettings,
         path: &Path,
     ) -> Result<Self, OutputError> {
-        let (mut child, shared) = Self::spawn(ffmpeg, settings, &Sink::File(path.to_path_buf()))?;
+        let (mut child, shared, preview) =
+            Self::spawn(ffmpeg, settings, &Sink::File(path.to_path_buf()))?;
         let stdin = child.stdin.take();
         let mut threads: Vec<JoinHandle<()>> = Self::stderr_thread(&mut child, shared.clone())
             .into_iter()
@@ -240,7 +247,39 @@ impl OutputJob {
             targets: Vec::new(),
             started: Instant::now(),
             threads,
+            preview,
         })
+    }
+
+    // [OUT-53]
+    pub fn start_preview(ffmpeg: &Path, settings: &EncodeSettings) -> Result<Self, OutputError> {
+        let (mut child, shared, preview) = Self::spawn(ffmpeg, settings, &Sink::PreviewOnly)?;
+        if preview.is_none() {
+            let _ = child.kill();
+            return Err(OutputError::Ffmpeg("aperçu indisponible".to_owned()));
+        }
+        let stdin = child.stdin.take();
+        let mut threads: Vec<JoinHandle<()>> = Self::stderr_thread(&mut child, shared.clone())
+            .into_iter()
+            .collect();
+        let child = Arc::new(Mutex::new(child));
+        let (wait_shared, wait_child) = (shared.clone(), child.clone());
+        threads.push(thread::spawn(move || {
+            Self::wait_exit(&wait_child, &wait_shared)
+        }));
+        Ok(Self {
+            child,
+            stdin,
+            shared,
+            targets: Vec::new(),
+            started: Instant::now(),
+            threads,
+            preview,
+        })
+    }
+
+    pub fn preview_frame(&self) -> Option<(u64, Arc<Vec<u8>>)> {
+        self.preview.as_ref()?.frame()
     }
 
     pub fn is_finished(&self) -> bool {

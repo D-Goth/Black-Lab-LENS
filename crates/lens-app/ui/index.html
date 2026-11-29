@@ -43,9 +43,15 @@
 
     <main class="col-center">
       <section class="panel program">
-        <h2 class="live">Programme</h2>
+        <div class="panel-head">
+          <h2 class="live">Programme</h2>
+          <button type="button" class="btn small" id="preview-toggle">Aperçu</button>
+        </div>
         <div class="screen-wrap">
-          <div class="screen"><span>Le rendu arrivera avec lens-render</span></div>
+          <div class="screen">
+            <img id="program-img" alt="Aperçu du programme" hidden>
+            <span id="program-empty">Clique sur « Aperçu » pour voir ce que LENS enverra. Pendant un stream ou un enregistrement, l'image apparaît toute seule.</span>
+          </div>
         </div>
         <div class="toolbar" id="draw-tools">
           <strong>Surface de dessin</strong>

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audio;
+mod base64;
 mod catalog;
 mod commands;
 mod journal;
@@ -31,6 +32,7 @@ fn main() -> anyhow::Result<()> {
 
             app.manage(Mutex::new(output::OutputManager::default()));
             output::spawn_monitor(app.handle().clone());
+            output::spawn_preview(app.handle().clone());
 
             app.manage(Mutex::new(audio::AudioManager::default()));
             audio::spawn_meter(app.handle().clone());
@@ -70,6 +72,7 @@ fn main() -> anyhow::Result<()> {
             output::output_clear_key,
             output::output_start_stream,
             output::output_open_journals,
+            output::output_preview,
             output::output_stop_stream,
             output::output_start_record,
             output::output_stop_record

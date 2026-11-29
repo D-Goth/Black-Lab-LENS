@@ -544,6 +544,7 @@ function fillSelect(id, items, selected) {
 function renderOutput(v) {
   if (!v) return;
   out.view = v;
+  setPreview(!!(v.previewing || v.streaming || v.recording));
   const s = v.settings;
   fillSelect("out-service", v.services.map((x) => [x.key, x.label]), s.service);
   const svc = v.services.find((x) => x.key === s.service);
@@ -666,7 +667,31 @@ function level(value, warn, bad) {
 }
 
 // [APP-88]
+// [APP-129]
+const preview = { last: 0, active: false };
+
+function setPreview(active) {
+  preview.active = active;
+  const btn = document.getElementById("preview-toggle");
+  btn.classList.toggle("on", active);
+  btn.textContent = active ? "Aperçu actif" : "Aperçu";
+  if (!active) {
+    document.getElementById("program-img").hidden = true;
+    document.getElementById("program-empty").hidden = false;
+  }
+}
+
+function onPreviewFrame(url) {
+  if (typeof url !== "string" || !url.startsWith("data:image/jpeg;base64,")) return;
+  const img = document.getElementById("program-img");
+  img.src = url;
+  img.hidden = false;
+  document.getElementById("program-empty").hidden = true;
+  preview.last = Date.now();
+}
+
 function onOutputStatus(s) {
+  setPreview(!!(s.previewing || s.streaming || s.recording));
   if (s.streaming !== out.streaming || s.recording !== out.recording) setLiveButtons(s.streaming, s.recording);
   const pill = document.getElementById("live-pill");
   pill.hidden = !(s.streaming || s.recording);
@@ -708,9 +733,16 @@ async function initOutput() {
   if (ev) {
     ev.listen("lens://system", (msg) => onSystemLoad(msg.payload));
     ev.listen("lens://output", (msg) => onOutputStatus(msg.payload));
+    ev.listen("lens://preview", (msg) => onPreviewFrame(msg.payload));
     ev.listen("lens://output-changed", async () => renderOutput(await call("output_state")));
   }
   const run = async (command, args) => renderOutput(await call(command, args));
+  document.getElementById("preview-toggle").addEventListener("click", async () => {
+    if (out.streaming || out.recording) return;
+    const v = await call("output_preview", { on: !preview.active });
+    if (v) setPreview(v.previewing);
+    renderOutput(v);
+  });
   document.getElementById("out-save").addEventListener("click", async () => {
     const v = await call("output_save", { settings: readOutputForm() });
     if (v) {

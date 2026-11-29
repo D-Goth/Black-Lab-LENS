@@ -19,6 +19,7 @@ type Shared = Mutex<OutputManager>;
 type AppShared = Mutex<AppState>;
 
 pub const STATUS_CHANNEL: &str = "lens://output";
+const PREVIEW_CHANNEL: &str = "lens://preview";
 const RESOLUTIONS: [(u32, u32); 4] = [(1920, 1080), (1600, 900), (1280, 720), (854, 480)];
 const AUDIO_KBPS: [u32; 6] = [96, 128, 160, 192, 256, 320];
 
@@ -27,6 +28,7 @@ const AUDIO_KBPS: [u32; 6] = [96, 128, 160, 192, 256, 320];
 pub struct OutputManager {
     stream: Option<OutputJob>,
     record: Option<OutputJob>,
+    preview: Option<OutputJob>,
     ffmpeg: Option<FfmpegInfo>,
     encoders: Vec<Encoder>,
     detected: bool,
@@ -133,6 +135,7 @@ pub struct OutputView {
     ffmpeg: Option<FfmpegInfo>,
     detected: bool,
     streaming: bool,
+    previewing: bool,
     recording: bool,
     error: Option<String>,
 }
@@ -143,6 +146,7 @@ pub struct OutputStatus {
     streaming: bool,
     connected: bool,
     recording: bool,
+    previewing: bool,
     uptime_s: u64,
     record_uptime_s: u64,
     fps: f32,
@@ -239,6 +243,7 @@ fn view(app: &AppHandle) -> Result<OutputView, String> {
         detected: m.detected,
         streaming: m.stream.is_some(),
         recording: m.record.is_some(),
+        previewing: m.preview.is_some(),
         error: m.last_error.clone(),
         settings,
     })
@@ -305,6 +310,7 @@ fn encode_settings(
         display: std::env::var("DISPLAY").unwrap_or_else(|_| ":0.0".to_owned()),
         desktop_duplication: ffmpeg.is_some_and(|f| f.desktop_duplication),
         software: format!("Black-Lab LENS {}", env!("CARGO_PKG_VERSION")),
+        preview: None,
     }
 }
 
@@ -370,6 +376,16 @@ pub fn spawn_monitor(app: AppHandle) {
                     let Ok(mut m) = shared.lock() else {
                         continue;
                     };
+                    if m.preview.as_ref().is_some_and(OutputJob::is_finished) {
+                        let error = m.preview.as_ref().and_then(|p| p.snapshot().error);
+                        if let Some(p) = m.preview.take() {
+                            p.stop();
+                        }
+                        m.last_error = error.or(Some("l'aperçu s'est arrêté".to_owned()));
+                        drop(m);
+                        notify(&app);
+                        continue;
+                    }
                     if m.stream.is_none() && m.record.is_none() {
                         continue;
                     }
@@ -421,6 +437,7 @@ fn compute_status(
 ) -> OutputStatus {
     let main = stream.or(record);
     let mut status = OutputStatus {
+        previewing: m.preview.is_some(),
         streaming: m.stream.is_some(),
         recording: m.record.is_some(),
         record_uptime_s: record.map(|r| r.uptime_s).unwrap_or(0),
@@ -563,6 +580,9 @@ pub async fn output_start_stream(app: AppHandle) -> Result<OutputView, String> {
             .clone()
             .ok_or_else(|| lens_output::OutputError::FfmpegMissing.to_string())?;
         let settings = encode_settings(&c, &m.encoders, Some(&ffmpeg));
+        if let Some(p) = m.preview.take() {
+            p.stop();
+        }
         let job =
             OutputJob::start_stream(&ffmpeg.path, &settings, targets).map_err(|e| e.to_string())?;
         m.stream = Some(job);
@@ -645,6 +665,9 @@ pub async fn output_start_record(app: AppHandle) -> Result<OutputView, String> {
             .clone()
             .ok_or_else(|| lens_output::OutputError::FfmpegMissing.to_string())?;
         let settings = encode_settings(&c, &m.encoders, Some(&ffmpeg));
+        if let Some(p) = m.preview.take() {
+            p.stop();
+        }
         m.record = Some(
             OutputJob::start_record(&ffmpeg.path, &settings, &path).map_err(|e| e.to_string())?,
         );
@@ -673,6 +696,74 @@ pub async fn output_stop_record(app: AppHandle) -> Result<OutputView, String> {
     }
     notify(&app);
     view(&app)
+}
+
+// [APP-126]
+#[tauri::command]
+pub async fn output_preview(app: AppHandle, on: bool) -> Result<OutputView, String> {
+    let c = config(&app)?;
+    if on {
+        validate_config(&c)?;
+    }
+    let job_app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        ensure_detected(&job_app, &c.ffmpeg_path);
+        let shared = job_app.state::<Shared>();
+        let mut m = shared
+            .lock()
+            .map_err(|_| "diffusion indisponible".to_owned())?;
+        if let Some(p) = m.preview.take() {
+            p.stop();
+        }
+        if !on || m.stream.is_some() || m.record.is_some() {
+            return Ok(());
+        }
+        let ffmpeg = m
+            .ffmpeg
+            .clone()
+            .ok_or_else(|| lens_output::OutputError::FfmpegMissing.to_string())?;
+        let settings = encode_settings(&c, &m.encoders, Some(&ffmpeg));
+        m.preview =
+            Some(OutputJob::start_preview(&ffmpeg.path, &settings).map_err(|e| e.to_string())?);
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    notify(&app);
+    view(&app)
+}
+
+// [APP-127]
+pub fn spawn_preview(app: AppHandle) {
+    let _ = thread::Builder::new()
+        .name("lens-preview-emit".to_owned())
+        .spawn(move || {
+            let mut last = 0u64;
+            loop {
+                thread::sleep(Duration::from_millis(100));
+                let Some(shared) = app.try_state::<Shared>() else {
+                    continue;
+                };
+                let frame = {
+                    let Ok(m) = shared.try_lock() else {
+                        continue;
+                    };
+                    [&m.stream, &m.record, &m.preview]
+                        .into_iter()
+                        .flatten()
+                        .find_map(OutputJob::preview_frame)
+                };
+                let Some((count, jpeg)) = frame else {
+                    continue;
+                };
+                if count == last {
+                    continue;
+                }
+                last = count;
+                let url = format!("data:image/jpeg;base64,{}", crate::base64::encode(&jpeg));
+                let _ = app.emit(PREVIEW_CHANNEL, url);
+            }
+        });
 }
 
 #[cfg(test)]

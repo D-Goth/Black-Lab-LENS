@@ -2,6 +2,7 @@ mod ffmpeg;
 mod flv;
 mod hub;
 mod pipeline;
+mod preview;
 mod rtmp;
 mod service;
 mod vault;
