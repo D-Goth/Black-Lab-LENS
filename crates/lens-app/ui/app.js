@@ -554,7 +554,7 @@ function renderOutput(v) {
   document.getElementById("out-bwtest-label").hidden = !twitch;
   document.getElementById("out-bwtest-row").hidden = !twitch;
   document.getElementById("out-bwtest").checked = !!s.twitch_bandwidth_test;
-  fillSelect("out-video", [["test", "Mire de test"], ["screen", "Écran entier (X11 ou Windows)"]], s.video_source);
+  fillSelect("out-video", [["scene", "Scène active (compositeur)"], ["test", "Mire de test"], ["screen", "Écran entier (X11 ou Windows)"]], s.video_source);
   fillSelect("out-res", v.resolutions.map((r) => [r, r.replace("x", " × ")]), `${s.width}x${s.height}`);
   fillSelect("out-fps", [[30, "30"], [60, "60"]], s.fps);
   fillSelect("out-encoder", [["auto", "Automatique (meilleur disponible)"], ...v.encoders.map((e) => [e.key, e.label])],

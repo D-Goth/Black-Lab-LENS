@@ -83,6 +83,7 @@ Une nouvelle idée en cours de route ? Elle va dans une *issue* rattachée au bo
 - [x] Scènes : ajouter, dupliquer, renommer, supprimer, ordonner
 - [x] Sources : 10 types, propriétés, transformation, fusion, mise à l'échelle, ordre, visibilité, verrou, copier/coller (référence ou copie)
 - [x] Filtres de sources : couleurs, fond vert, rogner, netteté, défilement, opacité ; copier/coller les filtres
-- [ ] Compositeur GPU (lens-render) : afficher réellement les sources d'une scène
+- [x] Compositeur GPU (lens-render) : couleur, image, écran, fenêtre (Windows), webcam, média ; transformations, fusions, filtres (couleurs, fond vert, rogner, opacité, défilement, bandes, glitch, look photo)
+- [ ] Sources texte, modules (Gamebar, Input Display, chat), netteté, ordre des filtres
 - [ ] Filtres de scène, groupes, projecteurs, capture d'écran d'une scène, multiview
 - [ ] Mode studio et transitions

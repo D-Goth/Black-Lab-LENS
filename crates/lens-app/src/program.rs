@@ -1,0 +1,242 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use lens_core::{SceneCollection, Source, SourceKind};
+use lens_output::{CaptureFeed, CaptureSpec, FrameSink, TargetOs, capture_args};
+use lens_render::{Canvas, Compositor, color_image, decode_image};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::state::AppState;
+
+type AppShared = Mutex<AppState>;
+
+const ERROR_CHANNEL: &str = "lens://program-error";
+const RELOAD_EVERY: Duration = Duration::from_millis(250);
+const MAX_CATCH_UP: u32 = 5;
+
+// [APP-146]
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProgramSettings {
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub ffmpeg: PathBuf,
+    pub desktop_duplication: bool,
+    pub display: String,
+}
+
+// [APP-147]
+#[derive(Default)]
+pub struct Program {
+    sinks: Arc<Mutex<Vec<FrameSink>>>,
+    running: Arc<AtomicBool>,
+}
+
+pub type SharedProgram = Mutex<Program>;
+
+impl Program {
+    // [APP-148]
+    pub fn attach(&mut self, app: &AppHandle, sink: FrameSink, settings: ProgramSettings) {
+        if let Ok(mut sinks) = self.sinks.lock() {
+            sinks.retain(FrameSink::is_open);
+            sinks.push(sink);
+        }
+        if self.running.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let sinks = self.sinks.clone();
+        let running = self.running.clone();
+        let app = app.clone();
+        let spawned = thread::Builder::new()
+            .name("lens-program".to_owned())
+            .spawn(move || {
+                if let Err(message) = run(&app, &sinks, &settings) {
+                    let _ = app.emit(ERROR_CHANNEL, message);
+                    if let Ok(list) = sinks.lock() {
+                        for s in list.iter() {
+                            s.close();
+                        }
+                    }
+                }
+                running.store(false, Ordering::SeqCst);
+            });
+        if spawned.is_err() {
+            self.running.store(false, Ordering::SeqCst);
+        }
+    }
+}
+
+struct Loaded {
+    key: String,
+    feed: Option<CaptureFeed>,
+    last_count: u64,
+}
+
+fn scenes(app: &AppHandle) -> Option<SceneCollection> {
+    let shared = app.try_state::<AppShared>()?;
+    let state = shared.lock().ok()?;
+    Some(state.scenes())
+}
+
+// [APP-149]
+fn source_key(src: &Source) -> String {
+    format!("{:?}", src.kind)
+}
+
+fn capture_spec(kind: &SourceKind) -> Option<CaptureSpec> {
+    match kind {
+        SourceKind::Screen { monitor } => Some(CaptureSpec::Screen { monitor: *monitor }),
+        SourceKind::Window { title } => Some(CaptureSpec::Window {
+            title: title.clone(),
+        }),
+        SourceKind::Webcam { device } => Some(CaptureSpec::Webcam {
+            device: device.clone(),
+        }),
+        SourceKind::Media { path, looped } => Some(CaptureSpec::Media {
+            path: path.clone(),
+            looped: *looped,
+        }),
+        _ => None,
+    }
+}
+
+// [APP-150]
+fn load_source(
+    comp: &mut Compositor,
+    src: &Source,
+    settings: &ProgramSettings,
+) -> Option<CaptureFeed> {
+    match &src.kind {
+        SourceKind::Color { color, .. } => {
+            if let Some((w, h, px)) = color_image(color) {
+                let _ = comp.upload(src.id, w, h, &px);
+            }
+            None
+        }
+        SourceKind::Image { path } => {
+            if let Ok((w, h, px)) = decode_image(Path::new(path)) {
+                let _ = comp.upload(src.id, w, h, &px);
+            }
+            None
+        }
+        kind => {
+            let spec = capture_spec(kind)?;
+            let (w, h) = (settings.width, settings.height);
+            let args = capture_args(
+                &spec,
+                TargetOs::current(),
+                w,
+                h,
+                settings.fps,
+                &settings.display,
+                settings.desktop_duplication,
+            )?;
+            CaptureFeed::start(&settings.ffmpeg, &args, w, h).ok()
+        }
+    }
+}
+
+// [APP-151]
+fn run(
+    app: &AppHandle,
+    sinks: &Mutex<Vec<FrameSink>>,
+    settings: &ProgramSettings,
+) -> Result<(), String> {
+    let mut comp = Compositor::new(Canvas {
+        width: settings.width,
+        height: settings.height,
+    })
+    .map_err(|e| e.to_string())?;
+    let started = Instant::now();
+    let frame_time = Duration::from_secs_f64(1.0 / f64::from(settings.fps.max(1)));
+    let mut loaded: HashMap<u32, Loaded> = HashMap::new();
+    let mut collection = scenes(app).unwrap_or_default();
+    let mut last_reload = Instant::now();
+    let mut sent: u64 = 0;
+
+    loop {
+        let open: Vec<FrameSink> = match sinks.lock() {
+            Ok(mut list) => {
+                list.retain(FrameSink::is_open);
+                list.clone()
+            }
+            Err(_) => return Ok(()),
+        };
+        if open.is_empty() {
+            return Ok(());
+        }
+        if last_reload.elapsed() >= RELOAD_EVERY {
+            if let Some(c) = scenes(app) {
+                collection = c;
+            }
+            last_reload = Instant::now();
+        }
+        let Some(scene) = collection.active_scene().cloned() else {
+            thread::sleep(frame_time);
+            continue;
+        };
+        let wanted: Vec<u32> = scene
+            .items
+            .iter()
+            .filter(|i| i.visible)
+            .map(|i| i.source)
+            .collect();
+        loaded.retain(|id, l| {
+            wanted.contains(id)
+                && collection
+                    .source(*id)
+                    .is_some_and(|s| source_key(s) == l.key)
+        });
+        comp.retain(&loaded.keys().copied().collect::<Vec<_>>());
+        for id in &wanted {
+            if loaded.contains_key(id) {
+                continue;
+            }
+            let Some(src) = collection.source(*id) else {
+                continue;
+            };
+            let feed = load_source(&mut comp, src, settings);
+            loaded.insert(
+                *id,
+                Loaded {
+                    key: source_key(src),
+                    feed,
+                    last_count: 0,
+                },
+            );
+        }
+        for (id, l) in &mut loaded {
+            if let Some(feed) = &l.feed
+                && let Some((count, frame)) = feed.frame()
+                && count != l.last_count
+            {
+                l.last_count = count;
+                let _ = comp.upload(*id, feed.width, feed.height, &frame);
+            }
+        }
+
+        let elapsed = started.elapsed();
+        let due = (elapsed.as_secs_f64() * f64::from(settings.fps)) as u64 + 1;
+        if sent < due {
+            let frame = comp
+                .render(&scene, &collection.sources, elapsed.as_secs_f32())
+                .map_err(|e| e.to_string())?;
+            let copies = (due - sent).min(u64::from(settings.fps.max(1)) * u64::from(MAX_CATCH_UP));
+            for _ in 0..copies {
+                for s in &open {
+                    s.write(&frame.rgba);
+                }
+            }
+            sent += copies;
+        }
+        let next = frame_time.mul_f64((sent) as f64);
+        let now = started.elapsed();
+        if next > now {
+            thread::sleep((next - now).min(frame_time));
+        }
+    }
+}

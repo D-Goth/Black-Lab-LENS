@@ -1,3 +1,4 @@
+mod capture;
 mod ffmpeg;
 mod flv;
 mod hub;
@@ -7,13 +8,14 @@ mod rtmp;
 mod service;
 mod vault;
 
+pub use capture::{CaptureFeed, CaptureSpec, capture_args};
 pub use ffmpeg::{
     AudioSource, EncodeSettings, Encoder, FfProgress, FfmpegInfo, Sink, TargetOs, VideoSource,
     build_args, detect_encoders, locate_ffmpeg,
 };
 pub use flv::{FlvReader, FlvTag};
 pub use hub::{Subscription, TagHub};
-pub use pipeline::{JobSnapshot, OutputJob, StreamTarget, TargetSnapshot};
+pub use pipeline::{FrameSink, JobSnapshot, OutputJob, StreamTarget, TargetSnapshot};
 pub use rtmp::{NetStats, RtmpTarget, parse_target, publish_loop};
 pub use service::{Service, mask_key, validate_server_url, validate_stream_key};
 pub use vault::StreamKeyVault;

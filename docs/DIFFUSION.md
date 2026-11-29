@@ -70,3 +70,9 @@ LENS envoie une image clé toutes les 2 secondes, en débit constant (exigé par
 ## Journal de diffusion
 
 Chaque stream écrit un fichier `diffusion_<date>.csv` (bouton **Journaux de diffusion** dans Paramètres › Diffusion). Il contient, seconde par seconde, ce que LENS envoie à chaque destination : débit, horodatages vidéo/audio, images/s et vitesse de FFmpeg. Aucun secret dedans : on peut l'envoyer tel quel pour diagnostiquer un « Unstable » de Twitch Inspector.
+
+## Source vidéo « Scène active »
+
+Dans Paramètres › Diffusion › Source, choisis **Scène active (compositeur)** : LENS assemble lui-même les sources de la scène affichée (couleur, image, capture d'écran, fenêtre sous Windows, webcam, vidéo) avec leurs positions, modes de fusion et filtres, sur la carte graphique, puis envoie le résultat à FFmpeg. Changer de scène ou de réglage se voit en direct, dans l'aperçu comme dans le stream.
+
+Seules les sources visibles de la scène active sont capturées. Pas encore : texte, Gamebar, Input Display, chat à l'écran.

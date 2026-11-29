@@ -56,7 +56,7 @@ pub fn validate_config(c: &OutputConfig) -> Result<(), String> {
             return Err(format!("{} : indique l'adresse du serveur", svc.label()));
         }
     }
-    if !matches!(c.video_source.as_str(), "test" | "screen") {
+    if !matches!(c.video_source.as_str(), "test" | "screen" | "scene") {
         return Err("source vidéo inconnue".to_owned());
     }
     if !matches!(c.audio_source.as_str(), "mic" | "tone" | "none") {
@@ -301,7 +301,9 @@ fn encode_settings(
         video_kbps: c.video_kbps,
         audio_kbps: c.audio_kbps,
         encoder,
-        video: if c.video_source == "screen" {
+        video: if c.video_source == "scene" {
+            VideoSource::Scene
+        } else if c.video_source == "screen" {
             VideoSource::Screen
         } else {
             VideoSource::Test
@@ -583,8 +585,9 @@ pub async fn output_start_stream(app: AppHandle) -> Result<OutputView, String> {
         if let Some(p) = m.preview.take() {
             p.stop();
         }
-        let job =
+        let mut job =
             OutputJob::start_stream(&ffmpeg.path, &settings, targets).map_err(|e| e.to_string())?;
+        feed_program(&job_app, &mut job, &settings, &ffmpeg);
         m.stream = Some(job);
         m.last_error = None;
         m.counters.clear();
@@ -668,9 +671,10 @@ pub async fn output_start_record(app: AppHandle) -> Result<OutputView, String> {
         if let Some(p) = m.preview.take() {
             p.stop();
         }
-        m.record = Some(
-            OutputJob::start_record(&ffmpeg.path, &settings, &path).map_err(|e| e.to_string())?,
-        );
+        let mut job =
+            OutputJob::start_record(&ffmpeg.path, &settings, &path).map_err(|e| e.to_string())?;
+        feed_program(&job_app, &mut job, &settings, &ffmpeg);
+        m.record = Some(job);
         m.last_error = None;
         Ok(())
     })
@@ -723,14 +727,48 @@ pub async fn output_preview(app: AppHandle, on: bool) -> Result<OutputView, Stri
             .clone()
             .ok_or_else(|| lens_output::OutputError::FfmpegMissing.to_string())?;
         let settings = encode_settings(&c, &m.encoders, Some(&ffmpeg));
-        m.preview =
-            Some(OutputJob::start_preview(&ffmpeg.path, &settings).map_err(|e| e.to_string())?);
+        let mut job =
+            OutputJob::start_preview(&ffmpeg.path, &settings).map_err(|e| e.to_string())?;
+        feed_program(&job_app, &mut job, &settings, &ffmpeg);
+        m.preview = Some(job);
         Ok(())
     })
     .await
     .map_err(|e| e.to_string())??;
     notify(&app);
     view(&app)
+}
+
+// [APP-152]
+fn feed_program(
+    app: &AppHandle,
+    job: &mut OutputJob,
+    settings: &EncodeSettings,
+    ffmpeg: &FfmpegInfo,
+) {
+    if settings.video != VideoSource::Scene {
+        return;
+    }
+    let Some(sink) = job.frame_sink() else {
+        return;
+    };
+    let Some(program) = app.try_state::<crate::program::SharedProgram>() else {
+        return;
+    };
+    if let Ok(mut p) = program.lock() {
+        p.attach(
+            app,
+            sink,
+            crate::program::ProgramSettings {
+                width: settings.width,
+                height: settings.height,
+                fps: settings.fps,
+                ffmpeg: ffmpeg.path.clone(),
+                desktop_duplication: settings.desktop_duplication,
+                display: settings.display.clone(),
+            },
+        );
+    }
 }
 
 // [APP-127]
