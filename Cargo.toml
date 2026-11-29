@@ -29,11 +29,15 @@ bytes = "1"
 native-tls = "0.2"
 sysinfo = "0.40"
 nvml-wrapper = "0.13"
+wgpu = "30"
+pollster = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 lens-core = { path = "crates/lens-core" }
 lens-modules = { path = "crates/lens-modules" }
 lens-platforms = { path = "crates/lens-platforms" }
 lens-audio = { path = "crates/lens-audio" }
 lens-output = { path = "crates/lens-output" }
+lens-render = { path = "crates/lens-render" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

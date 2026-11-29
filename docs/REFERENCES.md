@@ -543,6 +543,68 @@ Vérifie puis applique. Points notables : un nom est unique sans tenir compte de
 
 ---
 
+## lens-render (`RND`)
+
+Le compositeur : il assemble les sources de la scène active en une seule image, sur la carte graphique (wgpu : Vulkan sous Linux, DirectX 12 sous Windows). Les effets sont écrits en WGSL dans `compose.wgsl`, de zéro.
+
+### [RND-01] `Canvas`
+**Fichier** : `crates/lens-render/src/params.rs`
+Taille de l'image produite (celle de la sortie : 1920 × 1080, 1280 × 720…). Les positions des sources restent exprimées en 1920 × 1080 : la scène s'adapte toute seule à la définition de sortie.
+
+### [RND-02] Zone de texture lue
+**Fichier** : `crates/lens-render/src/params.rs`
+Additionne le rognage de la transformation et celui du filtre « Rogner », et le convertit en coordonnées de texture (0 à 1).
+
+### [RND-03] Paramètres d'un élément pour le shader
+**Fichier** : `crates/lens-render/src/params.rs`
+Tout ce que le shader doit savoir sur un élément, rangé en 16 groupes de 4 nombres (256 octets) : rectangle, temps, zone de texture, rotation et retournements, opacité, puis les réglages de chaque filtre actif et des « interrupteurs » qui disent lesquels appliquer. Un filtre désactivé est ignoré ; plusieurs « Opacité » se multiplient.
+
+### [RND-04] `Frame`
+**Fichier** : `crates/lens-render/src/gpu.rs`
+Une image finie, en RVBA 8 bits, prête à être envoyée à FFmpeg.
+
+### [RND-05] `Compositor`
+**Fichier** : `crates/lens-render/src/gpu.rs`
+Garde la carte graphique, un pipeline par mode de fusion, l'image du programme et les textures des sources.
+
+### [RND-06] Modes de fusion
+**Fichier** : `crates/lens-render/src/gpu.rs`
+Le shader rend des couleurs « prémultipliées » (couleur × opacité) ; chaque mode est alors une simple règle de mélange de la carte : normal, addition, soustraction, écran, produit, éclaircir (max), obscurcir (min).
+
+### [RND-07] Démarrage du compositeur
+**Fichier** : `crates/lens-render/src/gpu.rs`
+Choisit la carte la plus performante, compile le shader et prépare les pipelines. Sans carte graphique utilisable, renvoie une erreur claire (aucun plantage).
+
+### [RND-08] Envoi d'une image de source
+**Fichier** : `crates/lens-render/src/gpu.rs`
+Copie une image (couleur, fichier, capture) dans une texture de la carte. La texture est réutilisée tant que la taille ne change pas : pour une capture vidéo, on ne fait que la mettre à jour.
+
+### [RND-09] Rendu d'une scène
+**Fichier** : `crates/lens-render/src/gpu.rs`
+Fond noir, puis les éléments visibles du bas vers le haut de la liste (le premier de la liste est au premier plan), chacun avec son mode de fusion. L'image est ensuite relue depuis la carte.
+
+### [RND-10] `RenderError`
+**Fichier** : `crates/lens-render/src/lib.rs`
+
+### [RND-11] Couleur `#rrggbb`
+### [RND-12] Source couleur
+**Fichier** : `crates/lens-render/src/sources.rs`
+Une petite texture 4 × 4 de la couleur, étirée par la transformation.
+
+### [RND-13] Source image
+**Fichier** : `crates/lens-render/src/sources.rs`
+PNG ou JPEG, 8192 px de côté au maximum (la taille est vérifiée avant de décoder).
+
+### Effets du shader (`compose.wgsl`)
+Ordre d'application : défilement, découpe en bandes, glitch, puis incrustation, correction des couleurs, look photo, look des bandes, opacité.
+- **Découpe en bandes** : les bandes se décalent (aléatoirement si « immobiles », en boucle sinon), avec espace et formes aléatoires ; le look est appliqué selon la répartition choisie.
+- **Glitch** : à chaque « tic » (fréquence), des lignes de blocs se décalent, les canaux rouge et bleu s'écartent, plus du bruit et des lignes de balayage.
+- **Incrustation** : distance de teinte à la couleur de clé, adoucie par le lissage ; le débordement désature les bords.
+- **Look photo** : 11 ambiances calculées (pas de fichier LUT), plus grain animé, vignettage, délavé et température.
+- Pas encore : netteté, filtres de scène, ordre des filtres choisi par l'utilisateur (l'ordre est fixe pour l'instant).
+
+---
+
 ## lens-output (`OUT`)
 
 ### [OUT-01] `OutputError`
@@ -797,6 +859,26 @@ Deuxième sortie du même FFmpeg : 10 images/s, 640 px de large, JPEG qualité 8
 ### [OUT-53] Aperçu seul
 **Fichier** : `crates/lens-output/src/pipeline.rs`
 Lance FFmpeg avec la source vidéo et uniquement la sortie d'aperçu (pas de son, pas d'encodage H.264) : pour vérifier l'image avant de passer en direct.
+
+### [OUT-54] `FrameSink`
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+L'entrée d'images d'un FFmpeg en mode « Scène active ». Partagée entre le travail (qui la ferme à l'arrêt) et le compositeur (qui y écrit) : fermer l'entrée termine FFmpeg proprement.
+
+### [OUT-55] Ouvrir l'entrée d'images
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+En mode scène, l'entrée standard de FFmpeg sert aux images : on ne peut plus y écrire « q » pour l'arrêter, on la ferme.
+
+### [OUT-56] `CaptureSpec`
+**Fichier** : `crates/lens-output/src/capture.rs`
+Ce qu'il faut capturer pour une source : écran (numéro), fenêtre (titre, Windows), webcam (périphérique), média (fichier local, en boucle ou non).
+
+### [OUT-57] Arguments de capture
+**Fichier** : `crates/lens-output/src/capture.rs`
+Un petit FFmpeg par source, qui décode et redimensionne à la définition de sortie, puis écrit des images RVBA brutes. Refusé : webcam Linux hors `/dev/video*`, média qui n'est pas un fichier local (pas d'URL réseau), fenêtre sous Linux (pas encore possible avec x11grab).
+
+### [OUT-58] `CaptureFeed`
+**Fichier** : `crates/lens-output/src/capture.rs`
+Lit les images de ce FFmpeg et garde la dernière. Supprimer la source arrête FFmpeg.
 
 ### [OUT-45] `StreamTarget`
 **Fichier** : `crates/lens-output/src/pipeline.rs`
@@ -2222,6 +2304,34 @@ Clic : activer ; double-clic : renommer la scène / propriétés de la source ; 
 ### [APP-144] Démarrage des scènes
 **Fichier** : `crates/lens-app/ui/scenes.js`
 Charge le catalogue et les scènes, ajoute les boutons « + » et les menus sur le fond des panneaux.
+
+### [APP-146] `ProgramSettings`
+**Fichier** : `crates/lens-app/src/program.rs`
+Définition, images/s, FFmpeg et options de capture pour le compositeur.
+
+### [APP-147] `Program`
+**Fichier** : `crates/lens-app/src/program.rs`
+Le moteur du programme : un seul thread de rendu, qui alimente tous les FFmpeg qui en ont besoin (aperçu, stream, enregistrement).
+
+### [APP-148] Brancher une sortie
+**Fichier** : `crates/lens-app/src/program.rs`
+Ajoute une entrée d'images et démarre le thread s'il ne tournait pas. Il s'arrête tout seul quand plus aucune sortie n'est ouverte (règle 1 : rien ne tourne pour rien).
+
+### [APP-149] Empreinte d'une source
+**Fichier** : `crates/lens-app/src/program.rs`
+Si les propriétés d'une source changent (autre écran, autre fichier, autre couleur), elle est rechargée.
+
+### [APP-150] Chargement d'une source
+**Fichier** : `crates/lens-app/src/program.rs`
+Couleur et image : une fois. Écran, fenêtre, webcam, média : une capture FFmpeg. Seules les sources visibles de la scène active sont capturées ; une source masquée ou d'une autre scène est arrêtée.
+
+### [APP-151] Boucle du programme
+**Fichier** : `crates/lens-app/src/program.rs`
+Calée sur l'horloge : à 30 i/s, après 10 s il doit y avoir 300 images envoyées. Si le rendu prend du retard, la dernière image est répétée pour rattraper : l'horodatage reste aligné sur le temps réel (la leçon du « unstable » de Twitch). Recharge les scènes toutes les 250 ms : un changement de scène ou de réglage se voit presque tout de suite.
+
+### [APP-152] Alimenter un FFmpeg
+**Fichier** : `crates/lens-app/src/output.rs`
+Quand la source vidéo est « Scène active », chaque travail lancé (aperçu, stream, enregistrement) reçoit les images du compositeur.
 
 ### Sécurité de la fenêtre (`tauri.conf.json` et `capabilities/default.json`)
 - **CSP stricte** : scripts et styles uniquement depuis l'application (`'self'`), aucun script en ligne, aucune ressource externe (pas de polices Google, pas de CDN, donc aucun appel réseau caché).

@@ -78,9 +78,40 @@ pub struct JobSnapshot {
 }
 
 // [OUT-32]
+// [OUT-54]
+#[derive(Clone)]
+pub struct FrameSink(Arc<Mutex<Option<ChildStdin>>>);
+
+impl FrameSink {
+    pub fn write(&self, frame: &[u8]) -> bool {
+        let Ok(mut guard) = self.0.lock() else {
+            return false;
+        };
+        let Some(stdin) = guard.as_mut() else {
+            return false;
+        };
+        if stdin.write_all(frame).is_err() {
+            guard.take();
+            return false;
+        }
+        true
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.0.lock().map(|g| g.is_some()).unwrap_or(false)
+    }
+
+    pub fn close(&self) {
+        if let Ok(mut guard) = self.0.lock() {
+            guard.take();
+        }
+    }
+}
+
 pub struct OutputJob {
     child: Arc<Mutex<Child>>,
     stdin: Option<ChildStdin>,
+    frames: Option<FrameSink>,
     shared: Arc<Shared>,
     targets: Vec<(String, Arc<NetStats>)>,
     started: Instant,
@@ -215,6 +246,7 @@ impl OutputJob {
         Ok(Self {
             child,
             stdin,
+            frames: None,
             shared,
             targets: stats,
             started: Instant::now(),
@@ -243,6 +275,7 @@ impl OutputJob {
         Ok(Self {
             child,
             stdin,
+            frames: None,
             shared,
             targets: Vec::new(),
             started: Instant::now(),
@@ -270,6 +303,7 @@ impl OutputJob {
         Ok(Self {
             child,
             stdin,
+            frames: None,
             shared,
             targets: Vec::new(),
             started: Instant::now(),
@@ -322,8 +356,20 @@ impl OutputJob {
     }
 
     // [OUT-36]
+    // [OUT-55]
+    pub fn frame_sink(&mut self) -> Option<FrameSink> {
+        if self.frames.is_none() {
+            let stdin = self.stdin.take()?;
+            self.frames = Some(FrameSink(Arc::new(Mutex::new(Some(stdin)))));
+        }
+        self.frames.clone()
+    }
+
     pub fn stop(mut self) {
         self.shared.stop.store(true, Ordering::Relaxed);
+        if let Some(frames) = self.frames.take() {
+            frames.close();
+        }
         if let Some(mut stdin) = self.stdin.take() {
             let _ = stdin.write_all(b"q\n");
             let _ = stdin.flush();

@@ -23,6 +23,7 @@ lens-audio.workspace = true
 lens-core.workspace = true
 lens-modules.workspace = true
 lens-output.workspace = true
+lens-render.workspace = true
 lens-platforms.workspace = true
 nvml-wrapper.workspace = true
 sysinfo.workspace = true

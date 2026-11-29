@@ -64,6 +64,7 @@ impl Encoder {
 pub enum VideoSource {
     Test,
     Screen,
+    Scene,
 }
 
 // [OUT-20]
@@ -155,6 +156,26 @@ pub fn build_args(s: &EncodeSettings, sink: &Sink, os: TargetOs) -> Vec<String> 
 
     let fps = s.fps.to_string();
     match s.video {
+        VideoSource::Scene => {
+            let size = format!("{}x{}", s.width, s.height);
+            push(
+                &mut a,
+                &[
+                    "-f",
+                    "rawvideo",
+                    "-pix_fmt",
+                    "rgba",
+                    "-video_size",
+                    &size,
+                    "-framerate",
+                    &fps,
+                    "-thread_queue_size",
+                    "64",
+                    "-i",
+                    "pipe:0",
+                ],
+            );
+        }
         VideoSource::Test => {
             let src = format!("testsrc2=size={}x{}:rate={}", s.width, s.height, s.fps);
             push(&mut a, &["-re", "-f", "lavfi", "-i", &src]);

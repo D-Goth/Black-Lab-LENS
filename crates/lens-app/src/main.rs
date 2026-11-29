@@ -7,6 +7,7 @@ mod commands;
 mod journal;
 mod output;
 mod platforms;
+mod program;
 mod scenes;
 mod state;
 mod sysmon;
@@ -32,6 +33,7 @@ fn main() -> anyhow::Result<()> {
             sysmon::spawn(app.handle().clone());
 
             app.manage(Mutex::new(output::OutputManager::default()));
+            app.manage(Mutex::new(program::Program::default()));
             output::spawn_monitor(app.handle().clone());
             output::spawn_preview(app.handle().clone());
 
