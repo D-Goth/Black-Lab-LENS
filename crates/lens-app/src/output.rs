@@ -903,6 +903,6 @@ mod tests {
         let s = encode_settings(&c, &[], None);
         assert_eq!(s.encoder, Encoder::X264);
         assert_eq!(s.audio, AudioSource::Tone);
-        assert_eq!(s.video, VideoSource::Test);
+        assert_eq!(s.video, VideoSource::Scene);
     }
 }

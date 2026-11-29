@@ -247,6 +247,19 @@ function input(type, value, extra = {}) {
   return node;
 }
 
+// [APP-166]
+function browse(inputNode, fileKind, kind) {
+  const btn = el("button", { type: "button", class: "btn", text: "Parcourir…" });
+  btn.addEventListener("click", async () => {
+    const path = await call("pick_file", { kind: fileKind });
+    if (path) {
+      inputNode.value = path;
+      kind.path = path;
+    }
+  });
+  return el("div", { class: "inline" }, [inputNode, btn]);
+}
+
 function openProperties(item) {
   const source = sourceById(item.source);
   const kind = { ...source.kind };
@@ -261,9 +274,9 @@ function openProperties(item) {
     case "screen": fields.push(field("Écran (0 = principal)", bind("monitor", input("number", kind.monitor, { min: "0", max: "16" }), int))); break;
     case "window": fields.push(field("Titre de la fenêtre", bind("title", input("text", kind.title, { maxlength: "256" }), text))); break;
     case "webcam": fields.push(field("Périphérique", bind("device", input("text", kind.device, { maxlength: "256" }), text))); break;
-    case "image": fields.push(field("Chemin de l'image", bind("path", input("text", kind.path, { maxlength: "1024" }), text))); break;
+    case "image": fields.push(field("Image (PNG, JPEG)", browse(bind("path", input("text", kind.path, { maxlength: "1024" }), text), "image", kind))); break;
     case "media":
-      fields.push(field("Chemin du fichier", bind("path", input("text", kind.path, { maxlength: "1024" }), text)));
+      fields.push(field("Fichier vidéo ou son", browse(bind("path", input("text", kind.path, { maxlength: "1024" }), text), "media", kind)));
       fields.push(field("En boucle", bind("looped", input("checkbox", kind.looped), (n) => n.checked)));
       break;
     case "color":
@@ -287,7 +300,7 @@ function openProperties(item) {
     if (data) { renderScenes(data); closeDialog(); } else msg.textContent = "Valeur refusée.";
   } });
   openDialog(`Propriétés — ${source.name}`, el("div", { class: "dialog-body" }, [
-    el("p", { class: "muted small", text: `${kindLabel(source.kind)}. L'affichage dans le programme arrivera avec le compositeur (lens-render).` }),
+    el("p", { class: "muted small", text: kindLabel(source.kind) }),
     ...fields,
     el("div", { class: "inline end" }, [msg, save]),
   ]));

@@ -326,3 +326,5 @@ details.panel > summary h2 { margin: 0; }
 .filter { border: 1px solid var(--panel-border); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
 .filter-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .param { display: grid; grid-template-columns: 160px 1fr 56px; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+.dialog .inline { display: flex; gap: 8px; align-items: center; }
+.dialog .inline input { flex: 1; }

@@ -89,6 +89,37 @@ pub fn scenes_catalog() -> SceneCatalog {
     }
 }
 
+// [APP-165]
+#[tauri::command]
+pub async fn pick_file(app: tauri::AppHandle, kind: String) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (label, ext): (&str, &[&str]) = match kind.as_str() {
+        "image" => ("Images", &["png", "jpg", "jpeg"]),
+        "media" => (
+            "Vidéos et sons",
+            &[
+                "mp4", "mkv", "webm", "mov", "avi", "mp3", "wav", "ogg", "flac", "gif",
+            ],
+        ),
+        _ => return Err("type de fichier inconnu".to_owned()),
+    };
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("Choisir un fichier")
+        .add_filter(label, ext)
+        .blocking_pick_file();
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(|e| e.to_string())?;
+    let text = path.to_string_lossy().into_owned();
+    if text.chars().count() > 1024 || text.chars().any(char::is_control) {
+        return Err("chemin trop long ou invalide".to_owned());
+    }
+    Ok(Some(text))
+}
+
 // [APP-133]
 #[tauri::command]
 pub fn scenes_state(shared: Shared<'_>) -> Result<SceneCollection, String> {

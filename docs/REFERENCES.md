@@ -2417,6 +2417,22 @@ La liste des entrées et sorties est relue au plus toutes les 30 s (ou si un nom
 **Fichier** : `crates/lens-app/src/audio.rs`
 Sous Linux, LENS se relance lui-même avec `--list-audio-devices` en jetant ses messages d'erreur : les dizaines de lignes « ALSA lib … » restent dans ce processus jetable au lieu de remplir le terminal. Seuls des noms courts sans caractères de contrôle sont acceptés en retour. Si ça échoue, on revient à la liste directe.
 
+### [APP-163] Session Wayland
+**Fichier** : `crates/lens-app/src/program.rs`
+Sous Wayland (KDE Plasma 6, GNOME récents), `x11grab` ne voit qu'un écran noir avec le curseur : la sécurité de Wayland interdit de lire l'écran sans passer par le « portail » du bureau. LENS le détecte et affiche un message au lieu d'une image noire. La capture via le portail (PipeWire) viendra dans une étape dédiée.
+
+### [APP-164] Image d'attente
+**Fichier** : `crates/lens-app/src/program.rs`
+Une source sans contenu (image pas encore choisie, capture impossible, Wayland) s'affiche quand même, sous forme d'encadré à son nom avec la marche à suivre : on voit toujours ce qu'on vient d'ajouter.
+
+### [APP-165] Commande `pick_file`
+**Fichier** : `crates/lens-app/src/scenes.rs`
+Ouvre la fenêtre « Ouvrir un fichier » du système (plugin officiel Tauri), filtrée sur les images ou sur les vidéos et sons. C'est Rust qui ouvre la fenêtre : l'interface n'a aucun accès direct aux fichiers. Le chemin choisi est vérifié (longueur, caractères).
+
+### [APP-166] Bouton « Parcourir… »
+**Fichier** : `crates/lens-app/ui/scenes.js`
+À côté du champ chemin des sources Image et Média ; le chemin reste modifiable à la main.
+
 ### Sécurité de la fenêtre (`tauri.conf.json` et `capabilities/default.json`)
 - **CSP stricte** : scripts et styles uniquement depuis l'application (`'self'`), aucun script en ligne, aucune ressource externe (pas de polices Google, pas de CDN, donc aucun appel réseau caché).
 - **Permissions** : la fenêtre n'a que `core:default`. Pas d'accès au système de fichiers, au shell ni au réseau depuis l'interface ; tout passe par les commandes Rust listées dans `[APP-01]`.
