@@ -320,7 +320,7 @@ impl FilterKind {
             p("speed_y", "Vitesse verticale", -500.0, 500.0, 0.0),
         ];
         const OPACITY: [FilterParam; 1] = [p("opacity", "Opacité (%)", 0.0, 100.0, 100.0)];
-        const SLICES: [FilterParam; 11] = [
+        const SLICES: [FilterParam; 12] = [
             p("count", "Nombre de bandes", 1.0, 64.0, 8.0),
             c(
                 "direction",
@@ -357,6 +357,15 @@ impl FilterKind {
             ),
             p("look_strength", "Intensité du look (%)", 0.0, 100.0, 70.0),
             p("gap", "Espace entre bandes (px)", 0.0, 200.0, 0.0),
+            c(
+                "edges",
+                "Bords",
+                &[
+                    "Sans bord (l'image reboucle)",
+                    "Butée aux bords (aller-retour)",
+                ],
+                0.0,
+            ),
         ];
         const LOOK: [FilterParam; 6] = [
             c("look", "Look", LOOKS, 1.0),

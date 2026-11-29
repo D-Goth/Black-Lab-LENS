@@ -107,6 +107,7 @@ pub struct EncodeSettings {
     pub desktop_duplication: bool,
     pub software: String,
     pub preview: Option<String>,
+    pub preview_fps: u32,
 }
 
 // [OUT-23]
@@ -118,10 +119,10 @@ pub enum Sink {
 }
 
 // [OUT-52]
-fn push_preview(a: &mut Vec<String>, url: &str) {
+fn push_preview(a: &mut Vec<String>, url: &str, fps: u32) {
     let vf = format!(
         "fps={},scale={}:-2:flags=fast_bilinear",
-        crate::preview::PREVIEW_FPS,
+        fps.clamp(1, 60),
         crate::preview::PREVIEW_WIDTH
     );
     push(
@@ -218,7 +219,7 @@ pub fn build_args(s: &EncodeSettings, sink: &Sink, os: TargetOs) -> Vec<String> 
 
     if *sink == Sink::PreviewOnly {
         if let Some(url) = &s.preview {
-            push_preview(&mut a, url);
+            push_preview(&mut a, url, s.preview_fps);
         }
         return a;
     }
@@ -326,7 +327,7 @@ pub fn build_args(s: &EncodeSettings, sink: &Sink, os: TargetOs) -> Vec<String> 
         Sink::PreviewOnly => {}
     }
     if let Some(url) = &s.preview {
-        push_preview(&mut a, url);
+        push_preview(&mut a, url, s.preview_fps);
     }
     a
 }
@@ -523,6 +524,7 @@ mod tests {
             desktop_duplication: false,
             software: String::new(),
             preview: None,
+            preview_fps: 10,
         }
     }
 

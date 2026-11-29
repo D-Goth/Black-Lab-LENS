@@ -112,7 +112,7 @@ pub fn item_uniform(
                         value(f, "offset", 60.0),
                         value(f, "random", 0.0),
                         value(f, "seed", 1.0),
-                        0.0,
+                        value(f, "edges", 0.0),
                     ],
                 );
                 set(

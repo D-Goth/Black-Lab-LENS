@@ -649,7 +649,11 @@ for (source, child) in scenes.nested_order(root) {
 
 ### Effets du shader (`compose.wgsl`)
 Ordre d'application : défilement, découpe en bandes, glitch, puis incrustation, correction des couleurs, look photo, look des bandes, opacité.
-- **Découpe en bandes** : les bandes se décalent (aléatoirement si « immobiles », en boucle sinon), avec espace et formes aléatoires ; le look est appliqué selon la répartition choisie.
+- **Découpe en bandes** : les bandes se décalent (aléatoirement si « immobiles », en mouvement sinon), avec espace et formes aléatoires ; le look est appliqué selon la répartition choisie. Option **Bords** : « Sans bord » fait reboucler l'image (ce qui sort d'un côté revient de l'autre, aucun vide) ; « Butée » fait aller-retour chaque bande entre −décalage et +décalage (onde triangulaire), le vide apparaît au bord.
+```wgsl
+let tri = 1.0 - abs(fract(time * speed / amp * 0.25) * 4.0 - 2.0);
+shift = dir * amp * tri;
+```
 - **Glitch** : à chaque « tic » (fréquence), des lignes de blocs se décalent, les canaux rouge et bleu s'écartent, plus du bruit et des lignes de balayage.
 - **Incrustation** : distance de teinte à la couleur de clé, adoucie par le lissage ; le débordement désature les bords.
 - **Look photo** : 11 ambiances calculées (pas de fichier LUT), plus grain animé, vignettage, délavé et température.
@@ -929,7 +933,7 @@ Découpe le flux en images : une image JPEG commence par `FF D8` et finit par `F
 
 ### [OUT-52] Sortie d'aperçu FFmpeg
 **Fichier** : `crates/lens-output/src/ffmpeg.rs`
-Deuxième sortie du même FFmpeg : 10 images/s, 640 px de large, JPEG qualité 8, sans le son. Elle montre exactement l'image envoyée, sans capturer une deuxième fois.
+Deuxième sortie du même FFmpeg : 10, 30 ou 60 images/s selon Paramètres › Diffusion › Aperçu (30 par défaut), 640 px de large, JPEG qualité 8, sans le son. Elle montre exactement l'image envoyée, sans capturer une deuxième fois.
 ```text
 -map 0:v:0 -an -vf fps=10,scale=640:-2:flags=fast_bilinear -c:v mjpeg -q:v 8 -f mjpeg tcp://127.0.0.1:PORT
 ```
@@ -2325,7 +2329,7 @@ Lance ou arrête l'aperçu seul. Démarrer un stream ou un enregistrement arrêt
 
 ### [APP-127] Diffusion de l'aperçu vers l'interface
 **Fichier** : `crates/lens-app/src/output.rs`
-Toutes les 100 ms, prend la dernière image (stream, sinon enregistrement, sinon aperçu seul) et l'envoie sur `lens://preview` si elle est nouvelle, en `data:image/jpeg;base64,…`.
+Toutes les 8 ms (pour suivre 30 ou 60 images/s), prend la dernière image (stream, sinon enregistrement, sinon aperçu seul) et l'envoie sur `lens://preview` si elle est nouvelle, en `data:image/jpeg;base64,…`.
 
 ### [APP-128] Base64
 **Fichier** : `crates/lens-app/src/base64.rs`

@@ -65,6 +65,9 @@ pub fn validate_config(c: &OutputConfig) -> Result<(), String> {
     if !RESOLUTIONS.contains(&(c.width, c.height)) {
         return Err("résolution non proposée".to_owned());
     }
+    if !matches!(c.preview_fps, 10 | 30 | 60) {
+        return Err("cadence d'aperçu invalide".to_owned());
+    }
     if !matches!(c.fps, 30 | 60) {
         return Err("30 ou 60 images par seconde".to_owned());
     }
@@ -313,6 +316,7 @@ fn encode_settings(
         desktop_duplication: ffmpeg.is_some_and(|f| f.desktop_duplication),
         software: format!("Black-Lab LENS {}", env!("CARGO_PKG_VERSION")),
         preview: None,
+        preview_fps: c.preview_fps,
     }
 }
 
@@ -785,7 +789,7 @@ pub fn spawn_preview(app: AppHandle) {
         .spawn(move || {
             let mut last = 0u64;
             loop {
-                thread::sleep(Duration::from_millis(100));
+                thread::sleep(Duration::from_millis(8));
                 let Some(shared) = app.try_state::<Shared>() else {
                     continue;
                 };

@@ -24,6 +24,7 @@ fn settings() -> EncodeSettings {
         desktop_duplication: false,
         software: "Black-Lab LENS test".to_owned(),
         preview: None,
+        preview_fps: 10,
     }
 }
 
