@@ -43,7 +43,7 @@ cargo run -p lens-app
 cargo test --workspace
 ```
 
-Pour juger des performances (processeur, carte graphique), lance plutôt la version optimisée : `cargo run --release -p lens-app`. La version de développement est déjà en partie optimisée (`opt-level` 1 pour LENS, 2 pour les bibliothèques), mais la version optimisée reste la référence.
+Pour juger des performances (processeur, carte graphique), lance plutôt la version optimisée : `cargo run --release -p lens-app`. La version de développement est déjà en partie optimisée (`opt-level` 1 pour LENS, 2 pour les bibliothèques, informations de débogage réduites pour limiter la place prise par `target/`), mais la version optimisée reste la référence.
 
 Pour diffuser ou enregistrer, LENS a besoin de **FFmpeg** (`sudo apt install ffmpeg` sous Kubuntu, voir `docs/DIFFUSION.md` pour Windows).
 
