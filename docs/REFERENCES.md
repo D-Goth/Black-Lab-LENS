@@ -703,6 +703,29 @@ Envoyées au serveur juste après l'acceptation de la publication (message `onMe
 meta.encoder = (!software.is_empty()).then(|| software.to_owned());
 ```
 
+### [OUT-49] `PreviewServer`
+**Fichier** : `crates/lens-output/src/preview.rs`
+Reçoit l'aperçu envoyé par FFmpeg : LENS ouvre un port TCP sur `127.0.0.1` (choisi par le système), FFmpeg s'y connecte et y écrit des images JPEG. Seule la dernière image est gardée.
+
+### [OUT-50] Connexion de FFmpeg
+**Fichier** : `crates/lens-output/src/preview.rs`
+Une seule connexion acceptée, uniquement depuis la machine elle-même, dans les 20 s ; ensuite le port est refermé.
+
+### [OUT-51] `JpegSplitter`
+**Fichier** : `crates/lens-output/src/preview.rs`
+Découpe le flux en images : une image JPEG commence par `FF D8` et finit par `FF D9` (FFmpeg n'écrit jamais `FF D9` au milieu d'une image). Une image de plus de 2 Mo est jetée.
+
+### [OUT-52] Sortie d'aperçu FFmpeg
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Deuxième sortie du même FFmpeg : 10 images/s, 640 px de large, JPEG qualité 8, sans le son. Elle montre exactement l'image envoyée, sans capturer une deuxième fois.
+```text
+-map 0:v:0 -an -vf fps=10,scale=640:-2:flags=fast_bilinear -c:v mjpeg -q:v 8 -f mjpeg tcp://127.0.0.1:PORT
+```
+
+### [OUT-53] Aperçu seul
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+Lance FFmpeg avec la source vidéo et uniquement la sortie d'aperçu (pas de son, pas d'encodage H.264) : pour vérifier l'image avant de passer en direct.
+
 ### [OUT-45] `StreamTarget`
 **Fichier** : `crates/lens-output/src/pipeline.rs`
 Une destination : un nom affiché, une adresse RTMP(S) et sa clé.
@@ -2054,6 +2077,22 @@ Chaque seconde et par destination : images/s et vitesse de FFmpeg, images perdue
 ### [APP-125] Commande `output_open_journals`
 **Fichier** : `crates/lens-app/src/output.rs`
 Ouvre le dossier des journaux (bouton « Journaux de diffusion » dans Paramètres › Diffusion).
+
+### [APP-126] Commande `output_preview`
+**Fichier** : `crates/lens-app/src/output.rs`
+Lance ou arrête l'aperçu seul. Démarrer un stream ou un enregistrement arrête l'aperçu seul : la source n'est jamais capturée deux fois, et l'aperçu continue depuis le stream.
+
+### [APP-127] Diffusion de l'aperçu vers l'interface
+**Fichier** : `crates/lens-app/src/output.rs`
+Toutes les 100 ms, prend la dernière image (stream, sinon enregistrement, sinon aperçu seul) et l'envoie sur `lens://preview` si elle est nouvelle, en `data:image/jpeg;base64,…`.
+
+### [APP-128] Base64
+**Fichier** : `crates/lens-app/src/base64.rs`
+Encodage Base64 (RFC 4648), testé avec les vecteurs officiels. Écrit à la main pour éviter une dépendance.
+
+### [APP-129] Aperçu dans le panneau Programme
+**Fichier** : `crates/lens-app/ui/app.js`
+Bouton « Aperçu » ; l'image n'est acceptée que si c'est bien un JPEG en `data:` (la CSP n'autorise que `self` et `data:` pour les images).
 
 ### Sécurité de la fenêtre (`tauri.conf.json` et `capabilities/default.json`)
 - **CSP stricte** : scripts et styles uniquement depuis l'application (`'self'`), aucun script en ligne, aucune ressource externe (pas de polices Google, pas de CDN, donc aucun appel réseau caché).

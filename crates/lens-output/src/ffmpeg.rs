@@ -105,6 +105,7 @@ pub struct EncodeSettings {
     pub display: String,
     pub desktop_duplication: bool,
     pub software: String,
+    pub preview: Option<String>,
 }
 
 // [OUT-23]
@@ -112,6 +113,22 @@ pub struct EncodeSettings {
 pub enum Sink {
     Pipe,
     File(PathBuf),
+    PreviewOnly,
+}
+
+// [OUT-52]
+fn push_preview(a: &mut Vec<String>, url: &str) {
+    let vf = format!(
+        "fps={},scale={}:-2:flags=fast_bilinear",
+        crate::preview::PREVIEW_FPS,
+        crate::preview::PREVIEW_WIDTH
+    );
+    push(
+        a,
+        &[
+            "-map", "0:v:0", "-an", "-vf", &vf, "-c:v", "mjpeg", "-q:v", "8", "-f", "mjpeg", url,
+        ],
+    );
 }
 
 fn push(args: &mut Vec<String>, items: &[&str]) {
@@ -178,6 +195,12 @@ pub fn build_args(s: &EncodeSettings, sink: &Sink, os: TargetOs) -> Vec<String> 
         },
     }
 
+    if *sink == Sink::PreviewOnly {
+        if let Some(url) = &s.preview {
+            push_preview(&mut a, url);
+        }
+        return a;
+    }
     let silence = "anullsrc=channel_layout=stereo:sample_rate=48000";
     match (&s.audio, os) {
         (AudioSource::Tone, _) => push(
@@ -279,6 +302,10 @@ pub fn build_args(s: &EncodeSettings, sink: &Sink, os: TargetOs) -> Vec<String> 
             push(&mut a, &["-f", "matroska"]);
             a.push(path.to_string_lossy().into_owned());
         }
+        Sink::PreviewOnly => {}
+    }
+    if let Some(url) = &s.preview {
+        push_preview(&mut a, url);
     }
     a
 }
@@ -448,6 +475,19 @@ fn probe(ffmpeg: &Path, encoder: Encoder) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn apercu_en_sortie_secondaire_et_seul() {
+        let mut s = settings();
+        s.preview = Some("tcp://127.0.0.1:5000".to_owned());
+        let full = build_args(&s, &Sink::Pipe, TargetOs::Linux).join(" ");
+        assert!(full.contains("pipe:1 -map 0:v:0 -an -vf fps=10,scale=640:-2"));
+        assert!(full.ends_with("-f mjpeg tcp://127.0.0.1:5000"));
+        let only = build_args(&s, &Sink::PreviewOnly, TargetOs::Linux).join(" ");
+        assert!(!only.contains("-map 1:a:0"));
+        assert!(!only.contains("flv"));
+        assert!(only.ends_with("-f mjpeg tcp://127.0.0.1:5000"));
+    }
+
     fn settings() -> EncodeSettings {
         EncodeSettings {
             width: 1280,
@@ -461,6 +501,7 @@ mod tests {
             display: ":0.0".to_owned(),
             desktop_duplication: false,
             software: String::new(),
+            preview: None,
         }
     }
 

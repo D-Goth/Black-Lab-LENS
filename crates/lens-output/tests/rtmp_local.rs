@@ -23,6 +23,7 @@ fn settings() -> EncodeSettings {
         display: String::new(),
         desktop_duplication: false,
         software: "Black-Lab LENS test".to_owned(),
+        preview: None,
     }
 }
 

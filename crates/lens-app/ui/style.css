@@ -287,3 +287,9 @@ details.panel > summary h2 { margin: 0; }
 .bus-meter .bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
 .bus-meter .fill { height: 100%; width: 0; background: var(--ok); transition: width 60ms linear; }
 .strip .kind.warn { color: #f0b35b; white-space: normal; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.panel-head h2 { margin: 0; }
+.btn.small { padding: 4px 10px; font-size: 12px; }
+.btn.small.on { background: var(--accent); color: #fff; border-color: transparent; }
+.screen { position: relative; overflow: hidden; }
+#program-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
