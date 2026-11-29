@@ -556,6 +556,7 @@ function renderOutput(v) {
   document.getElementById("out-bwtest").checked = !!s.twitch_bandwidth_test;
   fillSelect("out-res", v.resolutions.map((r) => [r, r.replace("x", " × ")]), `${s.width}x${s.height}`);
   fillSelect("out-fps", [[30, "30"], [60, "60"]], s.fps);
+  fillSelect("out-preview-fps", [[10, "10 (économe)"], [30, "30"], [60, "60 (plus gourmand)"]], s.preview_fps);
   fillSelect("out-encoder", [["auto", "Automatique (meilleur disponible)"], ...v.encoders.map((e) => [e.key, e.label])],
     v.encoders.some((e) => e.key === s.encoder) ? s.encoder : "auto");
   document.getElementById("out-vkbps").value = s.video_kbps;
@@ -606,6 +607,7 @@ function readOutputForm() {
     width: w,
     height: h,
     fps: Number(document.getElementById("out-fps").value),
+    preview_fps: Number(document.getElementById("out-preview-fps").value),
     encoder: document.getElementById("out-encoder").value,
     video_kbps: Number(document.getElementById("out-vkbps").value),
     audio_kbps: Number(document.getElementById("out-akbps").value),

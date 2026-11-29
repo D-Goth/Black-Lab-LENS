@@ -136,13 +136,20 @@ fn fs(v: VOut) -> @location(0) vec4<f32> {
         else if (motion == 3) { dir = select(-1.0, 1.0, (i32(band) % 2) == 0); }
         let cross_len = max(select(it.rect.z, it.rect.w, vertical), 1.0);
         let fixed = (hash(vec2(band, seed + 3.0)) - 0.5) * 2.0 * offset;
-        let du = (fixed + dir * time * speed) / cross_len;
+        let wrap = it.slices2.w < 0.5;
+        var shift = fixed + dir * time * speed;
+        if (!wrap && motion != 0) {
+            let amp = max(offset, 1.0);
+            let tri = 1.0 - abs(fract(time * speed / amp * 0.25) * 4.0 - 2.0);
+            shift = dir * amp * tri;
+        }
+        let du = shift / cross_len;
         if (vertical) {
             local.y = local.y + du;
-            if (motion != 0) { local.y = fract(local.y); }
+            if (wrap) { local.y = fract(local.y); }
         } else {
             local.x = local.x + du;
-            if (motion != 0) { local.x = fract(local.x); }
+            if (wrap) { local.x = fract(local.x); }
         }
         if (local.x < 0.0 || local.x > 1.0 || local.y < 0.0 || local.y > 1.0) { discard; }
         band_weight = band_look(band, count, seed);
