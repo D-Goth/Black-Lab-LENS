@@ -7,7 +7,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 | **v0.1 — Fondations** | Squelette, contrat des modules, configuration, application Tauri qui tient toujours dans la fenêtre | Terminé |
 | **v0.2 — Comptes et plateformes** | Connexion Twitch, YouTube, Kick ; chat, stats et événements réels ; Gamebar branchée | En cours |
 | **v0.3 — Audio** | Mélangeur multi-bus, entrées réelles et virtuelles, vumètres, LUFS | En cours |
-| **v0.4 — Rendu et scènes** | Composition GPU, sources, aperçu/programme, mode studio, transitions | À venir |
+| **v0.4 — Rendu et scènes** | Composition GPU, sources, aperçu/programme, mode studio, transitions | En cours |
 | **v0.5 — Diffusion et enregistrement** | Encodage matériel, RTMP/SRT, multi-diffusion, enregistrement, vraies métriques de la Status Bar | En cours (version de test) |
 | **v0.6 — Entrées et dessin** | Clavier/souris/manettes, Input Display, Surface de dessin, raccourcis globaux | À venir |
 | **v0.7 — Aura** | Liaison avec BLAST Broadcaster | À venir |
@@ -76,3 +76,13 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 ## Règle anti-éparpillement
 
 Une nouvelle idée en cours de route ? Elle va dans une *issue* rattachée au bon jalon, pas dans la branche en cours.
+
+## v0.4 — Rendu et scènes
+
+- [x] Aperçu direct du programme (image réellement envoyée)
+- [x] Scènes : ajouter, dupliquer, renommer, supprimer, ordonner
+- [x] Sources : 10 types, propriétés, transformation, fusion, mise à l'échelle, ordre, visibilité, verrou, copier/coller (référence ou copie)
+- [x] Filtres de sources : couleurs, fond vert, rogner, netteté, défilement, opacité ; copier/coller les filtres
+- [ ] Compositeur GPU (lens-render) : afficher réellement les sources d'une scène
+- [ ] Filtres de scène, groupes, projecteurs, capture d'écran d'une scène, multiview
+- [ ] Mode studio et transitions

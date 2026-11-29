@@ -469,6 +469,78 @@ pub fn normalized(mut self) -> Self {
 **Fichier** : `crates/lens-core/src/config.rs`
 Écoute du bus A1 : activée ou non, et nom de la sortie (vide = sortie par défaut du système).
 
+### [COR-21] `SceneError`
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Erreurs des scènes et sources, en français, affichées telles quelles dans le bandeau : nom vide ou en double, élément introuvable, dernière scène, limite, valeur invalide, source verrouillée.
+
+### [COR-22] `SourceKind`
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Les types de sources et leurs réglages : écran, fenêtre, webcam, image, média, couleur, texte, module (Gamebar, Input Display, chat à l'écran). Enregistré en JSON avec un champ `type`.
+
+### [COR-23] Vérification des propriétés
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Chaque réglage est borné : couleur `#rrggbb`, tailles 1–8192, texte ≤ 2000 caractères, chemins ≤ 1024, pas de caractères de contrôle, module connu uniquement.
+
+### [COR-24] `FilterKind`
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Filtres disponibles : correction des couleurs, incrustation (fond vert), rogner, netteté, défilement, opacité, découpe en bandes (nombre, orientation, mouvement, vitesse, décalage, formes aléatoires) glitch (intensité, fréquence, blocs, décalage RVB, bruit, lignes de balayage) et look photo (12 ambiances façon application photo, avec grain, vignettage, délavé, température). La découpe en bandes peut aussi colorer ses bandes avec un de ces looks (toutes, une sur deux, au hasard, en dégradé). Les deux derniers ont une « graine » : même graine = même découpe aléatoire, pour retrouver un rendu.
+
+### [COR-25] Paramètres d'un filtre
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Pour chaque filtre : la liste de ses réglages avec minimum, maximum et valeur par défaut, ou une liste de choix (`choices`, valeur arrondie à l'entier : 0 = premier choix). L'interface construit ses curseurs à partir de cette table et le cœur refuse toute valeur hors limites.
+
+### [COR-26] `Filter`
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Un filtre posé sur une source : type, nom, activé ou non, valeurs.
+
+### [COR-27] `Source`
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Une source : nom unique, type et réglages, filtres. Une même source peut apparaître dans plusieurs scènes (référence), comme dans OBS.
+
+### [COR-28] `BlendMode` et `ScaleFilter`
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Mode de fusion (normal, addition, soustraction, écran, produit, éclaircir, obscurcir) et filtre de mise à l'échelle (auto, point, bilinéaire, bicubique, Lanczos, zone) d'un élément de scène.
+
+### [COR-29] `Transform`
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Position, taille, rotation, retournements et rognage d'un élément, en pixels du programme (1920 × 1080). Valeurs vérifiées : nombres finis, taille ≥ 1, rognage positif.
+
+### [COR-30] `SceneItem`
+**Fichier** : `crates/lens-core/src/scenes.rs`
+La présence d'une source dans une scène : visible, verrouillée, transformation, fusion, mise à l'échelle. Le premier de la liste est au premier plan.
+
+### [COR-31] `Scene`
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Une scène : nom unique, éléments, filtres de scène (réservés pour le compositeur).
+
+### [COR-32] `Order`
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Monter, descendre, tout en haut, tout en bas : utilisé pour les scènes, les éléments et les filtres.
+
+### [COR-33] `TransformAction`
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Les raccourcis du menu « Transformer » : réinitialiser, rotations, retournements, ajuster / étirer / centrer à l'écran.
+
+### [COR-34] `SceneOp`
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Toutes les modifications possibles, sous forme d'une liste fermée. L'interface envoie une opération, le cœur la vérifie et l'applique : rien d'autre ne peut modifier les scènes.
+
+### [COR-35] `SceneCollection`
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Toutes les scènes et sources, la scène active et le prochain identifiant. Par défaut : une scène « Scène 1 » vide.
+
+### [COR-36] Réparation au chargement
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Une configuration abîmée ou modifiée à la main est corrigée : éléments qui pointent vers une source disparue retirés, scène active valide, compteur d'identifiants toujours au-dessus des identifiants existants.
+
+### [COR-37] Application d'une opération
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Vérifie puis applique. Points notables : un nom est unique sans tenir compte des majuscules ; supprimer le dernier élément qui utilise une source supprime la source ; dupliquer une scène garde des références vers les mêmes sources ; « Coller (dupliquer) » crée une vraie copie nommée « Nom 2 » ; un élément verrouillé ne peut être ni déplacé, ni transformé, ni supprimé.
+
+### [COR-38] Transformations rapides
+**Fichier** : `crates/lens-core/src/scenes.rs`
+« Ajuster à l'écran » garde les proportions et centre ; « Étirer » remplit tout le programme ; les rotations restent entre 0 et 360°.
+
 ---
 
 ## lens-output (`OUT`)
@@ -2093,6 +2165,63 @@ Encodage Base64 (RFC 4648), testé avec les vecteurs officiels. Écrit à la mai
 ### [APP-129] Aperçu dans le panneau Programme
 **Fichier** : `crates/lens-app/ui/app.js`
 Bouton « Aperçu » ; l'image n'est acceptée que si c'est bien un JPEG en `data:` (la CSP n'autorise que `self` et `data:` pour les images).
+
+### [APP-145] Source existante
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Sous-menu « Ajouter une source › Source existante » : toutes les sources déjà créées (écran, webcam…), triées par nom, cochées si déjà dans la scène. Les ajouter crée une référence : même capture, réglages et filtres partagés, comme dans OBS.
+
+### [APP-130] Scènes dans l'état
+**Fichier** : `crates/lens-app/src/state.rs`
+Lit les scènes (réparées par `[COR-36]`), applique une opération sur une copie puis enregistre : si l'opération est refusée, rien ne change.
+
+### [APP-131] `SceneCatalog`
+**Fichier** : `crates/lens-app/src/scenes.rs`
+Ce que l'interface doit savoir pour construire ses menus : types de sources, filtres et leurs paramètres, modes de fusion, filtres de mise à l'échelle.
+
+### [APP-132] Commande `scenes_catalog`
+### [APP-133] Commande `scenes_state`
+### [APP-134] Commande `scenes_apply`
+**Fichier** : `crates/lens-app/src/scenes.rs`
+Une seule commande de modification, qui reçoit une `SceneOp` typée : une opération inconnue ou mal formée est refusée par serde avant même d'arriver au cœur.
+
+### [APP-135] Envoi d'une opération
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Envoie l'opération et redessine avec ce que renvoie le cœur (jamais d'état deviné côté interface).
+
+### [APP-136] Menu contextuel
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Menus et sous-menus façon OBS, construits avec le DOM ; se ferme au clic ailleurs ou avec Échap ; reste dans la fenêtre.
+
+### [APP-137] Fenêtre de saisie
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Petite fenêtre modale pour nommer une scène ou une source (Entrée pour valider, Échap pour annuler).
+
+### [APP-138] Menu « Ordonner »
+**Fichier** : `crates/lens-app/ui/scenes.js`
+
+### [APP-139] Ajout d'une source
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Demande le nom, ajoute la source en haut de la scène active puis ouvre ses propriétés, comme OBS.
+
+### [APP-140] Propriétés d'une source
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Formulaire construit selon le type de source.
+
+### [APP-141] Transformation
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Position, taille, rotation, retournements et rognage en chiffres.
+
+### [APP-142] Filtres
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Ajouter, activer, ordonner, supprimer ; un curseur par paramètre, enregistré au relâchement.
+
+### [APP-143] Listes Scènes et Sources
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Clic : activer ; double-clic : renommer la scène / propriétés de la source ; clic droit : menu ; F2 : renommer ; Suppr : supprimer ; Ctrl+C / Ctrl+V : copier / coller une source. Œil pour masquer, cadenas pour verrouiller.
+
+### [APP-144] Démarrage des scènes
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Charge le catalogue et les scènes, ajoute les boutons « + » et les menus sur le fond des panneaux.
 
 ### Sécurité de la fenêtre (`tauri.conf.json` et `capabilities/default.json`)
 - **CSP stricte** : scripts et styles uniquement depuis l'application (`'self'`), aucun script en ligne, aucune ressource externe (pas de polices Google, pas de CDN, donc aucun appel réseau caché).

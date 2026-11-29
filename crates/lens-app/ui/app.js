@@ -236,22 +236,6 @@ async function toggleModule(id, loaded) {
 
 // [APP-24]
 function renderStudioDemo() {
-  const scenes = [["Intro", "Stinger"], ["Jeu + Webcam", "Principal"], ["Talk-show BLAST", "Aura"], ["Pause", "BRB"], ["Outro", "Crédits"]];
-  let current = 1;
-  const list = document.getElementById("scenes");
-  const draw = () => list.replaceChildren(...scenes.map(([name, tag], i) =>
-    el("li", {}, [el("button", {
-      type: "button",
-      class: i === current ? "active" : "",
-      onclick: () => { current = i; draw(); },
-    }, [el("span", { text: name }), el("span", { class: "tag", text: tag })])])));
-  draw();
-
-  document.getElementById("sources").replaceChildren(
-    ...[["Webcam", "Vidéo"], ["Jeu", "Capture"], ["Gamebar", "Module"], ["Input Display", "Module"], ["BLAST — Antenne", "Aura"]]
-      .map(([name, kind]) => el("li", { class: "source" }, [el("span", { class: "dot" }), el("span", { class: "spacer", text: name }), el("span", { class: "tag", text: kind })])),
-  );
-
   const tools = ["Stylo", "Surligneur", "Ligne", "Flèche", "Rectangle", "Texte", "Gomme"];
   const bar = document.getElementById("draw-tools");
   const buttons = tools.map((label, i) => el("button", {

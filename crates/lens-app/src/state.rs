@@ -2,7 +2,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use lens_audio::{ChannelRole, ChannelStrip};
-use lens_core::{MonitorConfig, OutputConfig, StripConfig, UserConfig, is_valid_client_id};
+use lens_core::{
+    MonitorConfig, OutputConfig, SceneCollection, SceneOp, StripConfig, UserConfig,
+    is_valid_client_id,
+};
 use lens_modules::{Capability, ModuleState, Registry};
 use serde::Serialize;
 
@@ -200,6 +203,19 @@ impl AppState {
         }
         self.config.audio.monitor = monitor;
         self.save()
+    }
+
+    // [APP-130]
+    pub fn scenes(&self) -> SceneCollection {
+        self.config.scenes.clone().normalized()
+    }
+
+    pub fn apply_scene_op(&mut self, op: SceneOp) -> Result<SceneCollection, String> {
+        let mut scenes = self.scenes();
+        scenes.apply(op).map_err(|e| e.to_string())?;
+        self.config.scenes = scenes.clone();
+        self.save()?;
+        Ok(scenes)
     }
 
     // [APP-65]

@@ -24,6 +24,7 @@ pub struct UserConfig {
     pub platforms: PlatformsConfig,
     pub audio: AudioConfig,
     pub output: OutputConfig,
+    pub scenes: crate::SceneCollection,
 }
 
 // [COR-18]
@@ -177,6 +178,7 @@ impl Default for UserConfig {
             platforms: PlatformsConfig::default(),
             audio: AudioConfig::default(),
             output: OutputConfig::default(),
+            scenes: crate::SceneCollection::default(),
         }
     }
 }
