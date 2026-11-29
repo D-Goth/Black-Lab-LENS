@@ -10,7 +10,7 @@ mod service;
 mod vault;
 
 pub use audio_feed::{AudioFeed, AudioPull, MIXER_CHANNELS, MixerAudio};
-pub use capture::{CaptureFeed, CaptureSpec, capture_args};
+pub use capture::{CaptureFeed, CaptureSpec, FrameFormat, capture_args, capture_format};
 pub use ffmpeg::{
     AudioSource, EncodeSettings, Encoder, FfProgress, FfmpegInfo, Sink, TargetOs, VideoSource,
     build_args, detect_encoders, locate_ffmpeg,
