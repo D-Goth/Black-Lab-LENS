@@ -37,6 +37,9 @@ pub struct Compositor {
     readback: wgpu::Buffer,
     padded_row: u32,
     textures: HashMap<u32, SourceTexture>,
+    yuv_layout: wgpu::BindGroupLayout,
+    yuv_pipeline: wgpu::RenderPipeline,
+    planes: HashMap<u32, wgpu::Texture>,
 }
 
 const BLENDS: [BlendMode; 7] = [
@@ -68,6 +71,69 @@ fn blend_state(mode: BlendMode) -> wgpu::BlendState {
         BlendMode::Darken => comp(F::One, F::One, O::Min),
     };
     wgpu::BlendState { color, alpha }
+}
+
+fn yuv_pipeline(device: &wgpu::Device) -> (wgpu::BindGroupLayout, wgpu::RenderPipeline) {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("i420"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("yuv.wgsl").into()),
+    });
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("i420"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+        ],
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("i420"),
+        bind_group_layouts: &[Some(&layout)],
+        immediate_size: 0,
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("i420"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+    (layout, pipeline)
 }
 
 fn padded_row(width: u32) -> u32 {
@@ -169,6 +235,7 @@ impl Compositor {
                 (mode, p)
             })
             .collect();
+        let (yuv_layout, yuv_pipeline) = yuv_pipeline(&device);
         let linear = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("linear"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -208,6 +275,9 @@ impl Compositor {
             readback,
             padded_row: padded,
             textures: HashMap::new(),
+            yuv_layout,
+            yuv_pipeline,
+            planes: HashMap::new(),
         })
     }
 
@@ -295,6 +365,160 @@ impl Compositor {
 
     pub fn retain(&mut self, keep: &[u32]) {
         self.textures.retain(|id, _| keep.contains(id));
+        self.planes.retain(|id, _| keep.contains(id));
+    }
+
+    // [RND-27]
+    pub fn upload_i420(
+        &mut self,
+        source: u32,
+        width: u32,
+        height: u32,
+        data: &[u8],
+    ) -> Result<(), RenderError> {
+        if width == 0
+            || height == 0
+            || width > 8192
+            || height > 8192
+            || !width.is_multiple_of(2)
+            || !height.is_multiple_of(2)
+        {
+            return Err(RenderError::Size);
+        }
+        let rows = height * 3 / 2;
+        if data.len() != (width as usize) * (rows as usize) {
+            return Err(RenderError::Size);
+        }
+        let plane_ok = self
+            .planes
+            .get(&source)
+            .is_some_and(|t| t.width() == width && t.height() == rows);
+        if !plane_ok {
+            let plane = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("i420"),
+                size: wgpu::Extent3d {
+                    width,
+                    height: rows,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::R8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            self.planes.insert(source, plane);
+        }
+        let target_ok = self
+            .textures
+            .get(&source)
+            .is_some_and(|t| t.render && t.width == width && t.height == height);
+        if !target_ok {
+            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("video"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: FORMAT,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            self.textures.insert(
+                source,
+                SourceTexture {
+                    view,
+                    texture,
+                    width,
+                    height,
+                    render: true,
+                },
+            );
+        }
+        let (Some(plane), Some(target)) = (self.planes.get(&source), self.textures.get(&source))
+        else {
+            return Err(RenderError::Size);
+        };
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: plane,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            data,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width),
+                rows_per_image: Some(rows),
+            },
+            wgpu::Extent3d {
+                width,
+                height: rows,
+                depth_or_array_layers: 1,
+            },
+        );
+        let mut size = [0u8; 16];
+        size[..4].copy_from_slice(&width.to_le_bytes());
+        size[4..8].copy_from_slice(&height.to_le_bytes());
+        let uniform = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("i420"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.queue.write_buffer(&uniform, 0, &size);
+        let plane_view = plane.create_view(&wgpu::TextureViewDescriptor::default());
+        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("i420"),
+            layout: &self.yuv_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&plane_view),
+                },
+            ],
+        });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("i420"),
+            });
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("i420"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &target.view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.yuv_pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        self.queue.submit([encoder.finish()]);
+        Ok(())
     }
 
     // [RND-26]

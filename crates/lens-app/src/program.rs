@@ -6,7 +6,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use lens_core::{SceneCollection, Source, SourceKind};
-use lens_output::{CaptureFeed, CaptureSpec, FrameSink, TargetOs, capture_args};
+use lens_output::{
+    CaptureFeed, CaptureSpec, FrameFormat, FrameSink, TargetOs, capture_args, capture_format,
+};
 use lens_render::{
     Canvas, Canvas2D, Compositor, color_image, decode_image, parse_hex_color, render_chat,
     render_gamebar, render_notice, render_text,
@@ -182,7 +184,7 @@ fn load_source(comp: &mut Compositor, src: &Source, settings: &ProgramSettings) 
                 );
                 return Feed::Idle;
             };
-            match CaptureFeed::start(&settings.ffmpeg, &args, w, h) {
+            match CaptureFeed::start_as(&settings.ffmpeg, &args, w, h, capture_format(&spec)) {
                 Ok(feed) => Feed::Capture(feed),
                 Err(_) => {
                     placeholder(
@@ -206,7 +208,10 @@ fn pump_feed(comp: &mut Compositor, id: u32, l: &mut Loaded, collection: &SceneC
                 && count != l.last_count
             {
                 l.last_count = count;
-                let _ = comp.upload(id, feed.width, feed.height, &frame);
+                let _ = match feed.format {
+                    FrameFormat::I420 => comp.upload_i420(id, feed.width, feed.height, &frame),
+                    FrameFormat::Rgba => comp.upload(id, feed.width, feed.height, &frame),
+                };
             }
         }
         Feed::Portal { slot, notified } => {

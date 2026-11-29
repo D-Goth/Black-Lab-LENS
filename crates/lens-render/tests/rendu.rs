@@ -187,3 +187,29 @@ fn scene_dans_une_scene() {
     assert_eq!(&px(&frame.rgba, 64, 10, 16)[..3], &[255, 0, 0]);
     assert_eq!(&px(&frame.rgba, 64, 50, 16)[..3], &[0, 0, 0]);
 }
+
+#[test]
+fn video_i420_convertie_sur_la_carte() {
+    let Some(mut c) = compositor() else { return };
+    let (w, h) = (8u32, 4u32);
+    let mut data = vec![63u8; (w * h) as usize];
+    data.extend(vec![102u8; (w * h / 4) as usize]);
+    data.extend(vec![240u8; (w * h / 4) as usize]);
+    c.upload_i420(1, w, h, &data).unwrap();
+    assert!(c.upload_i420(1, 7, 4, &data).is_err());
+    let scene = Scene {
+        id: 1,
+        name: "A".into(),
+        items: vec![item(10, 1, Transform::default(), BlendMode::Normal)],
+        filters: vec![],
+    };
+    let frame = c
+        .render(
+            &coll(vec![scene], vec![source(1, "#000000", vec![])]),
+            1,
+            0.0,
+        )
+        .unwrap();
+    let p = px(&frame.rgba, 64, 30, 16);
+    assert!(p[0] > 245 && p[1] < 10 && p[2] < 10, "{p:?}");
+}

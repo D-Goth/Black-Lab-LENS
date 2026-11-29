@@ -700,6 +700,18 @@ for (source, child) in scenes.nested_order(root) {
 }
 ```
 
+### [RND-27] `upload_i420` (vidéo en YUV)
+**Fichiers** : `crates/lens-render/src/gpu.rs`, `crates/lens-render/src/yuv.wgsl`
+Les vidéos et webcams arrivent en YUV 4:2:0 (le format natif des vidéos) au lieu de RVBA : 1,5 octet par pixel au lieu de 4, et FFmpeg n'a plus à convertir les couleurs sur le processeur. Les trois plans sont posés tels quels dans une texture 8 bits, puis une petite passe sur la carte graphique les convertit en RVBA (matrice BT.709, plage TV) dans la texture de la source, qui se compose ensuite comme les autres.
+```wgsl
+let luma = byte_at(y * w + x);
+let cb = byte_at(w * h + ci);
+let cr = byte_at(w * h + (w * h) / 4u + ci);
+```
+FFmpeg ne touche pas aux couleurs (une conversion de matrice doublait son travail) : la carte graphique applique BT.709 plage TV, la norme des vidéos HD ; une vieille vidéo SD (BT.601) peut avoir des couleurs très légèrement décalées.
+
+Mesuré sur une vidéo 1080p30 en boucle, sortie 720p, FFmpeg seul : 3,4 s de processeur pour 8 s de vidéo avant (RVBA, 60 i/s forcés), 1,7 s après (YUV, cadence d'origine), sans compter le décodage par la carte graphique ; et 2,7 fois moins de données à copier ensuite côté LENS.
+
 ### Effets du shader (`compose.wgsl`)
 Ordre d'application : défilement, découpe en bandes, glitch, puis incrustation, correction des couleurs, look photo, look des bandes, opacité.
 - **Découpe en bandes** : les bandes se décalent (aléatoirement si « immobiles », en mouvement sinon), avec espace et formes aléatoires ; le look est appliqué selon la répartition choisie. Option **Bords** : « Sans bord » fait reboucler l'image (ce qui sort d'un côté revient de l'autre, aucun vide) ; « Butée » fait aller-retour chaque bande entre −décalage et +décalage (onde triangulaire), le vide apparaît au bord.
@@ -1009,11 +1021,15 @@ Ce qu'il faut capturer pour une source : écran (numéro), fenêtre (titre, Wind
 
 ### [OUT-57] Arguments de capture
 **Fichier** : `crates/lens-output/src/capture.rs`
-Un petit FFmpeg par source, qui décode et redimensionne à la définition de sortie, puis écrit des images RVBA brutes. Refusé : webcam Linux hors `/dev/video*`, média qui n'est pas un fichier local (pas d'URL réseau), fenêtre sous Linux (pas encore possible avec x11grab).
+Un petit FFmpeg par source, qui décode et redimensionne à la définition de sortie, puis écrit des images brutes : RVBA pour les captures d'écran et de fenêtre, YUV 4:2:0 pour les vidéos et webcams (`[RND-27]`). Les vidéos sont décodées par la carte graphique quand c'est possible (`-hwaccel auto`, sinon le processeur prend le relais) et gardent leur cadence d'origine : une vidéo à 30 i/s n'est plus doublée à 60 i/s, le Programme réutilise simplement la dernière image. Refusé : webcam Linux hors `/dev/video*`, média qui n'est pas un fichier local (pas d'URL réseau), fenêtre sous Linux (pas encore possible avec x11grab).
 
 ### [OUT-58] `CaptureFeed`
 **Fichier** : `crates/lens-output/src/capture.rs`
-Lit les images de ce FFmpeg et garde la dernière. Supprimer la source arrête FFmpeg.
+Lit les images de ce FFmpeg et garde la dernière. Supprimer la source arrête FFmpeg. Deux tampons tournent : plus aucune allocation ni copie de l'image entière à chaque image (avant : 8 Mo copiés 60 fois par seconde en 1080p).
+
+### [OUT-65] `FrameFormat`
+**Fichier** : `crates/lens-output/src/capture.rs`
+Format des images d'une capture (`Rgba` ou `I420`) et taille d'une image. Les dimensions sont arrondies au pair en YUV 4:2:0.
 
 ### [OUT-59] `CaptureFeed::spawn`
 **Fichier** : `crates/lens-output/src/capture.rs`
