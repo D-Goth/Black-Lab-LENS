@@ -55,7 +55,7 @@ function buildMenu(entries) {
       el("span", { class: "ctx-key", text: e.sub ? "›" : (e.key || "") }),
     ]);
     if (e.disabled) btn.disabled = true;
-    if (e.sub) {
+    if (e.sub && !e.disabled) {
       const wrap = el("div", { class: "ctx-parent" }, [btn]);
       const child = buildMenu(e.sub);
       child.classList.add("ctx-sub");
@@ -156,7 +156,22 @@ async function addSource(kind, label) {
 }
 
 function addSourceMenu() {
-  return (sc.catalog ? sc.catalog.source_types : []).map(([key, label]) => ({ label, run: () => addSource(key, label) }));
+  const types = (sc.catalog ? sc.catalog.source_types : []).map(([key, label]) => ({ label, run: () => addSource(key, label) }));
+  return [...types, "-", { label: "Source existante", disabled: !sc.data || !sc.data.sources.length, sub: existingSourcesMenu() }];
+}
+
+// [APP-145]
+function existingSourcesMenu() {
+  const scene = activeScene();
+  const here = new Set(scene ? scene.items.map((i) => i.source) : []);
+  return (sc.data ? sc.data.sources : [])
+    .slice()
+    .sort((a, b) => a.name.localeCompare(b.name, "fr"))
+    .map((s) => ({
+      label: `${s.name} — ${kindLabel(s.kind)}`,
+      checked: here.has(s.id),
+      run: () => sceneOp({ op: "paste_reference", scene: activeScene().id, source: s.id }),
+    }));
 }
 
 function transformMenu(item) {
@@ -327,7 +342,13 @@ function openFilters(source) {
       enabled.addEventListener("change", async () => { await sceneOp({ op: "toggle_filter", source: source.id, filter: f.id, enabled: enabled.checked }); });
       const params = (def ? def.params : []).map((p) => {
         const value = (f.values.find(([k]) => k === p.key) || [p.key, p.default])[1];
-        const range = input("range", value, { min: String(p.min), max: String(p.max), step: String((p.max - p.min) / 200) });
+        if (p.choices.length) {
+          const select = el("select", { "aria-label": p.label }, p.choices.map((label, i) => el("option", { value: String(i), text: label })));
+          select.value = String(Math.round(value));
+          select.addEventListener("change", () => sceneOp({ op: "set_filter_value", source: source.id, filter: f.id, key: p.key, value: Number(select.value) }));
+          return el("label", { class: "param" }, [el("span", { text: p.label }), select, el("span")]);
+        }
+        const range = input("range", value, { min: String(p.min), max: String(p.max), step: ["count", "seed", "block"].includes(p.key) ? "1" : String((p.max - p.min) / 200) });
         const out = el("span", { class: "mono small", text: String(Math.round(value * 100) / 100) });
         range.addEventListener("input", () => { out.textContent = String(Math.round(Number(range.value) * 100) / 100); });
         range.addEventListener("change", () => sceneOp({ op: "set_filter_value", source: source.id, filter: f.id, key: p.key, value: Number(range.value) }));

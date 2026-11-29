@@ -483,11 +483,11 @@ Chaque réglage est borné : couleur `#rrggbb`, tailles 1–8192, texte ≤ 2000
 
 ### [COR-24] `FilterKind`
 **Fichier** : `crates/lens-core/src/scenes.rs`
-Filtres disponibles : correction des couleurs, incrustation (fond vert), rogner, netteté, défilement, opacité.
+Filtres disponibles : correction des couleurs, incrustation (fond vert), rogner, netteté, défilement, opacité, découpe en bandes (nombre, orientation, mouvement, vitesse, décalage, formes aléatoires) et glitch (intensité, fréquence, blocs, décalage RVB, bruit, lignes de balayage). Les deux derniers ont une « graine » : même graine = même découpe aléatoire, pour retrouver un rendu.
 
 ### [COR-25] Paramètres d'un filtre
 **Fichier** : `crates/lens-core/src/scenes.rs`
-Pour chaque filtre : la liste de ses réglages avec minimum, maximum et valeur par défaut. L'interface construit ses curseurs à partir de cette table et le cœur refuse toute valeur hors limites.
+Pour chaque filtre : la liste de ses réglages avec minimum, maximum et valeur par défaut, ou une liste de choix (`choices`, valeur arrondie à l'entier : 0 = premier choix). L'interface construit ses curseurs à partir de cette table et le cœur refuse toute valeur hors limites.
 
 ### [COR-26] `Filter`
 **Fichier** : `crates/lens-core/src/scenes.rs`
@@ -2165,6 +2165,10 @@ Encodage Base64 (RFC 4648), testé avec les vecteurs officiels. Écrit à la mai
 ### [APP-129] Aperçu dans le panneau Programme
 **Fichier** : `crates/lens-app/ui/app.js`
 Bouton « Aperçu » ; l'image n'est acceptée que si c'est bien un JPEG en `data:` (la CSP n'autorise que `self` et `data:` pour les images).
+
+### [APP-145] Source existante
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Sous-menu « Ajouter une source › Source existante » : toutes les sources déjà créées (écran, webcam…), triées par nom, cochées si déjà dans la scène. Les ajouter crée une référence : même capture, réglages et filtres partagés, comme dans OBS.
 
 ### [APP-130] Scènes dans l'état
 **Fichier** : `crates/lens-app/src/state.rs`

@@ -26,6 +26,7 @@ struct ParamView {
     min: f32,
     max: f32,
     default: f32,
+    choices: &'static [&'static str],
 }
 
 #[derive(Serialize)]
@@ -63,6 +64,7 @@ pub fn scenes_catalog() -> SceneCatalog {
                         min: p.min,
                         max: p.max,
                         default: p.default,
+                        choices: p.choices,
                     })
                     .collect(),
             })

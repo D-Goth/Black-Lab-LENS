@@ -177,6 +177,8 @@ pub enum FilterKind {
     Sharpen,
     Scroll,
     Opacity,
+    Slices,
+    Glitch,
 }
 
 pub struct FilterParam {
@@ -185,6 +187,23 @@ pub struct FilterParam {
     pub min: f32,
     pub max: f32,
     pub default: f32,
+    pub choices: &'static [&'static str],
+}
+
+const fn c(
+    key: &'static str,
+    label: &'static str,
+    choices: &'static [&'static str],
+    default: f32,
+) -> FilterParam {
+    FilterParam {
+        key,
+        label,
+        min: 0.0,
+        max: (choices.len() - 1) as f32,
+        default,
+        choices,
+    }
 }
 
 const fn p(
@@ -200,17 +219,20 @@ const fn p(
         min,
         max,
         default,
+        choices: &[],
     }
 }
 
 impl FilterKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::ColorCorrection,
         Self::ChromaKey,
         Self::Crop,
         Self::Sharpen,
         Self::Scroll,
         Self::Opacity,
+        Self::Slices,
+        Self::Glitch,
     ];
 
     pub fn label(self) -> &'static str {
@@ -221,6 +243,8 @@ impl FilterKind {
             Self::Sharpen => "Netteté",
             Self::Scroll => "Défilement",
             Self::Opacity => "Opacité",
+            Self::Slices => "Découpe en bandes",
+            Self::Glitch => "Glitch",
         }
     }
 
@@ -250,6 +274,39 @@ impl FilterKind {
             p("speed_y", "Vitesse verticale", -500.0, 500.0, 0.0),
         ];
         const OPACITY: [FilterParam; 1] = [p("opacity", "Opacité (%)", 0.0, 100.0, 100.0)];
+        const SLICES: [FilterParam; 7] = [
+            p("count", "Nombre de bandes", 1.0, 64.0, 8.0),
+            c(
+                "direction",
+                "Orientation",
+                &["Horizontales", "Verticales"],
+                0.0,
+            ),
+            c(
+                "motion",
+                "Mouvement",
+                &[
+                    "Immobiles",
+                    "Vers le bas / la droite",
+                    "Vers le haut / la gauche",
+                    "Alternées",
+                ],
+                3.0,
+            ),
+            p("speed", "Vitesse (px/s)", 0.0, 1000.0, 120.0),
+            p("offset", "Décalage max (px)", 0.0, 1000.0, 60.0),
+            p("random", "Formes aléatoires (%)", 0.0, 100.0, 0.0),
+            p("seed", "Graine aléatoire", 0.0, 9999.0, 1.0),
+        ];
+        const GLITCH: [FilterParam; 7] = [
+            p("intensity", "Intensité (%)", 0.0, 100.0, 40.0),
+            p("frequency", "Fréquence (par seconde)", 0.0, 30.0, 4.0),
+            p("block", "Taille des blocs (px)", 2.0, 400.0, 32.0),
+            p("rgb_shift", "Décalage RVB (px)", 0.0, 60.0, 6.0),
+            p("noise", "Bruit (%)", 0.0, 100.0, 10.0),
+            p("scanlines", "Lignes de balayage (%)", 0.0, 100.0, 0.0),
+            p("seed", "Graine aléatoire", 0.0, 9999.0, 1.0),
+        ];
         match self {
             Self::ColorCorrection => &COLOR,
             Self::ChromaKey => &CHROMA,
@@ -257,6 +314,8 @@ impl FilterKind {
             Self::Sharpen => &SHARPEN,
             Self::Scroll => &SCROLL,
             Self::Opacity => &OPACITY,
+            Self::Slices => &SLICES,
+            Self::Glitch => &GLITCH,
         }
     }
 }
@@ -967,6 +1026,11 @@ impl SceneCollection {
                 if !value.is_finite() || value < param.min || value > param.max {
                     return Err(SceneError::InvalidValue("paramètre hors limites"));
                 }
+                let value = if param.choices.is_empty() {
+                    value
+                } else {
+                    value.round()
+                };
                 if let Some(slot) = f.values.iter_mut().find(|(k, _)| *k == key) {
                     slot.1 = value;
                 } else {
@@ -1213,6 +1277,40 @@ mod tests {
         .unwrap();
         assert_eq!(c.sources[1].filters[0].values[0].1, 40.0);
         assert_ne!(c.sources[1].filters[0].id, f);
+    }
+
+    #[test]
+    fn filtre_bandes_choix_arrondi() {
+        let (mut c, _, source) = with_source();
+        c.apply(SceneOp::AddFilter {
+            source,
+            kind: FilterKind::Slices,
+        })
+        .unwrap();
+        let f = c.sources[0].filters[0].id;
+        c.apply(SceneOp::SetFilterValue {
+            source,
+            filter: f,
+            key: "direction".into(),
+            value: 0.7,
+        })
+        .unwrap();
+        let dir = c.sources[0].filters[0]
+            .values
+            .iter()
+            .find(|(k, _)| k == "direction")
+            .unwrap()
+            .1;
+        assert_eq!(dir, 1.0);
+        assert!(
+            c.apply(SceneOp::SetFilterValue {
+                source,
+                filter: f,
+                key: "motion".into(),
+                value: 4.0
+            })
+            .is_err()
+        );
     }
 
     #[test]
