@@ -998,7 +998,11 @@ Découpe le flux en images : une image JPEG commence par `FF D8` et finit par `F
 
 ### [OUT-52] Sortie d'aperçu FFmpeg
 **Fichier** : `crates/lens-output/src/ffmpeg.rs`
-Deuxième sortie du même FFmpeg : 10, 30 ou 60 images/s selon Paramètres › Diffusion › Aperçu (30 par défaut), 640 px de large, JPEG qualité 8, sans le son. Elle montre exactement l'image envoyée, sans capturer une deuxième fois.
+Deuxième sortie du même FFmpeg : 10, 30 ou 60 images/s selon Paramètres › Diffusion › Aperçu (30 par défaut), netteté réglable (Paramètres › Diffusion › Aperçu (netteté)), sans le son. Elle montre l'image envoyée, sans capturer une deuxième fois, mais réduite et compressée en JPEG pour l'affichage : **la qualité du stream n'est pas celle de l'aperçu**.
+
+### [OUT-66] `preview_quality`
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Trois niveaux : Économe (640 px, JPEG qualité 8), Standard (960 px, qualité 5, par défaut), Nette (1280 px, qualité 3 ; plus le chiffre est bas, meilleure est l'image). Plus net = plus de processeur pour l'aperçu seulement, le stream n'est pas touché.
 ```text
 -map 0:v:0 -an -vf fps=10,scale=640:-2:flags=fast_bilinear -c:v mjpeg -q:v 8 -f mjpeg tcp://127.0.0.1:PORT
 ```

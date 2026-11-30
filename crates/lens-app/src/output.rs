@@ -65,6 +65,9 @@ pub fn validate_config(c: &OutputConfig) -> Result<(), String> {
     if !RESOLUTIONS.contains(&(c.width, c.height)) {
         return Err("résolution non proposée".to_owned());
     }
+    if !matches!(c.preview_width, 640 | 960 | 1280) {
+        return Err("qualité d'aperçu invalide".to_owned());
+    }
     if !matches!(c.preview_fps, 10 | 30 | 60) {
         return Err("cadence d'aperçu invalide".to_owned());
     }
@@ -317,6 +320,7 @@ fn encode_settings(
         software: format!("Black-Lab LENS {}", env!("CARGO_PKG_VERSION")),
         preview: None,
         preview_fps: c.preview_fps,
+        preview_width: c.preview_width,
         audio_url: None,
     }
 }

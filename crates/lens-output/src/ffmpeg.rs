@@ -109,6 +109,7 @@ pub struct EncodeSettings {
     pub software: String,
     pub preview: Option<String>,
     pub preview_fps: u32,
+    pub preview_width: u32,
     pub audio_url: Option<String>,
 }
 
@@ -121,16 +122,22 @@ pub enum Sink {
 }
 
 // [OUT-52]
-fn push_preview(a: &mut Vec<String>, url: &str, fps: u32) {
-    let vf = format!(
-        "fps={},scale={}:-2:flags=fast_bilinear",
-        fps.clamp(1, 60),
-        crate::preview::PREVIEW_WIDTH
-    );
+// [OUT-66]
+pub fn preview_quality(width: u32) -> (u32, &'static str) {
+    match width {
+        0..=640 => (640, "8"),
+        641..=960 => (960, "5"),
+        _ => (1280, "3"),
+    }
+}
+
+fn push_preview(a: &mut Vec<String>, url: &str, fps: u32, width: u32) {
+    let (width, q) = preview_quality(width);
+    let vf = format!("fps={},scale={width}:-2:flags=bilinear", fps.clamp(1, 60));
     push(
         a,
         &[
-            "-map", "0:v:0", "-an", "-vf", &vf, "-c:v", "mjpeg", "-q:v", "8", "-f", "mjpeg", url,
+            "-map", "0:v:0", "-an", "-vf", &vf, "-c:v", "mjpeg", "-q:v", q, "-f", "mjpeg", url,
         ],
     );
 }
@@ -221,7 +228,7 @@ pub fn build_args(s: &EncodeSettings, sink: &Sink, os: TargetOs) -> Vec<String> 
 
     if *sink == Sink::PreviewOnly {
         if let Some(url) = &s.preview {
-            push_preview(&mut a, url, s.preview_fps);
+            push_preview(&mut a, url, s.preview_fps, s.preview_width);
         }
         return a;
     }
@@ -381,7 +388,7 @@ pub fn build_args(s: &EncodeSettings, sink: &Sink, os: TargetOs) -> Vec<String> 
         Sink::PreviewOnly => {}
     }
     if let Some(url) = &s.preview {
-        push_preview(&mut a, url, s.preview_fps);
+        push_preview(&mut a, url, s.preview_fps, s.preview_width);
     }
     a
 }
@@ -552,6 +559,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn nettete_de_l_apercu() {
+        assert_eq!(preview_quality(640), (640, "8"));
+        assert_eq!(preview_quality(960), (960, "5"));
+        assert_eq!(preview_quality(4000), (1280, "3"));
+    }
+
+    #[test]
     fn melangeur_et_pistes_separees() {
         let mut s = settings();
         s.audio = AudioSource::Mixer(crate::audio_feed::MixerAudio(std::sync::Arc::new(|| {
@@ -598,6 +612,7 @@ mod tests {
             software: String::new(),
             preview: None,
             preview_fps: 10,
+            preview_width: 640,
             audio_url: None,
         }
     }

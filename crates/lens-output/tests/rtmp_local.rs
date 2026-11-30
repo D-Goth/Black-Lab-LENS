@@ -25,6 +25,7 @@ fn settings() -> EncodeSettings {
         software: "Black-Lab LENS test".to_owned(),
         preview: None,
         preview_fps: 10,
+        preview_width: 640,
         audio_url: None,
     }
 }
