@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 
 use crate::OutputError;
 
-pub const PREVIEW_WIDTH: u32 = 640;
 const MAX_FRAME: usize = 2 * 1024 * 1024;
 const ACCEPT_TIMEOUT: Duration = Duration::from_secs(20);
 
