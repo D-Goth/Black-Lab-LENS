@@ -344,3 +344,12 @@ details.panel > summary h2 { margin: 0; }
 .snap-line.h { left: 0; right: 0; height: 1px; }
 .app-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 220px; overflow: auto; }
 .pill.listening { background: rgba(236, 196, 64, 0.16); border-color: rgba(236, 196, 64, 0.55); color: #f3d77a; }
+.key-groups { display: flex; flex-direction: column; gap: 10px; }
+.key-group { border: 1px solid var(--border, rgba(255,255,255,.12)); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.key-group input[type=color] { flex: 0 0 44px; width: 44px; height: 26px; padding: 0; }
+.key-group .inline strong { flex: 1; }
+.key-chips { display: flex; flex-wrap: wrap; gap: 4px; max-height: 150px; overflow: auto; }
+.chip { font-size: 11px; padding: 2px 7px; border-radius: 6px; border: 1px solid rgba(255,255,255,.16); background: transparent; color: inherit; cursor: pointer; min-width: 26px; }
+.chip.on { background: var(--accent, #5b7cfa); border-color: transparent; color: #fff; }
+.color-trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.color-trio input[type=color] { width: 100%; height: 28px; }

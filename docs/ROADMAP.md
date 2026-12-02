@@ -96,6 +96,7 @@ Une nouvelle idée en cours de route ? Elle va dans une *issue* rattachée au bo
 - [x] Compositeur GPU (lens-render) : couleur, image, écran, fenêtre (Windows), webcam, média ; transformations, fusions, filtres (couleurs, fond vert, rogner, opacité, défilement, bandes, glitch, look photo)
 - [x] Sources texte, Gamebar, chat à l'écran
 - [x] Input Display sous Windows : clavier AZERTY/QWERTY, souris, manette XInput, badge d'écoute
+- [x] Input Display : formats A-RPG, MOBA, MMO, clavier entier, souris seule, manette Xbox / PlayStation / Switch (modèles de l'outil black-lab.fr) ; couleurs Fond / Texte / Appui ; jusqu'à 6 couleurs de touches
 - [x] Édition à la souris dans le Programme, scènes imbriquées, aperçu net et fluide
 - [x] Vidéos en YUV converties sur la carte graphique
 - [ ] Netteté, ordre des filtres

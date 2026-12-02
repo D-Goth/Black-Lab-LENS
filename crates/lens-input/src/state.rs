@@ -1,105 +1,136 @@
-// [INP-01]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Key {
+macro_rules! keys {
+    ($($name:ident),* $(,)?) => {
+        // [INP-01]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum Key {
+            $($name),*
+        }
+
+        impl Key {
+            pub const ALL: &'static [Key] = &[$(Key::$name),*];
+
+            pub fn id(self) -> &'static str {
+                match self {
+                    $(Key::$name => stringify!($name)),*
+                }
+            }
+        }
+    };
+}
+
+keys!(
     Escape,
+    F1,
+    F2,
+    F3,
+    F4,
+    F5,
+    F6,
+    F7,
+    F8,
+    F9,
+    F10,
+    F11,
+    F12,
+    Grave,
     Digit1,
     Digit2,
     Digit3,
     Digit4,
     Digit5,
+    Digit6,
+    Digit7,
+    Digit8,
+    Digit9,
+    Digit0,
+    Minus,
+    Equal,
+    Backspace,
     Tab,
-    CapsLock,
-    Shift,
-    Control,
-    Alt,
-    Space,
-    A,
-    B,
-    C,
-    D,
+    Q,
+    W,
     E,
+    R,
+    T,
+    Y,
+    U,
+    I,
+    O,
+    P,
+    LeftBracket,
+    RightBracket,
+    Enter,
+    CapsLock,
+    A,
+    S,
+    D,
     F,
     G,
-    Q,
-    R,
-    S,
-    T,
-    V,
-    W,
-    X,
+    H,
+    J,
+    K,
+    L,
+    Semicolon,
+    Apostrophe,
+    BackSlash,
+    LShift,
     Z,
-}
+    X,
+    C,
+    V,
+    B,
+    N,
+    M,
+    Comma,
+    Dot,
+    Slash,
+    RShift,
+    LControl,
+    LMeta,
+    LAlt,
+    Space,
+    RAlt,
+    RMeta,
+    RControl,
+    Insert,
+    Home,
+    PageUp,
+    Delete,
+    End,
+    PageDown,
+    Up,
+    Down,
+    Left,
+    Right,
+    NumpadDivide,
+    NumpadMultiply,
+    NumpadSubtract,
+    Numpad7,
+    Numpad8,
+    Numpad9,
+    NumpadAdd,
+    Numpad4,
+    Numpad5,
+    Numpad6,
+    Numpad1,
+    Numpad2,
+    Numpad3,
+    Numpad0,
+    NumpadDecimal,
+);
 
 impl Key {
-    pub const ALL: [Key; 27] = [
-        Key::Escape,
-        Key::Digit1,
-        Key::Digit2,
-        Key::Digit3,
-        Key::Digit4,
-        Key::Digit5,
-        Key::Tab,
-        Key::CapsLock,
-        Key::Shift,
-        Key::Control,
-        Key::Alt,
-        Key::Space,
-        Key::A,
-        Key::B,
-        Key::C,
-        Key::D,
-        Key::E,
-        Key::F,
-        Key::G,
-        Key::Q,
-        Key::R,
-        Key::S,
-        Key::T,
-        Key::V,
-        Key::W,
-        Key::X,
-        Key::Z,
-    ];
-
-    fn bit(self) -> u64 {
-        1 << (self as u32)
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|k| k.id() == id)
     }
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Key::Escape => "Échap",
-            Key::Digit1 => "1",
-            Key::Digit2 => "2",
-            Key::Digit3 => "3",
-            Key::Digit4 => "4",
-            Key::Digit5 => "5",
-            Key::Tab => "Tab",
-            Key::CapsLock => "Verr",
-            Key::Shift => "Maj",
-            Key::Control => "Ctrl",
-            Key::Alt => "Alt",
-            Key::Space => "Espace",
-            Key::A => "A",
-            Key::B => "B",
-            Key::C => "C",
-            Key::D => "D",
-            Key::E => "E",
-            Key::F => "F",
-            Key::G => "G",
-            Key::Q => "Q",
-            Key::R => "R",
-            Key::S => "S",
-            Key::T => "T",
-            Key::V => "V",
-            Key::W => "W",
-            Key::X => "X",
-            Key::Z => "Z",
-        }
+    fn bit(self) -> u128 {
+        1 << (self as u32)
     }
 }
 
 // [INP-02]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MouseButton {
     Left,
     Middle,
@@ -109,8 +140,40 @@ pub enum MouseButton {
 }
 
 impl MouseButton {
+    pub const ALL: [MouseButton; 5] = [
+        MouseButton::Left,
+        MouseButton::Middle,
+        MouseButton::Right,
+        MouseButton::Back,
+        MouseButton::Forward,
+    ];
+
     fn bit(self) -> u8 {
         1 << (self as u8)
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Left => "MouseLeft",
+            Self::Middle => "MouseMiddle",
+            Self::Right => "MouseRight",
+            Self::Back => "MouseBack",
+            Self::Forward => "MouseForward",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Left => "Clic gauche",
+            Self::Middle => "Molette",
+            Self::Right => "Clic droit",
+            Self::Back => "Précédent",
+            Self::Forward => "Suivant",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|b| b.id() == id)
     }
 }
 
@@ -123,6 +186,8 @@ pub enum PadButton {
     North,
     LeftBumper,
     RightBumper,
+    LeftTrigger,
+    RightTrigger,
     Select,
     Start,
     LeftStick,
@@ -134,8 +199,48 @@ pub enum PadButton {
 }
 
 impl PadButton {
+    pub const ALL: [PadButton; 16] = [
+        PadButton::South,
+        PadButton::East,
+        PadButton::West,
+        PadButton::North,
+        PadButton::LeftBumper,
+        PadButton::RightBumper,
+        PadButton::LeftTrigger,
+        PadButton::RightTrigger,
+        PadButton::Select,
+        PadButton::Start,
+        PadButton::LeftStick,
+        PadButton::RightStick,
+        PadButton::Up,
+        PadButton::Down,
+        PadButton::Left,
+        PadButton::Right,
+    ];
+
     fn bit(self) -> u16 {
         1 << (self as u16)
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::South => "PadSouth",
+            Self::East => "PadEast",
+            Self::West => "PadWest",
+            Self::North => "PadNorth",
+            Self::LeftBumper => "PadLeftBumper",
+            Self::RightBumper => "PadRightBumper",
+            Self::LeftTrigger => "PadLeftTrigger",
+            Self::RightTrigger => "PadRightTrigger",
+            Self::Select => "PadSelect",
+            Self::Start => "PadStart",
+            Self::LeftStick => "PadLeftStick",
+            Self::RightStick => "PadRightStick",
+            Self::Up => "PadUp",
+            Self::Down => "PadDown",
+            Self::Left => "PadLeft",
+            Self::Right => "PadRight",
+        }
     }
 }
 
@@ -174,7 +279,7 @@ impl PadState {
 // [INP-04]
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct InputSnapshot {
-    keys: u64,
+    keys: u128,
     mouse: u8,
     pub pad: Option<PadState>,
 }
@@ -205,44 +310,6 @@ impl InputSnapshot {
     }
 }
 
-// [INP-05]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Layout {
-    Azerty,
-    Qwerty,
-    Pad,
-}
-
-impl Layout {
-    pub fn parse(style: &str) -> Self {
-        match style {
-            "qwerty" => Self::Qwerty,
-            "manette" => Self::Pad,
-            _ => Self::Azerty,
-        }
-    }
-
-    pub fn rows(self) -> [&'static [Key]; 5] {
-        use Key::*;
-        match self {
-            Self::Azerty | Self::Pad => [
-                &[Escape, Digit1, Digit2, Digit3, Digit4, Digit5],
-                &[Tab, A, Z, E, R, T],
-                &[CapsLock, Q, S, D, F, G],
-                &[Shift, W, X, C, V, B],
-                &[Control, Alt, Space],
-            ],
-            Self::Qwerty => [
-                &[Escape, Digit1, Digit2, Digit3, Digit4, Digit5],
-                &[Tab, Q, W, E, R, T],
-                &[CapsLock, A, S, D, F, G],
-                &[Shift, Z, X, C, V, B],
-                &[Control, Alt, Space],
-            ],
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,24 +318,23 @@ mod tests {
     fn etat_seulement() {
         let mut s = InputSnapshot::default();
         s.set_key(Key::Z, true);
-        s.set_key(Key::Space, true);
+        s.set_key(Key::NumpadDecimal, true);
         s.set_key(Key::Z, false);
         assert!(!s.key(Key::Z));
-        assert!(s.key(Key::Space));
+        assert!(s.key(Key::NumpadDecimal));
         s.set_mouse(MouseButton::Right, true);
         assert!(s.mouse(MouseButton::Right));
         assert!(!s.mouse(MouseButton::Left));
-        assert_eq!(Key::ALL.len(), 27);
-        assert!((Key::Z as u32) < 64);
+        assert!(Key::ALL.len() <= 128);
     }
 
     #[test]
-    fn dispositions() {
-        assert_eq!(Layout::parse("qwerty").rows()[1][1], Key::Q);
-        assert_eq!(Layout::parse("").rows()[1][1], Key::A);
-        for layout in [Layout::Azerty, Layout::Qwerty] {
-            let n: usize = layout.rows().iter().map(|r| r.len()).sum();
-            assert_eq!(n, 27);
+    fn identifiants() {
+        assert_eq!(Key::from_id("LShift"), Some(Key::LShift));
+        assert_eq!(Key::from_id("Inconnu"), None);
+        assert_eq!(MouseButton::from_id("MouseBack"), Some(MouseButton::Back));
+        for k in Key::ALL {
+            assert_eq!(Key::from_id(k.id()), Some(*k));
         }
     }
 
