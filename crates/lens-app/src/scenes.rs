@@ -1,6 +1,6 @@
 use lens_core::{BlendMode, FilterKind, ScaleFilter, SceneCollection, SceneOp};
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::state::AppState;
 
@@ -156,4 +156,29 @@ pub fn input_keys(format: String, layout: String, pad: String) -> Vec<KeyChoice>
     .into_iter()
     .map(|(id, label)| KeyChoice { id, label })
     .collect()
+}
+
+// [APP-186]
+#[derive(Debug, Serialize)]
+pub struct CameraView {
+    id: String,
+    label: String,
+}
+
+#[tauri::command]
+pub async fn video_devices(app: AppHandle) -> Result<Vec<CameraView>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(ffmpeg) = crate::output::ffmpeg_for(&app) else {
+            return Vec::new();
+        };
+        lens_output::list_video_devices(&ffmpeg, lens_output::TargetOs::current())
+            .into_iter()
+            .map(|d| CameraView {
+                id: d.id,
+                label: d.label,
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
 }

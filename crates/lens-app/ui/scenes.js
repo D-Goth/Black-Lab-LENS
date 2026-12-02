@@ -274,7 +274,7 @@ function openProperties(item) {
   switch (kind.type) {
     case "screen": fields.push(field("Écran (0 = principal)", bind("monitor", input("number", kind.monitor, { min: "0", max: "16" }), int))); break;
     case "window": fields.push(field("Titre de la fenêtre", bind("title", input("text", kind.title, { maxlength: "256" }), text))); break;
-    case "webcam": fields.push(field("Périphérique", bind("device", input("text", kind.device, { maxlength: "256" }), text))); break;
+    case "webcam": fields.push(field("Caméra", cameraPicker(kind))); break;
     case "image": fields.push(field("Image (PNG, JPEG)", browse(bind("path", input("text", kind.path, { maxlength: "1024" }), text), "image", kind))); break;
     case "media":
       fields.push(field("Fichier vidéo ou son", browse(bind("path", input("text", kind.path, { maxlength: "1024" }), text), "media", kind)));
@@ -319,6 +319,28 @@ function openProperties(item) {
     ...fields,
     el("div", { class: "inline end" }, [msg, save]),
   ]));
+}
+
+// [APP-188]
+function cameraPicker(kind) {
+  const select = el("select", { "aria-label": "Caméra" }, [el("option", { value: "", text: "Recherche des caméras…" })]);
+  const manual = input("text", kind.device, { maxlength: "256", placeholder: "Nom exact du périphérique" });
+  manual.hidden = true;
+  manual.addEventListener("change", () => { kind.device = manual.value; });
+  select.addEventListener("change", () => {
+    manual.hidden = select.value !== "@manual";
+    if (select.value !== "@manual") kind.device = select.value;
+  });
+  call("video_devices").then((list) => {
+    const cams = list || [];
+    const options = [el("option", { value: "", text: cams.length ? "Première caméra trouvée" : "Aucune caméra détectée" })];
+    for (const c of cams) options.push(el("option", { value: c.id, text: c.label }));
+    if (kind.device && !cams.some((c) => c.id === kind.device)) options.push(el("option", { value: kind.device, text: `${kind.device} (introuvable)` }));
+    options.push(el("option", { value: "@manual", text: "Saisir à la main…" }));
+    select.replaceChildren(...options);
+    select.value = kind.device || "";
+  });
+  return el("div", { class: "field-stack" }, [select, manual]);
 }
 
 // [APP-184]

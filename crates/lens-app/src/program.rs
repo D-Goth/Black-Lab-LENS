@@ -166,9 +166,19 @@ fn load_source(comp: &mut Compositor, src: &Source, settings: &ProgramSettings) 
             }
         }
         kind => {
-            let Some(spec) = capture_spec(kind) else {
+            let Some(mut spec) = capture_spec(kind) else {
                 return Feed::Idle;
             };
+            // [APP-187]
+            if let CaptureSpec::Webcam { device } = &mut spec
+                && device.is_empty()
+                && let Some(first) =
+                    lens_output::list_video_devices(&settings.ffmpeg, TargetOs::current())
+                        .into_iter()
+                        .next()
+            {
+                *device = first.id;
+            }
             let (w, h) = (settings.width, settings.height);
             let Some(args) = capture_args(
                 &spec,

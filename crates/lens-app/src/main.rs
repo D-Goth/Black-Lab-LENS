@@ -90,6 +90,7 @@ fn main() -> anyhow::Result<()> {
             scenes::scenes_apply,
             scenes::pick_file,
             scenes::input_keys,
+            scenes::video_devices,
             overlay::set_utc_offset,
             output::output_stop_stream,
             output::output_start_record,

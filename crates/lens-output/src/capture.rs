@@ -284,9 +284,115 @@ impl Drop for CaptureFeed {
     }
 }
 
+// [OUT-67]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VideoDevice {
+    pub id: String,
+    pub label: String,
+}
+
+pub fn parse_dshow_devices(stderr: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut in_video = false;
+    for line in stderr.lines() {
+        if line.contains("DirectShow video devices") {
+            in_video = true;
+            continue;
+        }
+        if line.contains("DirectShow audio devices") {
+            in_video = false;
+            continue;
+        }
+        if line.contains("Alternative name") {
+            continue;
+        }
+        let Some(start) = line.find('"') else {
+            continue;
+        };
+        let rest = &line[start + 1..];
+        let Some(end) = rest.find('"') else {
+            continue;
+        };
+        let name = &rest[..end];
+        let tail = &rest[end + 1..];
+        let video = tail.contains("(video)") || (in_video && !tail.contains("(audio)"));
+        if video && !name.is_empty() && !out.iter().any(|n| n == name) {
+            out.push(name.to_owned());
+        }
+    }
+    out
+}
+
+pub fn list_video_devices(ffmpeg: &Path, os: TargetOs) -> Vec<VideoDevice> {
+    match os {
+        TargetOs::Windows => {
+            let output = command(ffmpeg)
+                .args([
+                    "-hide_banner",
+                    "-list_devices",
+                    "true",
+                    "-f",
+                    "dshow",
+                    "-i",
+                    "dummy",
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .output();
+            let Ok(output) = output else {
+                return Vec::new();
+            };
+            parse_dshow_devices(&String::from_utf8_lossy(&output.stderr))
+                .into_iter()
+                .map(|name| VideoDevice {
+                    id: name.clone(),
+                    label: name,
+                })
+                .collect()
+        }
+        _ => {
+            let Ok(dir) = std::fs::read_dir("/dev") else {
+                return Vec::new();
+            };
+            let mut nodes: Vec<String> = dir
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| {
+                    n.strip_prefix("video")
+                        .is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()))
+                })
+                .collect();
+            nodes.sort_by_key(|n| n[5..].parse::<u32>().unwrap_or(u32::MAX));
+            nodes
+                .into_iter()
+                .map(|n| {
+                    let name = std::fs::read_to_string(format!("/sys/class/video4linux/{n}/name"))
+                        .map(|s| s.trim().to_owned())
+                        .unwrap_or_default();
+                    let id = format!("/dev/{n}");
+                    let label = if name.is_empty() {
+                        id.clone()
+                    } else {
+                        format!("{name} ({id})")
+                    };
+                    VideoDevice { id, label }
+                })
+                .collect()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cameras_windows() {
+        let recent = "[dshow @ 01] \"Integrated Camera\" (video)\n[dshow @ 01]   Alternative name \"@device_pnp_x\"\n[dshow @ 01] \"Micro (Realtek)\" (audio)\n[dshow @ 01] \"OBS Virtual Camera\" (none)";
+        assert_eq!(parse_dshow_devices(recent), vec!["Integrated Camera"]);
+        let ancien = "[dshow @ 02] DirectShow video devices (some may be both video and audio devices)\n[dshow @ 02]  \"HD Webcam C270\"\n[dshow @ 02]     Alternative name \"@device_pnp_y\"\n[dshow @ 02] DirectShow audio devices\n[dshow @ 02]  \"Micro\"";
+        assert_eq!(parse_dshow_devices(ancien), vec!["HD Webcam C270"]);
+    }
 
     #[test]
     fn arguments_de_capture() {
