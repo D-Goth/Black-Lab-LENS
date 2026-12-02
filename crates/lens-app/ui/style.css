@@ -146,7 +146,7 @@ p { margin: 0; }
 .strip .kind { font-size: 10px; white-space: nowrap; }
 .strip .kind.real { color: var(--ok); }
 .strip .kind.virtual { color: #c3a6ff; }
-.strip { flex-basis: 112px; }
+.strip { flex-basis: 132px; min-width: 0; }
 .strip.off { opacity: 0.6; }
 .strip-mid { flex: 1; min-height: 40px; display: flex; justify-content: center; gap: 8px; }
 .strip-mid input[type="range"] { height: auto; writing-mode: vertical-lr; direction: rtl; -webkit-appearance: slider-vertical; appearance: slider-vertical; width: 22px; margin: 0; }
@@ -161,7 +161,8 @@ p { margin: 0; }
 .strip-foot { display: flex; gap: 3px; }
 .mute { flex: 1; border: 0; border-radius: 6px; padding: 4px; font-size: 11px; background: rgba(255, 255, 255, 0.08); }
 .mute.on { background: #c0574f; color: #fff; }
-.strip.add { justify-content: center; gap: 8px; flex-basis: 170px; }
+.strip.add { justify-content: center; gap: 8px; flex-basis: 140px; }
+.strip.add select, .strip.add .btn { min-width: 0; width: 100%; }
 .strip.add select { width: 100%; background: var(--field); color: var(--text); border: 1px solid var(--field-border); border-radius: 8px; padding: 6px; font-family: inherit; }
 .audio-error { align-self: center; max-width: 320px; }
 
@@ -281,7 +282,7 @@ details.panel > summary h2 { margin: 0; }
 .strip .kind.role { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; font-family: inherit; color: var(--muted); }
 .strip .kind.role.real { color: var(--ok); }
 .strip .kind.role:hover { text-decoration: underline; }
-.strip.master { flex-basis: 180px; gap: 6px; }
+.strip.master { flex-basis: 170px; gap: 6px; }
 .strip.master select { min-width: 0; max-width: 100%; background: var(--field); color: var(--text); border: 1px solid var(--field-border); border-radius: 8px; padding: 4px 6px; font-size: 11px; }
 .bus-meter { display: flex; align-items: center; gap: 6px; font-size: 11px; }
 .bus-meter .bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
@@ -353,3 +354,4 @@ details.panel > summary h2 { margin: 0; }
 .chip.on { background: var(--accent, #5b7cfa); border-color: transparent; color: #fff; }
 .color-trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .color-trio input[type=color] { width: 100%; height: 28px; }
+.field-stack { display: flex; flex-direction: column; gap: 6px; }

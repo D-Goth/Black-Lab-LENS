@@ -1033,6 +1033,13 @@ Trois niveaux : Économe (640 px, JPEG qualité 8), Standard (960 px, qualité 5
 -map 0:v:0 -an -vf fps=10,scale=640:-2:flags=fast_bilinear -c:v mjpeg -q:v 8 -f mjpeg tcp://127.0.0.1:PORT
 ```
 
+
+### [OUT-67] `list_video_devices`
+**Fichier** : `crates/lens-output/src/capture.rs`
+Liste des caméras. Windows : FFmpeg énumère les périphériques DirectShow (`-list_devices true -f dshow`) et `parse_dshow_devices` garde ceux marqués « video » (deux formats de sortie de FFmpeg gérés, testés). Linux : les nœuds `/dev/videoN`, avec le nom lu dans `/sys/class/video4linux`.
+```rust
+let video = tail.contains("(video)") || (in_video && !tail.contains("(audio)"));
+```
 ### [OUT-53] Aperçu seul
 **Fichier** : `crates/lens-output/src/pipeline.rs`
 Lance FFmpeg avec la source vidéo et uniquement la sortie d'aperçu (pas de son, pas d'encodage H.264) : pour vérifier l'image avant de passer en direct.
@@ -2746,6 +2753,22 @@ Renvoie à l'interface la liste des touches colorables pour un format et une dis
 ### [APP-184] Propriétés de l'Input Display
 **Fichier** : `crates/lens-app/ui/scenes.js`
 Format, disposition (formats clavier), modèle de manette (format Manette), souris affichée ou non, couleurs Fond / Texte / Appui, et jusqu'à 6 couleurs avec leur ruban de touches (ou de boutons de manette) : un clic ajoute ou retire une touche, et l'enlève des autres couleurs (une touche n'a qu'une couleur). Le ruban se met à jour quand on change de format, de disposition ou de modèle.
+
+### [APP-185] `ffmpeg_for`
+**Fichier** : `crates/lens-app/src/output.rs`
+Chemin de FFmpeg déjà détecté par la diffusion, ou recherché à la volée.
+
+### [APP-186] Commande `video_devices`
+**Fichier** : `crates/lens-app/src/scenes.rs`
+Renvoie les caméras à l'interface (`[OUT-67]`), sans bloquer l'interface pendant que FFmpeg les cherche.
+
+### [APP-187] Caméra par défaut
+**Fichier** : `crates/lens-app/src/program.rs`
+Une source Webcam sans caméra choisie prend la première caméra trouvée, au lieu d'afficher « Source non prise en charge ».
+
+### [APP-188] Choix de la caméra
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Liste déroulante des caméras détectées dans les propriétés de la source Webcam ; « Saisir à la main… » reste possible, et une caméra débranchée reste affichée avec « (introuvable) ».
 
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`

@@ -255,6 +255,16 @@ fn view(app: &AppHandle) -> Result<OutputView, String> {
     })
 }
 
+// [APP-185]
+pub fn ffmpeg_for(app: &AppHandle) -> Option<std::path::PathBuf> {
+    let known = app
+        .state::<Shared>()
+        .lock()
+        .ok()
+        .and_then(|m| m.ffmpeg.as_ref().map(|f| f.path.clone()));
+    known.or_else(|| locate_ffmpeg("").map(|f| f.path))
+}
+
 // [APP-71]
 fn ensure_detected(app: &AppHandle, ffmpeg_path: &str) {
     let needed = app
