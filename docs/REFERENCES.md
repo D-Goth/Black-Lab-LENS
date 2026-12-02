@@ -705,7 +705,11 @@ Remplacé par les tailles en unités de `[INP-09]`.
 
 ### [RND-29] `render_input`
 **Fichier** : `crates/lens-render/src/input.rs`
-Dessine l'Input Display : les touches du format choisi et la souris à droite (si elle est affichée), ou la manette (sticks, croix, A/B/X/Y aux couleurs Xbox, gâchettes en jauge). Le dessin garde ses proportions et se centre dans la source. Touche appuyée : couleur de son groupe, sinon couleur d'accentuation ; une touche d'un groupe est légèrement teintée de sa couleur même au repos. Le texte passe en sombre sur une couleur claire. Sans manette branchée, en mode Manette : « Aucune manette détectée ».
+Dessine l'Input Display sur fond transparent, comme l'outil d'origine : chaque touche a son propre fond (couleur **Fond**), un liseré léger et son texte (couleur **Texte**). Touche appuyée : couleur de son groupe, sinon couleur **Appui** ; une touche d'un groupe est teintée de sa couleur même au repos ; le texte passe en sombre sur une couleur claire. Touches décoratives (non lues) en gris. La souris se place à droite du clavier, ou seule en grand avec le format Souris. Le dessin garde ses proportions et se centre dans la source.
+
+### [RND-31] Dessin de la manette
+**Fichier** : `crates/lens-render/src/input.rs`
+Disposition reprise de l'outil d'origine : gâchettes et boutons de tranche en haut (une jauge sous la gâchette suit sa course), croix à gauche, Select/Start au centre, boutons de face à droite avec leurs couleurs (Xbox : A vert, B rouge, X bleu, Y jaune ; PlayStation : × bleu, ○ rouge, □ rose, △ vert ; Switch : X bleu, A rouge, B jaune, Y vert), sticks en bas qui se déplacent avec la position réelle. « Aucune manette détectée » si rien n'est branché.
 
 ### [RND-30] `InputLook`
 **Fichier** : `crates/lens-render/src/input.rs`
@@ -763,9 +767,9 @@ Ancien champ `style` (`azerty`, `qwerty`, `manette`) de la première version de 
 
 ### [COR-44] `InputStyle` et `KeyGroup`
 **Fichier** : `crates/lens-core/src/scenes.rs`
-Réglages d'une source Input Display, gardés dans la configuration de la scène : format, disposition, couleur d'accentuation, souris affichée ou non, et jusqu'à 6 groupes de couleurs (`MAX_KEY_GROUPS`), chacun avec sa couleur et ses touches (identifiants de `[INP-01]` et `[INP-02]`). Tout est vérifié à l'enregistrement : valeurs connues, couleurs `#rrggbb`, identifiants courts en lettres et chiffres seulement.
+Réglages d'une source Input Display, gardés dans la configuration de la scène : format, disposition, modèle de manette, couleurs **Fond** (`key_color`), **Texte** (`text_color`) et **Appui** (`accent`), souris affichée ou non, et jusqu'à 6 groupes de couleurs (`MAX_KEY_GROUPS`), chacun avec sa couleur et ses touches (identifiants de `[INP-01]` et `[INP-02]`). Tout est vérifié à l'enregistrement : valeurs connues, couleurs `#rrggbb`, identifiants courts en lettres et chiffres seulement.
 ```rust
-pub struct InputStyle { pub format: String, pub layout: String, pub accent: String, pub hide_mouse: bool, pub groups: Vec<KeyGroup> }
+pub struct InputStyle { pub format: String, pub layout: String, pub accent: String, pub key_color: String, pub text_color: String, pub pad: String, pub hide_mouse: bool, pub groups: Vec<KeyGroup> }
 ```
 
 ### [COR-42] `visible_items`
@@ -1120,7 +1124,7 @@ Les cinq boutons de la souris (gauche, milieu, droit, précédent, suivant), ave
 
 ### [INP-03] `PadButton` et `PadState`
 **Fichier** : `crates/lens-input/src/state.rs`
-Boutons d'une manette (A/B/X/Y, gâchettes hautes, Select/Start, clics des sticks, croix) et valeurs des sticks et gâchettes. `quantized` arrondit les valeurs au vingtième : l'image n'est redessinée que si la position change vraiment, pas à chaque micro-vibration du stick.
+Les 16 boutons d'une manette (les 4 boutons de face, gâchettes hautes et basses, Select/Start, clics des sticks, croix), chacun avec un identifiant (`PadSouth`…) pour pouvoir le colorer, et les valeurs des sticks et des gâchettes. Une gâchette basse compte comme « appuyée » au-delà de la moitié de sa course. `quantized` arrondit les valeurs au vingtième : l'image n'est redessinée que si la position change vraiment, pas à chaque micro-vibration du stick.
 
 ### [INP-04] `InputSnapshot`
 **Fichier** : `crates/lens-input/src/state.rs`
@@ -1128,7 +1132,7 @@ L'état à un instant : touches, boutons de souris, manette. Seul cet état exis
 
 ### [INP-05] `Format` et `Layout`
 **Fichier** : `crates/lens-input/src/layout.rs`
-Format choisi dans les propriétés : **A-RPG** (moitié gauche, par défaut), **MOBA** (chiffres 1 à 7, une colonne de plus), **MMO** (toute la rangée des chiffres, lettres jusqu'à P/M), **Clavier entier**, ou **Manette**. Disposition : AZERTY (par défaut) ou QWERTY.
+Format choisi dans les propriétés, repris de l'outil d'overlay de black-lab.fr : **A-RPG** (moitié gauche, par défaut), **MOBA** (compétences et raccourcis), **MMO** (barre de raccourcis étendue), **Clavier entier**, **Souris seule** ou **Manette**. Disposition : AZERTY (par défaut) ou QWERTY.
 
 ### [INP-06] `InputListener`
 **Fichier** : `crates/lens-input/src/listener.rs`
@@ -1149,18 +1153,16 @@ Une touche du dessin : la touche lue (ou aucune pour une touche décorative), so
 const AZ_TOP: Seq = &[k(Key::A, "A"), k(Key::Z, "Z"), k(Key::E, "E"), …, k(Key::RightBracket, "^"), k(Key::Semicolon, "$")];
 ```
 
-### [INP-10] Formats compacts
+### [INP-10] Format A-RPG
 **Fichier** : `crates/lens-input/src/layout.rs`
-A-RPG, MOBA et MMO sont fabriqués par la même fonction : Échap puis N chiffres, Tab puis N lettres, Verr. Maj puis N lettres, Maj puis N lettres, et Ctrl, Alt, Espace (aussi large que nécessaire).
+Échap puis 5 chiffres, Tab puis 5 lettres, Verr. Maj puis 5 lettres, Maj puis 5 lettres, et Ctrl, Alt, Espace (aussi large que nécessaire). `compact` sait faire d'autres tailles si on veut un jour un autre format décalé.
 ```rust
 Format::Arpg => compact(layout, [5, 5, 5, 5]),
-Format::Moba => compact(layout, [7, 6, 6, 6]),
-Format::Mmo => compact(layout, [12, 10, 10, 7]),
 ```
 
 ### [INP-11] Clavier entier
 **Fichier** : `crates/lens-input/src/layout.rs`
-Clavier complet de 22,5 × 6,25 unités : ISO pour l'AZERTY (Entrée en deux morceaux, touche `<`), ANSI pour le QWERTY. Un test vérifie que chaque rangée du bloc principal tombe pile à 15 unités, sur les deux dispositions.
+Clavier complet de 22,5 × 6,25 unités : rangée F, bloc principal (`[INP-14]`), pavé de navigation, flèches et pavé numérique. Un test vérifie que chaque rangée du bloc principal tombe pile à 15 unités, sur les deux dispositions.
 
 ### [INP-12] `caps` et `bounds`
 **Fichier** : `crates/lens-input/src/layout.rs`
@@ -1168,7 +1170,19 @@ Liste des touches d'un format et taille totale en unités, pour que le dessin s'
 
 ### [INP-13] `targets`
 **Fichier** : `crates/lens-input/src/layout.rs`
-Touches qu'on peut colorer pour un format : celles du dessin (une seule fois chacune) et les boutons de la souris. C'est cette liste qui s'affiche en « ruban » dans les propriétés.
+Ce qu'on peut colorer pour un format : les touches du dessin (une seule fois chacune) et les boutons de la souris, ou les boutons de la manette avec leur nom selon le modèle (A, × ou B pour le même bouton du bas). C'est cette liste qui s'affiche en « ruban » dans les propriétés.
+
+### [INP-14] `main_block` (bloc principal)
+**Fichier** : `crates/lens-input/src/layout.rs`
+Le bloc principal d'un clavier (15 × 5 unités) : ISO pour l'AZERTY (Entrée en deux morceaux, touche `<`), ANSI pour le QWERTY. Pour le format **MMO**, Échap prend la place de `²` et la touche Fn remplace la touche Windows de droite, comme dans l'outil d'origine ; pour le clavier entier, on garde `²` et Win.
+
+### [INP-15] Format MOBA
+**Fichier** : `crates/lens-input/src/layout.rs`
+Grille droite (sans décalage entre les rangées), comme dans l'outil d'origine : 1 à 6, puis trois rangées de 4 lettres (A Z E R / Q S D F / W X C V en AZERTY, Q W E R / A S D F / Z X C V en QWERTY), puis Tab, Alt et Espace.
+
+### [INP-16] `PadStyle` et `pad_label`
+**Fichier** : `crates/lens-input/src/layout.rs`
+Modèle de manette affiché : **Xbox** (A B X Y, LB/RB, LT/RT, LS/RS), **PlayStation** (× ○ □ △, L1/R1, L2/R2, SH/OP, L3/R3) ou **Switch** (B A Y X aux mêmes places physiques, L/R, ZL/ZR, − / +). Seuls les noms et les couleurs changent : le bouton du bas reste le même bouton pour Windows, quel que soit le dessin.
 
 ### [MDL-01] Trait `Module`
 **Fichier** : `crates/lens-modules/src/lib.rs`
@@ -2731,7 +2745,7 @@ Renvoie à l'interface la liste des touches colorables pour un format et une dis
 
 ### [APP-184] Propriétés de l'Input Display
 **Fichier** : `crates/lens-app/ui/scenes.js`
-Format, disposition, souris, couleur d'accentuation, et jusqu'à 6 couleurs avec leur ruban de touches : un clic ajoute ou retire une touche, et l'enlève des autres couleurs (une touche n'a qu'une couleur). Le ruban se met à jour quand on change de format ou de disposition.
+Format, disposition (formats clavier), modèle de manette (format Manette), souris affichée ou non, couleurs Fond / Texte / Appui, et jusqu'à 6 couleurs avec leur ruban de touches (ou de boutons de manette) : un clic ajoute ou retire une touche, et l'enlève des autres couleurs (une touche n'a qu'une couleur). Le ruban se met à jour quand on change de format, de disposition ou de modèle.
 
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`

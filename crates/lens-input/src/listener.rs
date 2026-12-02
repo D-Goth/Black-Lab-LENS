@@ -244,6 +244,8 @@ mod platform {
         let trigger = |b: Button| pad.button_data(b).map(|d| d.value()).unwrap_or(0.0);
         p.left_trigger = trigger(Button::LeftTrigger2);
         p.right_trigger = trigger(Button::RightTrigger2);
+        p.set(PadButton::LeftTrigger, p.left_trigger > 0.5);
+        p.set(PadButton::RightTrigger, p.right_trigger > 0.5);
         Some(p.quantized())
     }
 }

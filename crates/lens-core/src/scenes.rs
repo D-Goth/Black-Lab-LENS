@@ -48,6 +48,9 @@ pub struct InputStyle {
     pub format: String,
     pub layout: String,
     pub accent: String,
+    pub key_color: String,
+    pub text_color: String,
+    pub pad: String,
     pub hide_mouse: bool,
     pub groups: Vec<KeyGroup>,
 }
@@ -56,14 +59,20 @@ impl InputStyle {
     pub fn validate(&self) -> Result<(), SceneError> {
         if !matches!(
             self.format.as_str(),
-            "" | "arpg" | "moba" | "mmo" | "full" | "pad"
+            "" | "arpg" | "moba" | "mmo" | "full" | "mouse" | "pad"
         ) {
             return Err(SceneError::InvalidValue("format"));
         }
         if !matches!(self.layout.as_str(), "" | "azerty" | "qwerty") {
             return Err(SceneError::InvalidValue("disposition"));
         }
-        if !self.accent.is_empty() && !is_hex_color(&self.accent) {
+        if !matches!(self.pad.as_str(), "" | "xbox" | "playstation" | "switch") {
+            return Err(SceneError::InvalidValue("manette"));
+        }
+        if [&self.accent, &self.key_color, &self.text_color]
+            .iter()
+            .any(|c| !c.is_empty() && !is_hex_color(c))
+        {
             return Err(SceneError::InvalidValue("couleur"));
         }
         if self.groups.len() > MAX_KEY_GROUPS {
@@ -1482,13 +1491,18 @@ mod tests {
             format: "full".into(),
             layout: "azerty".into(),
             accent: "#ff8800".into(),
+            pad: "playstation".into(),
             hide_mouse: false,
             groups: vec![KeyGroup {
                 color: "#00ff00".into(),
                 keys: vec!["Z".into(), "Q".into(), "MouseLeft".into()],
             }],
+            ..InputStyle::default()
         };
         assert!(style.validate().is_ok());
+        style.key_color = "rouge".into();
+        assert!(style.validate().is_err());
+        style.key_color = "#1a1a20".into();
         style.groups[0].keys.push("<script>".into());
         assert!(style.validate().is_err());
         style.groups = vec![

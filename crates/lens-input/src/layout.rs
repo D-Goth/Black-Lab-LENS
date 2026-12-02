@@ -1,4 +1,4 @@
-use crate::state::{Key, MouseButton};
+use crate::state::{Key, MouseButton, PadButton};
 
 // [INP-05]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -7,6 +7,7 @@ pub enum Format {
     Moba,
     Mmo,
     Full,
+    Mouse,
     Pad,
 }
 
@@ -16,6 +17,7 @@ impl Format {
             "moba" => Self::Moba,
             "mmo" => Self::Mmo,
             "full" => Self::Full,
+            "mouse" => Self::Mouse,
             "pad" | "manette" => Self::Pad,
             _ => Self::Arpg,
         }
@@ -234,36 +236,15 @@ fn compact(layout: Layout, counts: [usize; 4]) -> Vec<Cap> {
     b.caps
 }
 
-// [INP-11]
-fn full(layout: Layout) -> Vec<Cap> {
+// [INP-14]
+fn main_block(b: &mut Builder, layout: Layout, y: f32, escape_corner: bool) {
     let [num, top, home, low] = rows(layout);
-    let mut b = Builder { caps: Vec::new() };
-    b.put(Some(Key::Escape), "Échap", 0.0, 0.0, 1.0, 1.0);
-    let f = [
-        (Key::F1, "F1"),
-        (Key::F2, "F2"),
-        (Key::F3, "F3"),
-        (Key::F4, "F4"),
-        (Key::F5, "F5"),
-        (Key::F6, "F6"),
-        (Key::F7, "F7"),
-        (Key::F8, "F8"),
-        (Key::F9, "F9"),
-        (Key::F10, "F10"),
-        (Key::F11, "F11"),
-        (Key::F12, "F12"),
-    ];
-    for (i, (key, label)) in f.into_iter().enumerate() {
-        let x = 2.0 + i as f32 + (i / 4) as f32 * 0.5;
-        b.put(Some(key), label, x, 0.0, 1.0, 1.0);
-    }
-    let y = 1.25;
-    let grave = if layout == Layout::Azerty {
-        AZ_GRAVE
-    } else {
-        QW_GRAVE
+    let corner = match (escape_corner, layout) {
+        (true, _) => (Some(Key::Escape), "Échap"),
+        (false, Layout::Azerty) => AZ_GRAVE,
+        (false, Layout::Qwerty) => QW_GRAVE,
     };
-    let x = b.seq(0.0, y, &[grave]);
+    let x = b.seq(0.0, y, &[corner]);
     let x = b.seq(x, y, num);
     b.put(Some(Key::Backspace), "⌫", x, y, 2.0, 1.0);
     let x = b.row(0.0, y + 1.0, &[(Some(Key::Tab), "Tab", 1.5)]);
@@ -295,6 +276,11 @@ fn full(layout: Layout) -> Vec<Cap> {
     } else {
         "Alt"
     };
+    let right_meta = if escape_corner {
+        (None, "Fn", 1.25)
+    } else {
+        (Some(Key::RMeta), "Win", 1.25)
+    };
     b.row(
         0.0,
         y + 4.0,
@@ -304,11 +290,63 @@ fn full(layout: Layout) -> Vec<Cap> {
             (Some(Key::LAlt), "Alt", 1.25),
             (Some(Key::Space), "Espace", 6.25),
             (Some(Key::RAlt), altgr, 1.25),
-            (Some(Key::RMeta), "Win", 1.25),
+            right_meta,
             (None, "Menu", 1.25),
             (Some(Key::RControl), "Ctrl", 1.25),
         ],
     );
+}
+
+// [INP-15]
+fn moba(layout: Layout) -> Vec<Cap> {
+    let [num, top, home, low] = rows(layout);
+    let mut b = Builder { caps: Vec::new() };
+    b.seq(0.0, 0.0, &num[..6]);
+    b.seq(0.0, 1.0, &top[..4]);
+    b.seq(0.0, 2.0, &home[..4]);
+    b.seq(0.0, 3.0, &low[..4]);
+    b.row(
+        0.0,
+        4.0,
+        &[
+            (Some(Key::Tab), "Tab", 1.3),
+            (Some(Key::LAlt), "Alt", 1.3),
+            (Some(Key::Space), "Espace", 4.0),
+        ],
+    );
+    b.caps
+}
+
+fn mmo(layout: Layout) -> Vec<Cap> {
+    let mut b = Builder { caps: Vec::new() };
+    main_block(&mut b, layout, 0.0, true);
+    b.caps
+}
+
+// [INP-11]
+fn full(layout: Layout) -> Vec<Cap> {
+    let mut b = Builder { caps: Vec::new() };
+    b.put(Some(Key::Escape), "Échap", 0.0, 0.0, 1.0, 1.0);
+    let f = [
+        (Key::F1, "F1"),
+        (Key::F2, "F2"),
+        (Key::F3, "F3"),
+        (Key::F4, "F4"),
+        (Key::F5, "F5"),
+        (Key::F6, "F6"),
+        (Key::F7, "F7"),
+        (Key::F8, "F8"),
+        (Key::F9, "F9"),
+        (Key::F10, "F10"),
+        (Key::F11, "F11"),
+        (Key::F12, "F12"),
+    ];
+    for (i, (key, label)) in f.into_iter().enumerate() {
+        let x = 2.0 + i as f32 + (i / 4) as f32 * 0.5;
+        b.put(Some(key), label, x, 0.0, 1.0, 1.0);
+    }
+    let y = 1.25;
+    main_block(&mut b, layout, y, false);
     let nx = 15.25;
     b.row(
         nx,
@@ -402,10 +440,10 @@ fn full(layout: Layout) -> Vec<Cap> {
 pub fn caps(format: Format, layout: Layout) -> Vec<Cap> {
     match format {
         Format::Arpg => compact(layout, [5, 5, 5, 5]),
-        Format::Moba => compact(layout, [7, 6, 6, 6]),
-        Format::Mmo => compact(layout, [12, 10, 10, 7]),
+        Format::Moba => moba(layout),
+        Format::Mmo => mmo(layout),
         Format::Full => full(layout),
-        Format::Pad => Vec::new(),
+        Format::Mouse | Format::Pad => Vec::new(),
     }
 }
 
@@ -416,7 +454,7 @@ pub fn bounds(caps: &[Cap]) -> (f32, f32) {
 }
 
 // [INP-13]
-pub fn targets(format: Format, layout: Layout) -> Vec<(&'static str, &'static str)> {
+pub fn targets(format: Format, layout: Layout, pad: PadStyle) -> Vec<(&'static str, &'static str)> {
     let mut out: Vec<(&'static str, &'static str)> = Vec::new();
     for cap in caps(format, layout) {
         if let Some(key) = cap.key
@@ -426,10 +464,76 @@ pub fn targets(format: Format, layout: Layout) -> Vec<(&'static str, &'static st
             out.push((key.id(), cap.label));
         }
     }
-    if format != Format::Pad {
-        out.extend(MouseButton::ALL.iter().map(|b| (b.id(), b.label())));
+    match format {
+        Format::Pad => out.extend(PadButton::ALL.iter().map(|b| (b.id(), pad_label(*b, pad)))),
+        _ => out.extend(MouseButton::ALL.iter().map(|b| (b.id(), b.label()))),
     }
     out
+}
+
+// [INP-16]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PadStyle {
+    Xbox,
+    PlayStation,
+    Switch,
+}
+
+impl PadStyle {
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "playstation" => Self::PlayStation,
+            "switch" => Self::Switch,
+            _ => Self::Xbox,
+        }
+    }
+}
+
+pub fn pad_label(button: PadButton, style: PadStyle) -> &'static str {
+    use PadButton as B;
+    use PadStyle as S;
+    match (button, style) {
+        (B::South, S::Xbox) => "A",
+        (B::East, S::Xbox) => "B",
+        (B::West, S::Xbox) => "X",
+        (B::North, S::Xbox) => "Y",
+        (B::South, S::PlayStation) => "×",
+        (B::East, S::PlayStation) => "○",
+        (B::West, S::PlayStation) => "□",
+        (B::North, S::PlayStation) => "△",
+        (B::South, S::Switch) => "B",
+        (B::East, S::Switch) => "A",
+        (B::West, S::Switch) => "Y",
+        (B::North, S::Switch) => "X",
+        (B::LeftBumper, S::Xbox) => "LB",
+        (B::RightBumper, S::Xbox) => "RB",
+        (B::LeftTrigger, S::Xbox) => "LT",
+        (B::RightTrigger, S::Xbox) => "RT",
+        (B::LeftBumper, S::PlayStation) => "L1",
+        (B::RightBumper, S::PlayStation) => "R1",
+        (B::LeftTrigger, S::PlayStation) => "L2",
+        (B::RightTrigger, S::PlayStation) => "R2",
+        (B::LeftBumper, S::Switch) => "L",
+        (B::RightBumper, S::Switch) => "R",
+        (B::LeftTrigger, S::Switch) => "ZL",
+        (B::RightTrigger, S::Switch) => "ZR",
+        (B::Select, S::Xbox) => "□",
+        (B::Start, S::Xbox) => "≡",
+        (B::Select, S::PlayStation) => "SH",
+        (B::Start, S::PlayStation) => "OP",
+        (B::Select, S::Switch) => "-",
+        (B::Start, S::Switch) => "+",
+        (B::LeftStick, S::Xbox) => "LS",
+        (B::RightStick, S::Xbox) => "RS",
+        (B::LeftStick, S::PlayStation) => "L3",
+        (B::RightStick, S::PlayStation) => "R3",
+        (B::LeftStick, S::Switch) => "L",
+        (B::RightStick, S::Switch) => "R",
+        (B::Up, _) => "▲",
+        (B::Down, _) => "▼",
+        (B::Left, _) => "◀",
+        (B::Right, _) => "▶",
+    }
 }
 
 #[cfg(test)]
@@ -443,9 +547,17 @@ mod tests {
         assert!(arpg.iter().any(|c| c.key == Some(Key::A) && c.y == 1.0));
         let qw = caps(Format::Arpg, Layout::Qwerty);
         assert!(qw.iter().any(|c| c.key == Some(Key::Q) && c.y == 1.0));
-        assert!(caps(Format::Moba, Layout::Azerty).len() > arpg.len());
-        assert!(caps(Format::Mmo, Layout::Azerty).len() > caps(Format::Moba, Layout::Azerty).len());
+        let moba = caps(Format::Moba, Layout::Qwerty);
+        assert_eq!(moba.len(), 21);
+        assert!(
+            moba.iter()
+                .any(|c| c.key == Some(Key::Z) && c.y == 3.0 && c.x == 0.0)
+        );
+        let mmo = caps(Format::Mmo, Layout::Azerty);
+        assert_eq!(mmo[0].key, Some(Key::Escape));
+        assert_eq!(bounds(&mmo), (15.0, 5.0));
         assert!(caps(Format::Pad, Layout::Azerty).is_empty());
+        assert!(caps(Format::Mouse, Layout::Azerty).is_empty());
     }
 
     #[test]
@@ -468,11 +580,15 @@ mod tests {
 
     #[test]
     fn touches_a_colorer() {
-        let t = targets(Format::Arpg, Layout::Azerty);
+        let t = targets(Format::Arpg, Layout::Azerty, PadStyle::Xbox);
         assert!(t.contains(&("Z", "Z")));
         assert!(t.contains(&("MouseLeft", "Clic gauche")));
-        let full = targets(Format::Full, Layout::Azerty);
+        let full = targets(Format::Full, Layout::Azerty, PadStyle::Xbox);
         assert_eq!(full.iter().filter(|(id, _)| *id == "Enter").count(), 1);
-        assert!(targets(Format::Pad, Layout::Azerty).is_empty());
+        let ps = targets(Format::Pad, Layout::Azerty, PadStyle::PlayStation);
+        assert!(ps.contains(&("PadNorth", "△")));
+        assert!(ps.contains(&("PadLeftTrigger", "L2")));
+        let sw = targets(Format::Pad, Layout::Azerty, PadStyle::Switch);
+        assert!(sw.contains(&("PadEast", "A")));
     }
 }

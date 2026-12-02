@@ -186,6 +186,8 @@ pub enum PadButton {
     North,
     LeftBumper,
     RightBumper,
+    LeftTrigger,
+    RightTrigger,
     Select,
     Start,
     LeftStick,
@@ -197,8 +199,48 @@ pub enum PadButton {
 }
 
 impl PadButton {
+    pub const ALL: [PadButton; 16] = [
+        PadButton::South,
+        PadButton::East,
+        PadButton::West,
+        PadButton::North,
+        PadButton::LeftBumper,
+        PadButton::RightBumper,
+        PadButton::LeftTrigger,
+        PadButton::RightTrigger,
+        PadButton::Select,
+        PadButton::Start,
+        PadButton::LeftStick,
+        PadButton::RightStick,
+        PadButton::Up,
+        PadButton::Down,
+        PadButton::Left,
+        PadButton::Right,
+    ];
+
     fn bit(self) -> u16 {
         1 << (self as u16)
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::South => "PadSouth",
+            Self::East => "PadEast",
+            Self::West => "PadWest",
+            Self::North => "PadNorth",
+            Self::LeftBumper => "PadLeftBumper",
+            Self::RightBumper => "PadRightBumper",
+            Self::LeftTrigger => "PadLeftTrigger",
+            Self::RightTrigger => "PadRightTrigger",
+            Self::Select => "PadSelect",
+            Self::Start => "PadStart",
+            Self::LeftStick => "PadLeftStick",
+            Self::RightStick => "PadRightStick",
+            Self::Up => "PadUp",
+            Self::Down => "PadDown",
+            Self::Left => "PadLeft",
+            Self::Right => "PadRight",
+        }
     }
 }
 

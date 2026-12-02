@@ -147,10 +147,11 @@ pub struct KeyChoice {
 }
 
 #[tauri::command]
-pub fn input_keys(format: String, layout: String) -> Vec<KeyChoice> {
+pub fn input_keys(format: String, layout: String, pad: String) -> Vec<KeyChoice> {
     lens_input::targets(
         lens_input::Format::parse(&format),
         lens_input::Layout::parse(&layout),
+        lens_input::PadStyle::parse(&pad),
     )
     .into_iter()
     .map(|(id, label)| KeyChoice { id, label })

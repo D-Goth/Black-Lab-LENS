@@ -322,7 +322,8 @@ function openProperties(item) {
 }
 
 // [APP-184]
-const INPUT_FORMATS = [["arpg", "A-RPG (moitié gauche)"], ["moba", "MOBA"], ["mmo", "MMO"], ["full", "Clavier entier"], ["pad", "Manette"]];
+const INPUT_FORMATS = [["arpg", "A-RPG (moitié gauche)"], ["moba", "MOBA (compétences et raccourcis)"], ["mmo", "MMO (barre de raccourcis étendue)"], ["full", "Clavier entier"], ["mouse", "Souris seule"], ["pad", "Manette"]];
+const PAD_STYLES = [["xbox", "Xbox"], ["playstation", "PlayStation"], ["switch", "Switch"]];
 const MAX_GROUPS = 6;
 
 function inputStyleOf(kind) {
@@ -332,6 +333,9 @@ function inputStyleOf(kind) {
     format: base.format || (legacy === "manette" ? "pad" : "arpg"),
     layout: base.layout || (legacy === "qwerty" ? "qwerty" : "azerty"),
     accent: base.accent || "#5b7cfa",
+    key_color: base.key_color || "#1e1f26",
+    text_color: base.text_color || "#eceef6",
+    pad: base.pad || "xbox",
     hide_mouse: !!base.hide_mouse,
     groups: Array.isArray(base.groups) ? base.groups : [],
   };
@@ -350,8 +354,17 @@ function inputDisplayFields(st) {
   const mouse = input("checkbox", !st.hide_mouse);
   mouse.addEventListener("change", () => { st.hide_mouse = !mouse.checked; });
   const mouseField = field("Afficher la souris", mouse);
-  const accent = input("color", st.accent);
-  accent.addEventListener("change", () => { st.accent = accent.value; });
+  const colorInput = (key) => {
+    const node = input("color", st[key]);
+    node.addEventListener("change", () => { st[key] = node.value; });
+    return node;
+  };
+  const padField = field("Manette", select(PAD_STYLES, st.pad, async (v) => { st.pad = v; await refresh(); }));
+  const colors = el("div", { class: "color-trio" }, [
+    field("Fond", colorInput("key_color")),
+    field("Texte", colorInput("text_color")),
+    field("Appui", colorInput("accent")),
+  ]);
 
   const drawGroups = () => {
     const rows = st.groups.map((g, gi) => {
@@ -388,10 +401,11 @@ function inputDisplayFields(st) {
 
   const refresh = async () => {
     const pad = st.format === "pad";
-    layoutField.hidden = pad;
-    mouseField.hidden = pad;
-    groupsBox.hidden = pad;
-    choices = pad ? [] : (await call("input_keys", { format: st.format, layout: st.layout })) || [];
+    const keyboard = !pad && st.format !== "mouse";
+    layoutField.hidden = !keyboard;
+    mouseField.hidden = !keyboard;
+    padField.hidden = !pad;
+    choices = (await call("input_keys", { format: st.format, layout: st.layout, pad: st.pad })) || [];
     drawGroups();
   };
   refresh();
@@ -399,8 +413,9 @@ function inputDisplayFields(st) {
   return [
     field("Format", select(INPUT_FORMATS, st.format, async (v) => { st.format = v; await refresh(); })),
     layoutField,
+    padField,
     mouseField,
-    field("Couleur d'accentuation", accent),
+    colors,
     el("p", { class: "muted small", text: `Touches colorées : jusqu'à ${MAX_GROUPS} couleurs. Clique sur une touche pour l'ajouter à une couleur (une touche n'a qu'une couleur).` }),
     groupsBox,
     el("p", { class: "muted small", text: "Seul l'état appuyé / relâché est lu, uniquement quand cette source est visible dans la scène active. Rien n'est enregistré. Masque-la avant de taper un mot de passe." }),
