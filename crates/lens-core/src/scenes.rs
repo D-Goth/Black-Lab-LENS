@@ -670,6 +670,17 @@ pub enum SceneOp {
     SetActive {
         scene: u32,
     },
+    SetPreview {
+        scene: u32,
+    },
+    SetStudio {
+        on: bool,
+    },
+    SetTransition {
+        kind: String,
+        duration_ms: u32,
+    },
+    TakePreview,
     AddSource {
         scene: u32,
         kind: String,
@@ -772,6 +783,31 @@ pub struct SceneCollection {
     pub sources: Vec<Source>,
     pub active: u32,
     pub next_id: u32,
+    #[serde(default)]
+    pub preview: u32,
+    #[serde(default)]
+    pub studio: bool,
+    #[serde(default)]
+    pub transition: TransitionConfig,
+}
+
+pub const MAX_TRANSITION_MS: u32 = 5000;
+
+// [COR-45]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TransitionConfig {
+    pub kind: String,
+    pub duration_ms: u32,
+}
+
+impl Default for TransitionConfig {
+    fn default() -> Self {
+        Self {
+            kind: "fade".to_owned(),
+            duration_ms: 300,
+        }
+    }
 }
 
 impl Default for SceneCollection {
@@ -786,6 +822,9 @@ impl Default for SceneCollection {
             sources: Vec::new(),
             active: 1,
             next_id: 2,
+            preview: 1,
+            studio: false,
+            transition: TransitionConfig::default(),
         }
     }
 }
@@ -838,6 +877,16 @@ impl SceneCollection {
             .unwrap_or(0);
         self.next_id = self.next_id.max(max + 1);
         let scene_ids: Vec<u32> = self.scenes.iter().map(|s| s.id).collect();
+        if !scene_ids.contains(&self.preview) {
+            self.preview = self.active;
+        }
+        if !matches!(
+            self.transition.kind.as_str(),
+            "cut" | "fade" | "black" | "slide"
+        ) || self.transition.duration_ms > MAX_TRANSITION_MS
+        {
+            self.transition = TransitionConfig::default();
+        }
         self.sources.retain(|s| match s.kind {
             SourceKind::Scene { scene } => scene_ids.contains(&scene),
             _ => true,
@@ -1017,6 +1066,9 @@ impl SceneCollection {
                 if self.active == scene {
                     self.active = self.scenes[index.min(self.scenes.len() - 1)].id;
                 }
+                if self.preview == scene {
+                    self.preview = self.active;
+                }
                 let gone: Vec<u32> = self
                     .sources
                     .iter()
@@ -1035,6 +1087,28 @@ impl SceneCollection {
             SceneOp::SetActive { scene } => {
                 self.scene_index(scene)?;
                 self.active = scene;
+            }
+            // [COR-46]
+            SceneOp::SetPreview { scene } => {
+                self.scene_index(scene)?;
+                self.preview = scene;
+            }
+            SceneOp::SetStudio { on } => {
+                self.studio = on;
+                self.preview = self.active;
+            }
+            SceneOp::SetTransition { kind, duration_ms } => {
+                if !matches!(kind.as_str(), "cut" | "fade" | "black" | "slide") {
+                    return Err(SceneError::InvalidValue("transition"));
+                }
+                if duration_ms > MAX_TRANSITION_MS {
+                    return Err(SceneError::InvalidValue("durée"));
+                }
+                self.transition = TransitionConfig { kind, duration_ms };
+            }
+            SceneOp::TakePreview => {
+                self.scene_index(self.preview)?;
+                self.active = self.preview;
             }
             SceneOp::AddSource { scene, kind, name } => {
                 self.check_item_count(scene)?;
@@ -1525,6 +1599,47 @@ mod tests {
             (input.format.as_str(), input.layout.as_str()),
             ("arpg", "qwerty")
         );
+    }
+
+    #[test]
+    fn mode_studio_et_transition() {
+        let mut c = SceneCollection::default();
+        c.apply(SceneOp::AddScene { name: "B".into() }).unwrap();
+        let b = c.active;
+        c.apply(SceneOp::SetActive { scene: 1 }).unwrap();
+        c.apply(SceneOp::SetStudio { on: true }).unwrap();
+        assert_eq!(c.preview, 1);
+        c.apply(SceneOp::SetPreview { scene: b }).unwrap();
+        assert_eq!(c.active, 1);
+        c.apply(SceneOp::TakePreview).unwrap();
+        assert_eq!((c.active, c.preview), (b, b));
+        assert!(
+            c.apply(SceneOp::SetTransition {
+                kind: "spirale".into(),
+                duration_ms: 300
+            })
+            .is_err()
+        );
+        assert!(
+            c.apply(SceneOp::SetTransition {
+                kind: "slide".into(),
+                duration_ms: 9000
+            })
+            .is_err()
+        );
+        c.apply(SceneOp::SetTransition {
+            kind: "black".into(),
+            duration_ms: 800,
+        })
+        .unwrap();
+        c.apply(SceneOp::RemoveScene { scene: b }).unwrap();
+        assert_eq!(c.preview, c.active);
+        let old: SceneCollection = serde_json::from_str(
+            r#"{"scenes":[{"id":1,"name":"A","items":[]}],"sources":[],"active":1,"next_id":2}"#,
+        )
+        .unwrap();
+        let old = old.normalized();
+        assert_eq!((old.preview, old.transition.kind.as_str()), (1, "fade"));
     }
 
     #[test]

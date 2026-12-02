@@ -102,4 +102,4 @@ Une nouvelle idée en cours de route ? Elle va dans une *issue* rattachée au bo
 - [ ] Netteté, ordre des filtres
 - [ ] Reprendre le filtre « Découpe en bandes » pour qu'il rende comme l'effet de référence montré par Loïc (Fractured Frame)
 - [ ] Filtres de scène, groupes, projecteurs, capture d'écran d'une scène, multiview
-- [ ] Mode studio et transitions
+- [x] Mode studio (aperçu / programme) et transitions : coupe, fondu, fondu au noir, glissement

@@ -2765,6 +2765,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ashpd",
+ "image",
  "lens-audio",
  "lens-core",
  "lens-input",

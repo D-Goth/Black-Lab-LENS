@@ -47,12 +47,34 @@
       <section class="panel program">
         <div class="panel-head">
           <h2 class="live">Programme</h2>
-          <button type="button" class="btn small" id="preview-toggle">Aperçu</button>
+          <div class="studio-bar">
+            <select id="transition-kind" aria-label="Transition entre scènes" title="Transition entre scènes">
+              <option value="cut">Coupe</option>
+              <option value="fade">Fondu</option>
+              <option value="black">Fondu au noir</option>
+              <option value="slide">Glissement</option>
+            </select>
+            <input id="transition-ms" type="number" min="0" max="5000" step="50" aria-label="Durée de la transition (ms)" title="Durée (ms)">
+            <span class="muted small">ms</span>
+            <button type="button" class="btn small" id="studio-toggle" aria-pressed="false">Mode studio</button>
+            <button type="button" class="btn small primary" id="transition-go" hidden>Transition ▶</button>
+            <button type="button" class="btn small" id="preview-toggle">Aperçu</button>
+          </div>
         </div>
-        <div class="screen-wrap">
-          <div class="screen">
-            <img id="program-img" alt="Aperçu du programme" hidden>
-            <span id="program-empty">Clique sur « Aperçu » pour voir ce que LENS enverra. Pendant un stream ou un enregistrement, l'image apparaît toute seule.</span>
+        <div class="screen-wrap" id="screen-wrap">
+          <div class="screen-col" id="studio-col" hidden>
+            <span class="screen-cap">Aperçu — prochaine scène</span>
+            <div class="screen studio" id="studio-screen">
+              <img id="studio-img" alt="Aperçu de la prochaine scène" hidden>
+              <span id="studio-empty"></span>
+            </div>
+          </div>
+          <div class="screen-col">
+            <span class="screen-cap" id="program-cap" hidden>Programme — à l'antenne</span>
+            <div class="screen">
+              <img id="program-img" alt="Aperçu du programme" hidden>
+              <span id="program-empty">Clique sur « Aperçu » pour voir ce que LENS enverra. Pendant un stream ou un enregistrement, l'image apparaît toute seule.</span>
+            </div>
           </div>
         </div>
         <div class="toolbar" id="draw-tools">

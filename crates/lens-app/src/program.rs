@@ -11,8 +11,8 @@ use lens_output::{
     CaptureFeed, CaptureSpec, FrameFormat, FrameSink, TargetOs, capture_args, capture_format,
 };
 use lens_render::{
-    Canvas, Canvas2D, Compositor, color_image, decode_image, input_look, parse_hex_color,
-    render_chat, render_gamebar, render_input, render_notice, render_text,
+    Canvas, Canvas2D, Compositor, Transition, color_image, decode_image, input_look,
+    parse_hex_color, render_chat, render_gamebar, render_input, render_notice, render_text,
 };
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -351,6 +351,38 @@ fn module_label(module: &str) -> &'static str {
     }
 }
 
+const STUDIO_CHANNEL: &str = "lens://studio-preview";
+const STUDIO_EVERY: Duration = Duration::from_millis(66);
+
+// [APP-189]
+struct Fade {
+    from: u32,
+    to: u32,
+    kind: Transition,
+    start: Instant,
+    duration: Duration,
+}
+
+fn encode_jpeg(frame: &lens_render::Frame) -> Option<String> {
+    let rgb: Vec<u8> = frame
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|p| [p[0], p[1], p[2]])
+        .collect();
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 80)
+        .encode(
+            &rgb,
+            frame.width,
+            frame.height,
+            image::ExtendedColorType::Rgb8,
+        )
+        .ok()?;
+    Some(crate::base64::encode(&out))
+}
+
 // [APP-151]
 fn run(
     app: &AppHandle,
@@ -370,6 +402,10 @@ fn run(
     let mut sent: u64 = 0;
     let mut drawn: HashMap<u32, String> = HashMap::new();
     let mut input: Option<InputListener> = None;
+    let mut shown = collection.active;
+    let mut fade: Option<Fade> = None;
+    let mut last_studio = Instant::now();
+    let mut studio_was_on = false;
 
     loop {
         let open: Vec<FrameSink> = match sinks.lock() {
@@ -389,11 +425,37 @@ fn run(
             last_reload = Instant::now();
         }
         let root = collection.active;
-        let items: Vec<lens_core::SceneItem> = collection
-            .visible_items(root)
-            .into_iter()
-            .cloned()
-            .collect();
+        if root != shown {
+            let t = &collection.transition;
+            fade = (t.kind != "cut" && t.duration_ms > 0 && collection.scene(shown).is_some())
+                .then(|| Fade {
+                    from: shown,
+                    to: root,
+                    kind: Transition::parse(&t.kind),
+                    start: Instant::now(),
+                    duration: Duration::from_millis(u64::from(t.duration_ms)),
+                });
+            shown = root;
+        }
+        if fade
+            .as_ref()
+            .is_some_and(|f| f.start.elapsed() >= f.duration || f.to != root)
+        {
+            fade = None;
+        }
+        let studio_scene =
+            (collection.studio && collection.preview != root).then_some(collection.preview);
+        let mut roots = vec![root];
+        roots.extend(fade.as_ref().map(|f| f.from));
+        roots.extend(studio_scene);
+        let mut items: Vec<lens_core::SceneItem> = Vec::new();
+        for r in roots {
+            for item in collection.visible_items(r) {
+                if !items.iter().any(|i| i.id == item.id) {
+                    items.push(item.clone());
+                }
+            }
+        }
         let wanted: Vec<u32> = items.iter().map(|i| i.source).collect();
         loaded.retain(|id, l| {
             wanted.contains(id)
@@ -475,9 +537,36 @@ fn run(
         let elapsed = started.elapsed();
         let due = (elapsed.as_secs_f64() * f64::from(settings.fps)) as u64 + 1;
         if sent < due {
-            let frame = comp
-                .render(&collection, root, elapsed.as_secs_f32())
-                .map_err(|e| e.to_string())?;
+            let frame = match &fade {
+                Some(f) => comp.render_transition(
+                    &collection,
+                    f.from,
+                    f.to,
+                    f.kind,
+                    f.start.elapsed().as_secs_f32() / f.duration.as_secs_f32().max(0.001),
+                    elapsed.as_secs_f32(),
+                ),
+                None => comp.render(&collection, root, elapsed.as_secs_f32()),
+            }
+            .map_err(|e| e.to_string())?;
+            // [APP-190]
+            match studio_scene {
+                Some(scene) if last_studio.elapsed() >= STUDIO_EVERY => {
+                    last_studio = Instant::now();
+                    studio_was_on = true;
+                    if let Ok(small) =
+                        comp.render_preview(&collection, scene, elapsed.as_secs_f32())
+                        && let Some(jpeg) = encode_jpeg(&small)
+                    {
+                        let _ = app.emit(STUDIO_CHANNEL, jpeg);
+                    }
+                }
+                None if studio_was_on => {
+                    studio_was_on = false;
+                    let _ = app.emit(STUDIO_CHANNEL, String::new());
+                }
+                _ => {}
+            }
             let copies = (due - sent).min(u64::from(settings.fps.max(1)) * u64::from(MAX_CATCH_UP));
             for _ in 0..copies {
                 for s in &open {

@@ -8,7 +8,7 @@ pub use config::{
 };
 pub use scenes::{
     BlendMode, CANVAS_H, CANVAS_W, Filter, FilterKind, FilterParam, InputStyle, KeyGroup,
-    MAX_KEY_GROUPS, Order, ScaleFilter, Scene, SceneCollection, SceneError, SceneItem, SceneOp,
-    Source, SourceKind, Transform, TransformAction,
+    MAX_KEY_GROUPS, MAX_TRANSITION_MS, Order, ScaleFilter, Scene, SceneCollection, SceneError,
+    SceneItem, SceneOp, Source, SourceKind, Transform, TransformAction,
 };
 pub use text::{ExternalText, MAX_MESSAGE_CHARS, MAX_TITLE_CHARS, MAX_USERNAME_CHARS};

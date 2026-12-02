@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 use std::sync::mpsc;
 
-use lens_core::{BlendMode, Scene, SceneCollection, Source};
+use lens_core::{
+    BlendMode, Filter, FilterKind, Scene, SceneCollection, SceneItem, Source, Transform,
+};
 
 use crate::RenderError;
 use crate::params::{Canvas, ITEM_BYTES, item_uniform, to_bytes};
@@ -33,9 +35,8 @@ pub struct Compositor {
     layout: wgpu::BindGroupLayout,
     pipelines: HashMap<BlendMode, wgpu::RenderPipeline>,
     linear: wgpu::Sampler,
-    target: wgpu::Texture,
-    readback: wgpu::Buffer,
-    padded_row: u32,
+    target: Target,
+    small: Option<Target>,
     textures: HashMap<u32, SourceTexture>,
     yuv_layout: wgpu::BindGroupLayout,
     yuv_pipeline: wgpu::RenderPipeline,
@@ -242,27 +243,7 @@ impl Compositor {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let target = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("program"),
-            size: wgpu::Extent3d {
-                width: canvas.width,
-                height: canvas.height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let padded = padded_row(canvas.width);
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("readback"),
-            size: u64::from(padded) * u64::from(canvas.height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        let target = Target::new(&device, canvas.width, canvas.height);
         Ok(Self {
             device,
             queue,
@@ -272,8 +253,7 @@ impl Compositor {
             pipelines,
             linear,
             target,
-            readback,
-            padded_row: padded,
+            small: None,
             textures: HashMap::new(),
             yuv_layout,
             yuv_pipeline,
@@ -642,18 +622,13 @@ impl Compositor {
         }
     }
 
-    // [RND-09]
-    pub fn render(
+    fn nested(
         &mut self,
+        encoder: &mut wgpu::CommandEncoder,
         scenes: &SceneCollection,
         root: u32,
         time: f32,
-    ) -> Result<Frame, RenderError> {
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("frame"),
-            });
+    ) {
         for (source, child) in scenes.nested_order(root) {
             let Some(child_scene) = scenes.scene(child) else {
                 continue;
@@ -663,19 +638,216 @@ impl Compositor {
             let Some(view) = self.textures.get(&source).map(|t| t.view.clone()) else {
                 continue;
             };
-            self.pass(&mut encoder, &view, &draws, wgpu::Color::TRANSPARENT);
+            self.pass(encoder, &view, &draws, wgpu::Color::TRANSPARENT);
         }
+    }
+
+    fn encoder(&self) -> wgpu::CommandEncoder {
+        self.device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("frame"),
+            })
+    }
+
+    fn finish(&self, mut encoder: wgpu::CommandEncoder, small: bool) -> Result<Frame, RenderError> {
+        let target = match (small, &self.small) {
+            (true, Some(t)) => t,
+            _ => &self.target,
+        };
+        target.copy(&mut encoder);
+        self.queue.submit([encoder.finish()]);
+        target.read(&self.device)
+    }
+
+    // [RND-09]
+    pub fn render(
+        &mut self,
+        scenes: &SceneCollection,
+        root: u32,
+        time: f32,
+    ) -> Result<Frame, RenderError> {
+        let mut encoder = self.encoder();
+        self.nested(&mut encoder, scenes, root, time);
         let draws = scenes
             .scene(root)
             .map(|scene| self.draws(scene, &scenes.sources, time))
             .unwrap_or_default();
-        let view = self
-            .target
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        self.pass(&mut encoder, &view, &draws, wgpu::Color::BLACK);
+        self.pass(&mut encoder, &self.target.view, &draws, wgpu::Color::BLACK);
+        self.finish(encoder, false)
+    }
+
+    // [RND-34]
+    pub fn render_preview(
+        &mut self,
+        scenes: &SceneCollection,
+        root: u32,
+        time: f32,
+    ) -> Result<Frame, RenderError> {
+        if self.small.is_none() {
+            self.small = Some(Target::new(&self.device, PREVIEW_W, PREVIEW_H));
+        }
+        let mut encoder = self.encoder();
+        self.nested(&mut encoder, scenes, root, time);
+        let draws = scenes
+            .scene(root)
+            .map(|scene| self.draws(scene, &scenes.sources, time))
+            .unwrap_or_default();
+        if let Some(small) = &self.small {
+            self.pass(&mut encoder, &small.view, &draws, wgpu::Color::BLACK);
+        }
+        self.finish(encoder, true)
+    }
+
+    // [RND-35]
+    pub fn render_transition(
+        &mut self,
+        scenes: &SceneCollection,
+        from: u32,
+        to: u32,
+        kind: Transition,
+        progress: f32,
+        time: f32,
+    ) -> Result<Frame, RenderError> {
+        let mut encoder = self.encoder();
+        for (layer, root) in [(LAYER_FROM, from), (LAYER_TO, to)] {
+            self.nested(&mut encoder, scenes, root, time);
+            self.ensure_scene_target(layer);
+            let draws = scenes
+                .scene(root)
+                .map(|scene| self.draws(scene, &scenes.sources, time))
+                .unwrap_or_default();
+            if let Some(view) = self.textures.get(&layer).map(|t| t.view.clone()) {
+                self.pass(&mut encoder, &view, &draws, wgpu::Color::TRANSPARENT);
+            }
+        }
+        let layers = transition_layers(kind, progress);
+        let mut items = Vec::new();
+        let mut sources = Vec::new();
+        for (i, (layer, x, opacity)) in layers.iter().enumerate() {
+            items.push(SceneItem {
+                id: i as u32,
+                source: *layer,
+                visible: *opacity > 0.0,
+                locked: false,
+                transform: Transform {
+                    x: *x,
+                    ..Transform::default()
+                },
+                blend: BlendMode::Normal,
+                scale_filter: lens_core::ScaleFilter::Auto,
+            });
+            sources.push(Source {
+                id: *layer,
+                name: String::new(),
+                kind: lens_core::SourceKind::Scene { scene: 0 },
+                filters: vec![Filter {
+                    id: 1,
+                    kind: FilterKind::Opacity,
+                    name: String::new(),
+                    enabled: true,
+                    values: vec![("opacity".to_owned(), opacity * 100.0)],
+                }],
+            });
+        }
+        items.reverse();
+        let mix = Scene {
+            id: 0,
+            name: String::new(),
+            items,
+            filters: Vec::new(),
+        };
+        let draws = self.draws(&mix, &sources, time);
+        self.pass(&mut encoder, &self.target.view, &draws, wgpu::Color::BLACK);
+        self.finish(encoder, false)
+    }
+}
+
+const PREVIEW_W: u32 = 640;
+const PREVIEW_H: u32 = 360;
+const LAYER_FROM: u32 = u32::MAX - 1;
+const LAYER_TO: u32 = u32::MAX - 2;
+
+// [RND-36]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Transition {
+    Cut,
+    Fade,
+    Black,
+    Slide,
+}
+
+impl Transition {
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "cut" => Self::Cut,
+            "black" => Self::Black,
+            "slide" => Self::Slide,
+            _ => Self::Fade,
+        }
+    }
+}
+
+pub fn transition_layers(kind: Transition, progress: f32) -> [(u32, f32, f32); 2] {
+    let p = progress.clamp(0.0, 1.0);
+    let w = lens_core::CANVAS_W;
+    match kind {
+        Transition::Cut => [(LAYER_FROM, 0.0, 0.0), (LAYER_TO, 0.0, 1.0)],
+        Transition::Fade => [(LAYER_FROM, 0.0, 1.0), (LAYER_TO, 0.0, p)],
+        Transition::Black => [
+            (LAYER_FROM, 0.0, (1.0 - p * 2.0).max(0.0)),
+            (LAYER_TO, 0.0, (p * 2.0 - 1.0).max(0.0)),
+        ],
+        Transition::Slide => [(LAYER_FROM, -p * w, 1.0), (LAYER_TO, (1.0 - p) * w, 1.0)],
+    }
+}
+
+struct Target {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    readback: wgpu::Buffer,
+    padded_row: u32,
+    width: u32,
+    height: u32,
+}
+
+impl Target {
+    fn new(device: &wgpu::Device, width: u32, height: u32) -> Self {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("program"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let padded = padded_row(width);
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("readback"),
+            size: u64::from(padded) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        Self {
+            texture,
+            view,
+            readback,
+            padded_row: padded,
+            width,
+            height,
+        }
+    }
+
+    fn copy(&self, encoder: &mut wgpu::CommandEncoder) {
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
-                texture: &self.target,
+                texture: &self.texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
@@ -685,33 +857,31 @@ impl Compositor {
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(self.padded_row),
-                    rows_per_image: Some(self.canvas.height),
+                    rows_per_image: Some(self.height),
                 },
             },
             wgpu::Extent3d {
-                width: self.canvas.width,
-                height: self.canvas.height,
+                width: self.width,
+                height: self.height,
                 depth_or_array_layers: 1,
             },
         );
-        self.queue.submit([encoder.finish()]);
-        self.read_back()
     }
 
-    fn read_back(&self) -> Result<Frame, RenderError> {
+    fn read(&self, device: &wgpu::Device) -> Result<Frame, RenderError> {
         let slice = self.readback.slice(..);
         let (tx, rx) = mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        self.device
+        device
             .poll(wgpu::PollType::wait_indefinitely())
             .map_err(|e| RenderError::Device(e.to_string()))?;
         rx.recv()
             .map_err(|e| RenderError::Device(e.to_string()))?
             .map_err(|e| RenderError::Device(e.to_string()))?;
-        let row = (self.canvas.width * 4) as usize;
-        let mut rgba = Vec::with_capacity(row * self.canvas.height as usize);
+        let row = (self.width * 4) as usize;
+        let mut rgba = Vec::with_capacity(row * self.height as usize);
         {
             let data = slice
                 .get_mapped_range()
@@ -722,8 +892,8 @@ impl Compositor {
         }
         self.readback.unmap();
         Ok(Frame {
-            width: self.canvas.width,
-            height: self.canvas.height,
+            width: self.width,
+            height: self.height,
             rgba,
         })
     }
