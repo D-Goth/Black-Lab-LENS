@@ -63,6 +63,8 @@ pub enum SourceKind {
     },
     Module {
         module: String,
+        #[serde(default)]
+        style: String,
     },
     Scene {
         scene: u32,
@@ -98,6 +100,7 @@ impl SourceKind {
             },
             "gamebar" | "input-display" | "chat-overlay" => Self::Module {
                 module: key.to_owned(),
+                style: String::new(),
             },
             _ => return None,
         })
@@ -114,10 +117,10 @@ impl SourceKind {
         };
         match self {
             Self::Text { .. } => at(100.0, 100.0, 800.0, 160.0),
-            Self::Module { module } => match module.as_str() {
+            Self::Module { module, .. } => match module.as_str() {
                 "gamebar" => at(40.0, 990.0, 1840.0, 72.0),
                 "chat-overlay" => at(1300.0, 280.0, 580.0, 760.0),
-                _ => at(60.0, 720.0, 600.0, 300.0),
+                _ => at(60.0, 700.0, 720.0, 300.0),
             },
             _ => Transform::default(),
         }
@@ -178,13 +181,19 @@ impl SourceKind {
                 }
                 Ok(())
             }
-            Self::Module { module }
+            Self::Module { module, .. }
                 if !matches!(
                     module.as_str(),
                     "gamebar" | "input-display" | "chat-overlay"
                 ) =>
             {
                 Err(SceneError::InvalidValue("module"))
+            }
+            // [COR-43]
+            Self::Module { style, .. }
+                if !matches!(style.as_str(), "" | "azerty" | "qwerty" | "manette") =>
+            {
+                Err(SceneError::InvalidValue("style"))
             }
             _ => Ok(()),
         }

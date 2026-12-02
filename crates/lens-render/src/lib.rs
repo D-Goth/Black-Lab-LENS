@@ -1,11 +1,13 @@
 mod draw;
 mod gpu;
+mod input;
 mod overlay;
 mod params;
 mod sources;
 
 pub use draw::{Canvas2D, measure, system_font, wrap};
 pub use gpu::{Compositor, Frame};
+pub use input::render_input;
 pub use overlay::{
     ChatLine, OverlayData, render_chat, render_gamebar, render_notice, render_text, uptime,
 };

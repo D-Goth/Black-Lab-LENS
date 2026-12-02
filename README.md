@@ -4,7 +4,7 @@
 
 Logiciel de production et de diffusion en direct, alternative à OBS, écrit entièrement en Rust (interface Tauri). Objectif : la puissance d'OBS sans sa consommation CPU/GPU/RAM, des modules intégrés toujours à jour, et une liaison native avec [BLAST Broadcaster](https://github.com/D-Goth/BLAST-Broadcaster) via **Aura**.
 
-> Statut : conception. L'interface est validée en maquette, le squelette du code est posé.
+> Statut : version de test. Scènes, compositeur GPU, mélangeur, diffusion et enregistrement fonctionnent ; on finit et on teste d'abord sous **Windows**, puis une passe dédiée à Linux (voir la feuille de route).
 
 ## Principes
 
@@ -19,11 +19,11 @@ Logiciel de production et de diffusion en direct, alternative à OBS, écrit ent
 | Crate | Rôle |
 |---|---|
 | `lens-core` | Configuration utilisateur, texte externe, types communs |
-| `lens-render` | Composition et rendu GPU, encodage matériel |
-| `lens-audio` | Mélangeur multi-bus, vumètres, LUFS |
-| `lens-output` | Diffusion RTMP/SRT, multi-diffusion, enregistrement |
+| `lens-render` | Compositeur GPU (wgpu), filtres, texte, Gamebar, chat et Input Display dessinés |
+| `lens-audio` | Mélangeur multi-bus, vumètres, LUFS, son du PC et des applications |
+| `lens-output` | FFmpeg, publication RTMP en Rust, multi-diffusion, enregistrement multipiste, captures |
 | `lens-platforms` | Comptes Twitch, YouTube, Kick ; chat, statistiques, événements |
-| `lens-input` | Clavier, souris, manettes |
+| `lens-input` | Lecture de l'état clavier, souris, manettes (Input Display) |
 | `lens-modules` | Contrat des modules, catalogue, chargement à chaud |
 | `lens-aura` | Liaison avec BLAST Broadcaster |
 | `lens-app` | Application (Tauri) |
@@ -50,6 +50,10 @@ Pour diffuser ou enregistrer, LENS a besoin de **FFmpeg** (`sudo apt install ffm
 La configuration est enregistrée dans `~/.config/fr.black-lab.lens/config.json` (Linux) ou `%APPDATA%\fr.black-lab.lens\config.json` (Windows).
 
 Cibles : Linux (Kubuntu) et Windows.
+
+## Nomenclature du code
+
+Le code ne contient pas de commentaires explicatifs : chaque bloc important porte un code `[XXX-NN]` (par exemple `[INP-04]`), et `docs/REFERENCES.md` donne pour chaque code sa définition et un extrait. Préfixes : `COR` lens-core, `RND` lens-render, `AUD` lens-audio, `OUT` lens-output, `PLT` lens-platforms, `INP` lens-input, `MDL` lens-modules, `AUR` lens-aura, `APP` lens-app. Les numéros se suivent et ne sont jamais réutilisés.
 
 ## Documentation
 

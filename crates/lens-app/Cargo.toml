@@ -25,6 +25,7 @@ lens-core.workspace = true
 lens-modules.workspace = true
 lens-output.workspace = true
 lens-render.workspace = true
+lens-input.workspace = true
 lens-platforms.workspace = true
 nvml-wrapper.workspace = true
 sysinfo.workspace = true

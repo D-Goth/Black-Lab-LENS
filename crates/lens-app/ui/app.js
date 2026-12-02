@@ -764,6 +764,8 @@ async function initOutput() {
   const ev = window.__TAURI__ && window.__TAURI__.event;
   if (ev) {
     ev.listen("lens://system", (msg) => onSystemLoad(msg.payload));
+    // [APP-182]
+    ev.listen("lens://input-listening", (msg) => { document.getElementById("input-badge").hidden = !msg.payload; });
     ev.listen("lens://output", (msg) => onOutputStatus(msg.payload));
     ev.listen("lens://preview", (msg) => onPreviewFrame(msg.payload));
     ev.listen("lens://output-changed", async () => renderOutput(await call("output_state")));

@@ -2,6 +2,8 @@
 
 Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*). Une fonctionnalité n'entre dans un jalon que si elle sert son objectif : le reste attend le jalon suivant.
 
+**Ordre de travail** : on termine et on teste d'abord sous **Windows** (le système de diffusion principal). Linux continue de compiler et de passer les tests à chaque PR ; les parties propres à Linux sont listées dans « Passe Linux » ci-dessous et seront reprises ensuite sur la VM KDE.
+
 | Version | Objectif | État |
 |---|---|---|
 | **v0.1 — Fondations** | Squelette, contrat des modules, configuration, application Tauri qui tient toujours dans la fenêtre | Terminé |
@@ -67,12 +69,19 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] Status Bar : ENC, DROP, NET, CONG réels
 - [x] Testé de bout en bout vers un serveur RTMP local (diffusion et enregistrement)
 - [ ] Testé vers Twitch / YouTube / Kick pour de vrai (Kubuntu et Windows)
-- [ ] Capture d'écran sous Wayland (portail PipeWire)
+- [x] Capture d'écran sous Wayland (portail PipeWire) — fenêtre de partage KDE vue, image à confirmer
 - [x] Clé Twitch récupérée depuis le compte connecté, comme OBS
 - [x] Reconnexion automatique (#24)
 - [x] CPU / GPU (NVIDIA) / RAM dans la Status Bar (#25)
 - [x] Multi-diffusion : un seul encodage, plusieurs services (#26)
-- [ ] Flux venant du rendu des scènes (v0.4)
+- [x] Flux venant du rendu des scènes (v0.4)
+
+## Passe Linux (après Windows)
+
+- [ ] Input Display : clavier et souris par evdev (`/dev/input`, groupe `input` : `sudo usermod -aG input $USER`), manettes
+- [ ] Capture Wayland : confirmer l'image, retenir l'autorisation le temps de la session, nom de LENS dans la fenêtre de partage (fichier `.desktop`)
+- [ ] Son du PC sous Linux : éviter que l'écoute A1 soit recaptée
+- [ ] Tests complets sur Kubuntu (stream, enregistrement, entrées système)
 
 ## Règle anti-éparpillement
 
@@ -86,6 +95,9 @@ Une nouvelle idée en cours de route ? Elle va dans une *issue* rattachée au bo
 - [x] Filtres de sources : couleurs, fond vert, rogner, netteté, défilement, opacité ; copier/coller les filtres
 - [x] Compositeur GPU (lens-render) : couleur, image, écran, fenêtre (Windows), webcam, média ; transformations, fusions, filtres (couleurs, fond vert, rogner, opacité, défilement, bandes, glitch, look photo)
 - [x] Sources texte, Gamebar, chat à l'écran
-- [ ] Input Display (capture clavier, souris, manettes), netteté, ordre des filtres
+- [x] Input Display sous Windows : clavier AZERTY/QWERTY, souris, manette XInput, badge d'écoute
+- [x] Édition à la souris dans le Programme, scènes imbriquées, aperçu net et fluide
+- [x] Vidéos en YUV converties sur la carte graphique
+- [ ] Netteté, ordre des filtres
 - [ ] Filtres de scène, groupes, projecteurs, capture d'écran d'une scène, multiview
 - [ ] Mode studio et transitions

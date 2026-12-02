@@ -6,12 +6,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use lens_core::{SceneCollection, Source, SourceKind};
+use lens_input::{InputListener, InputSnapshot, Layout};
 use lens_output::{
     CaptureFeed, CaptureSpec, FrameFormat, FrameSink, TargetOs, capture_args, capture_format,
 };
 use lens_render::{
     Canvas, Canvas2D, Compositor, color_image, decode_image, parse_hex_color, render_chat,
-    render_gamebar, render_notice, render_text,
+    render_gamebar, render_input, render_notice, render_text,
 };
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -68,6 +69,7 @@ impl Program {
                         }
                     }
                 }
+                let _ = app.emit("lens://input-listening", false);
                 running.store(false, Ordering::SeqCst);
             });
         if spawned.is_err() {
@@ -255,12 +257,17 @@ fn dynamic_key(
     kind: &SourceKind,
     size: (u32, u32),
     overlay: &(u64, lens_render::OverlayData),
+    input: u64,
 ) -> Option<String> {
     let (w, h) = size;
     let (version, data) = overlay;
     match kind {
         SourceKind::Text { .. } => Some(format!("{kind:?}|{w}x{h}")),
-        SourceKind::Module { module } => Some(format!(
+        SourceKind::Module { module, style } if module == "input-display" => Some(format!(
+            "{module}|{style}|{w}x{h}|{input}|{}",
+            module_loaded(app, module)
+        )),
+        SourceKind::Module { module, .. } => Some(format!(
             "{module}|{w}x{h}|{version}|{}|{:?}|{}",
             data.time,
             data.uptime_s,
@@ -276,6 +283,7 @@ fn draw_dynamic(
     size: (u32, u32),
     data: &lens_render::OverlayData,
     scale: f32,
+    input: Option<&InputSnapshot>,
 ) -> Option<Canvas2D> {
     let (w, h) = size;
     match kind {
@@ -283,7 +291,7 @@ fn draw_dynamic(
             let rgb = parse_hex_color(color).unwrap_or([255, 255, 255]);
             Some(render_text(w, h, text, *size as f32 * scale, rgb))
         }
-        SourceKind::Module { module } => {
+        SourceKind::Module { module, style } => {
             if !module_loaded(app, module_catalog_id(module)) {
                 return Some(render_notice(
                     w,
@@ -295,12 +303,15 @@ fn draw_dynamic(
             Some(match module.as_str() {
                 "gamebar" => render_gamebar(w, h, data),
                 "chat-overlay" => render_chat(w, h, data),
-                _ => render_notice(
-                    w,
-                    h,
-                    "Input Display",
-                    "Bientôt : clavier, souris et manettes",
-                ),
+                _ => match input {
+                    Some(snapshot) => render_input(w, h, snapshot, Layout::parse(style)),
+                    None => render_notice(
+                        w,
+                        h,
+                        "Input Display",
+                        "Linux : arrive avec la passe Linux (Windows d'abord)",
+                    ),
+                },
             })
         }
         _ => None,
@@ -340,6 +351,7 @@ fn run(
     let mut last_reload = Instant::now();
     let mut sent: u64 = 0;
     let mut drawn: HashMap<u32, String> = HashMap::new();
+    let mut input: Option<InputListener> = None;
 
     loop {
         let open: Vec<FrameSink> = match sinks.lock() {
@@ -393,6 +405,26 @@ fn run(
             pump_feed(&mut comp, *id, l, &collection);
         }
 
+        // [APP-182]
+        let wants_input = module_loaded(app, "input-display")
+            && items.iter().any(|i| {
+                collection.source(i.source).is_some_and(|s| {
+                    matches!(&s.kind, SourceKind::Module { module, .. } if module == "input-display")
+                })
+            });
+        if wants_input != input.is_some() {
+            input = if wants_input {
+                InputListener::start()
+            } else {
+                None
+            };
+            let _ = app.emit("lens://input-listening", input.is_some());
+        }
+        let (input_version, input_state) = input
+            .as_ref()
+            .map(|l| l.snapshot())
+            .map_or((0, None), |(v, s)| (v, Some(s)));
+
         let overlay = crate::overlay::snapshot(stream_uptime(app));
         for item in &items {
             let Some(src) = collection.source(item.source) else {
@@ -401,13 +433,20 @@ fn run(
             let scale = settings.width as f32 / lens_core::CANVAS_W;
             let w = ((item.transform.width * scale).round() as u32).clamp(1, 4096);
             let h = ((item.transform.height * scale).round() as u32).clamp(1, 4096);
-            let Some(key) = dynamic_key(app, &src.kind, (w, h), &overlay) else {
+            let Some(key) = dynamic_key(app, &src.kind, (w, h), &overlay, input_version) else {
                 continue;
             };
             if drawn.get(&item.source) == Some(&key) {
                 continue;
             }
-            let Some(canvas) = draw_dynamic(app, &src.kind, (w, h), &overlay.1, scale) else {
+            let Some(canvas) = draw_dynamic(
+                app,
+                &src.kind,
+                (w, h),
+                &overlay.1,
+                scale,
+                input_state.as_ref(),
+            ) else {
                 continue;
             };
             let _ = comp.upload(item.source, canvas.width, canvas.height, &canvas.rgba);

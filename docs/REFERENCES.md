@@ -700,6 +700,14 @@ for (source, child) in scenes.nested_order(root) {
 }
 ```
 
+### [RND-28] Largeur des touches
+**Fichier** : `crates/lens-render/src/input.rs`
+Largeur de chaque touche en « unités » (une lettre = 1) : Tab 1,5 ; Verr. Maj 1,8 ; Maj 2,2 ; Ctrl et Alt 1,4 ; Espace 4. La taille de l'unité suit celle de la source.
+
+### [RND-29] `render_input`
+**Fichier** : `crates/lens-render/src/input.rs`
+Dessine l'Input Display : clavier à gauche et souris à droite, ou manette (sticks, croix, A/B/X/Y aux couleurs Xbox, gâchettes en jauge). Une touche appuyée passe en bleu. Sans manette branchée, en mode Manette : « Aucune manette détectée ».
+
 ### [RND-27] `upload_i420` (vidéo en YUV)
 **Fichiers** : `crates/lens-render/src/gpu.rs`, `crates/lens-render/src/yuv.wgsl`
 Les vidéos et webcams arrivent en YUV 4:2:0 (le format natif des vidéos) au lieu de RVBA : 1,5 octet par pixel au lieu de 4, et FFmpeg n'a plus à convertir les couleurs sur le processeur. Les trois plans sont posés tels quels dans une texture 8 bits, puis une petite passe sur la carte graphique les convertit en RVBA (matrice BT.709, plage TV) dans la texture de la source, qui se compose ensuite comme les autres.
@@ -745,6 +753,10 @@ fn check_nesting(&self, into: u32, source: u32) -> Result<(), SceneError> {
 ### [COR-41] `nested_order`
 **Fichier** : `crates/lens-core/src/scenes.rs`
 Liste des scènes imbriquées visibles à dessiner avant la scène principale, les plus profondes d'abord (profondeur limitée à `MAX_NESTING` = 8). Le compositeur s'en sert pour savoir dans quel ordre préparer les images.
+
+### [COR-43] Style d'un module
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Une source Module porte un champ `style` (vide par défaut, donc les anciennes configurations restent valides). Pour l'Input Display : `azerty`, `qwerty` ou `manette` ; toute autre valeur est refusée.
 
 ### [COR-42] `visible_items`
 **Fichier** : `crates/lens-core/src/scenes.rs`
@@ -1074,6 +1086,54 @@ Une destination : un nom affiché, une adresse RTMP(S) et sa clé.
 État d'une destination à un instant : connectée, octets envoyés, temps bloqué, nombre de reconnexions, dernière erreur.
 
 ---
+
+## lens-input (`INP`)
+
+Règles de confidentialité de l'Input Display (validées) :
+- rien n'est lu tant que le module n'est pas chargé **et** qu'une source Input Display n'est pas visible dans la scène active ;
+- seul l'état appuyé / relâché d'une liste fixe de touches est gardé : pas d'historique, pas de texte reconstitué, rien sur le disque ni dans les journaux ;
+- un badge « Écoute clavier · souris · manette » s'affiche dans la barre du haut tant que la lecture est active.
+
+### [INP-01] `Key`
+**Fichier** : `crates/lens-input/src/state.rs`
+Les 27 touches que l'Input Display sait afficher (Échap, 1 à 5, Tab, Verr. Maj, Maj, Ctrl, Alt, Espace et les lettres des deux moitiés gauches AZERTY et QWERTY). Toute autre touche est ignorée dès la lecture : elle n'existe même pas dans l'état.
+```rust
+fn bit(self) -> u64 {
+    1 << (self as u32)
+}
+```
+Chaque touche est un bit d'un entier de 64 bits : l'état complet du clavier tient dans un seul nombre.
+
+### [INP-02] `MouseButton`
+**Fichier** : `crates/lens-input/src/state.rs`
+Les cinq boutons de la souris (gauche, milieu, droit, précédent, suivant). La position du curseur n'est pas gardée.
+
+### [INP-03] `PadButton` et `PadState`
+**Fichier** : `crates/lens-input/src/state.rs`
+Boutons d'une manette (A/B/X/Y, gâchettes hautes, Select/Start, clics des sticks, croix) et valeurs des sticks et gâchettes. `quantized` arrondit les valeurs au vingtième : l'image n'est redessinée que si la position change vraiment, pas à chaque micro-vibration du stick.
+
+### [INP-04] `InputSnapshot`
+**Fichier** : `crates/lens-input/src/state.rs`
+L'état à un instant : touches, boutons de souris, manette. Seul cet état existe ; l'ancien est remplacé par le nouveau, sans liste ni historique.
+
+### [INP-05] `Layout`
+**Fichier** : `crates/lens-input/src/state.rs`
+Affichage choisi dans les propriétés de la source : `azerty` (par défaut), `qwerty` ou `manette`. Les lignes du clavier dessiné en découlent.
+```rust
+Self::Azerty | Self::Pad => [ &[Escape, Digit1, …], &[Tab, A, Z, E, R, T], … ]
+```
+
+### [INP-06] `InputListener`
+**Fichier** : `crates/lens-input/src/listener.rs`
+Un fil qui lit l'état toutes les 15 ms et ne publie que s'il a changé (avec un numéro de version). Le moteur du Programme le crée quand une source Input Display devient visible et le supprime dès qu'elle ne l'est plus : la suppression arrête le fil. Sur un système pas encore pris en charge (Linux pour l'instant), `start` ne lance rien.
+
+### [INP-07] Windows : clavier et souris
+**Fichier** : `crates/lens-input/src/listener.rs`
+Crate `device_query` : elle demande à Windows l'état actuel des touches (`GetAsyncKeyState`), sans « hook » qui verrait passer chaque frappe. Les touches Windows suivent la disposition du clavier : en AZERTY, la touche marquée A est bien lue comme A. `map_key` ne garde que les 27 touches de `[INP-01]`.
+
+### [INP-08] Windows : manettes
+**Fichier** : `crates/lens-input/src/listener.rs`
+Crate `gilrs` avec le moteur XInput : il lit la manette même quand LENS n'a pas le focus (indispensable pendant que tu joues). Manettes Xbox et compatibles XInput ; une manette PlayStation passe par Steam ou DS4Windows. Seule la première manette branchée est affichée.
 
 ## lens-modules (`MDL`)
 
@@ -2627,6 +2687,10 @@ Si le mélangeur tourne, le stream et l'enregistrement prennent leur son dans le
 ### [APP-181] Fenêtre « Capter le son d'une application »
 **Fichier** : `crates/lens-app/ui/app.js`
 Liste des applis qui jouent du son, plus un champ « par son exécutable » avec **Parcourir…** pour une appli pas encore lancée.
+
+### [APP-182] Badge d'écoute
+**Fichiers** : `crates/lens-app/src/program.rs`, `crates/lens-app/ui/app.js`
+Le moteur du Programme envoie `lens://input-listening` (vrai / faux) quand l'écoute démarre ou s'arrête, et faux quand le Programme s'arrête. L'interface affiche alors le badge jaune « Écoute clavier · souris · manette ».
 
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`
