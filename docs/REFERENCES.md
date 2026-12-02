@@ -711,6 +711,21 @@ Dessine l'Input Display sur fond transparent, comme l'outil d'origine : chaque t
 **Fichier** : `crates/lens-render/src/input.rs`
 Disposition reprise de l'outil d'origine : gâchettes et boutons de tranche en haut (une jauge sous la gâchette suit sa course), croix à gauche, Select/Start au centre, boutons de face à droite avec leurs couleurs (Xbox : A vert, B rouge, X bleu, Y jaune ; PlayStation : × bleu, ○ rouge, □ rose, △ vert ; Switch : X bleu, A rouge, B jaune, Y vert), sticks en bas qui se déplacent avec la position réelle. « Aucune manette détectée » si rien n'est branché.
 
+
+### [RND-34] `render_preview` (aperçu du mode studio)
+**Fichier** : `crates/lens-render/src/gpu.rs`
+Dessine une autre scène que le programme dans une petite cible de 640 × 360, créée au premier besoin. Comme les positions sont en canevas logique 1920 × 1080, la même scène se dessine à n'importe quelle taille sans rien recalculer. Les cibles d'image (grande et petite) partagent le même code : `Target`.
+
+### [RND-35] `render_transition`
+**Fichier** : `crates/lens-render/src/gpu.rs`
+Pendant une transition, les deux scènes (celle qui part et celle qui arrive) sont dessinées chacune dans sa propre texture, puis posées l'une sur l'autre comme deux sources plein écran, avec une opacité ou un décalage qui dépendent de l'avancement (0 → 1).
+
+### [RND-36] `Transition` et `transition_layers`
+**Fichier** : `crates/lens-render/src/gpu.rs`
+Quatre transitions : **Coupe** (instantanée), **Fondu** (la nouvelle scène apparaît par-dessus), **Fondu au noir** (l'ancienne s'éteint jusqu'au noir, puis la nouvelle s'allume), **Glissement** (la nouvelle pousse l'ancienne vers la gauche). `transition_layers` donne, pour un avancement, la position et l'opacité des deux couches ; c'est une fonction pure, testée sur la carte graphique.
+```rust
+Transition::Black => [(LAYER_FROM, 0.0, (1.0 - p * 2.0).max(0.0)), (LAYER_TO, 0.0, (p * 2.0 - 1.0).max(0.0))],
+```
 ### [RND-30] `InputLook`
 **Fichier** : `crates/lens-render/src/input.rs`
 Les réglages de `[COR-44]` traduits pour le dessin (couleurs en RVB, format, disposition). Si une touche est dans plusieurs groupes, le dernier l'emporte (l'interface l'empêche de toute façon).
@@ -789,6 +804,14 @@ Réglages d'une source Input Display, gardés dans la configuration de la scène
 pub struct InputStyle { pub format: String, pub layout: String, pub accent: String, pub key_color: String, pub text_color: String, pub pad: String, pub hide_mouse: bool, pub groups: Vec<KeyGroup> }
 ```
 
+
+### [COR-45] `TransitionConfig`
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Transition utilisée à chaque changement de scène : type (`cut`, `fade`, `black`, `slide`) et durée en millisecondes (0 à 5000, 300 par défaut, en fondu). Gardée avec les scènes ; une valeur invalide revient au défaut au chargement.
+
+### [COR-46] Mode studio
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Deux scènes : `active` (à l'antenne) et `preview` (celle qu'on prépare). En mode studio, cliquer une scène la met en aperçu sans toucher au direct, et `TakePreview` l'envoie à l'antenne. L'aperçu reste sur la même scène après la transition (comme OBS par défaut). Une scène supprimée qui était en aperçu est remplacée par celle à l'antenne.
 ### [COR-42] `visible_items`
 **Fichier** : `crates/lens-core/src/scenes.rs`
 Tous les éléments visibles de la scène active, y compris ceux des scènes imbriquées : ce sont les sources à capturer. Une source masquée ou dans une scène imbriquée masquée ne démarre rien.
@@ -1077,6 +1100,11 @@ Ce qu'il faut capturer pour une source : écran (numéro), fenêtre (titre, Wind
 **Fichier** : `crates/lens-output/src/capture.rs`
 Un petit FFmpeg par source, qui décode et redimensionne à la définition de sortie, puis écrit des images brutes : RVBA pour les captures d'écran et de fenêtre, YUV 4:2:0 pour les vidéos et webcams (`[RND-27]`). Les vidéos sont décodées par la carte graphique quand c'est possible (`-hwaccel auto`, sinon le processeur prend le relais) et gardent leur cadence d'origine : une vidéo à 30 i/s n'est plus doublée à 60 i/s, le Programme réutilise simplement la dernière image. Refusé : webcam Linux hors `/dev/video*`, média qui n'est pas un fichier local (pas d'URL réseau), fenêtre sous Linux (pas encore possible avec x11grab).
 
+
+**Curseur (Windows, ddagrab)** : la carte graphique dessine le curseur avec un canal de transparence ; autour de la flèche, les pixels étaient marqués transparents et laissaient voir le calque du dessous (un carré sombre autour du curseur). `format=bgr0` jette ce canal : l'écran capturé est toujours opaque.
+```text
+hwdownload,format=bgra,format=bgr0,
+```
 ### [OUT-58] `CaptureFeed`
 **Fichier** : `crates/lens-output/src/capture.rs`
 Lit les images de ce FFmpeg et garde la dernière. Supprimer la source arrête FFmpeg. Deux tampons tournent : plus aucune allocation ni copie de l'image entière à chaque image (avant : 8 Mo copiés 60 fois par seconde en 1080p).
@@ -2787,6 +2815,18 @@ Une source Webcam sans caméra choisie prend la première caméra trouvée, au l
 **Fichier** : `crates/lens-app/ui/scenes.js`
 Liste déroulante des caméras détectées dans les propriétés de la source Webcam ; « Saisir à la main… » reste possible, et une caméra débranchée reste affichée avec « (introuvable) ».
 
+
+### [APP-189] Transitions dans le moteur du Programme
+**Fichier** : `crates/lens-app/src/program.rs`
+Quand la scène à l'antenne change (clic hors mode studio, ou bouton Transition), le moteur lance la transition choisie (sauf Coupe ou durée 0). Pendant la transition, les sources des deux scènes restent chargées ; ensuite, celles de l'ancienne scène s'arrêtent.
+
+### [APP-190] Image de l'aperçu studio
+**Fichier** : `crates/lens-app/src/program.rs`
+En mode studio, si la scène en aperçu n'est pas celle à l'antenne, le moteur la dessine en petit environ 15 fois par seconde, la compresse en JPEG et l'envoie à l'interface (`lens://studio-preview`). Ses sources sont chargées en plus de celles du programme ; sorti du mode studio, plus rien n'est dessiné en double.
+
+### [APP-191] Mode studio dans l'interface
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Bouton **Mode studio** : deux écrans côte à côte, « Aperçu — prochaine scène » (bord bleu) et « Programme — à l'antenne » (bord rouge). La liste des scènes montre la scène en aperçu (surlignée) et celle à l'antenne (trait rouge). Les sources affichées et l'édition à la souris s'appliquent à la scène en aperçu : on prépare sans toucher au direct. **Transition ▶** envoie l'aperçu à l'antenne ; le type et la durée se règlent à côté, mode studio ou non.
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`
 Calque transparent posé sur l'image du Programme. Les positions sont converties de l'écran vers le canevas logique 1920 × 1080 : la disposition est la même quelle que soit la taille de la fenêtre ou de la sortie. Un clic sélectionne la source la plus haute sous le curseur (la même que dans la liste Sources) ; clic sur le vide = aucune sélection.

@@ -78,7 +78,7 @@ pub fn capture_args(
         (CaptureSpec::Screen { monitor }, TargetOs::Windows) if desktop_duplication => {
             let src = format!("ddagrab=output_idx={monitor}:framerate={fps}:draw_mouse=1");
             push(&mut a, &["-f", "lavfi", "-i", &src]);
-            pre = "hwdownload,format=bgra,".to_owned();
+            pre = "hwdownload,format=bgra,format=bgr0,".to_owned();
         }
         (CaptureSpec::Screen { .. }, TargetOs::Windows) => {
             push(
@@ -408,7 +408,7 @@ mod tests {
         .unwrap()
         .join(" ");
         assert!(screen.contains("ddagrab=output_idx=1:framerate=30"));
-        assert!(screen.contains("hwdownload,format=bgra,fps=30,scale=640:360"));
+        assert!(screen.contains("hwdownload,format=bgra,format=bgr0,fps=30,scale=640:360"));
         assert!(screen.ends_with("-f rawvideo -pix_fmt rgba pipe:1"));
         let cam = capture_args(
             &CaptureSpec::Webcam {

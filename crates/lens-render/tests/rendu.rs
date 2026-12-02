@@ -4,7 +4,7 @@ use lens_core::{
     BlendMode, Filter, FilterKind, ScaleFilter, Scene, SceneCollection, SceneItem, Source,
     SourceKind, Transform,
 };
-use lens_render::{Canvas, Compositor, RenderError, color_image};
+use lens_render::{Canvas, Compositor, RenderError, Transition, color_image};
 
 fn compositor() -> Option<Compositor> {
     match Compositor::new(Canvas {
@@ -51,6 +51,7 @@ fn coll(scenes: Vec<Scene>, sources: Vec<Source>) -> SceneCollection {
         sources,
         active: 1,
         next_id: 100,
+        ..SceneCollection::default()
     }
 }
 
@@ -212,4 +213,51 @@ fn video_i420_convertie_sur_la_carte() {
         .unwrap();
     let p = px(&frame.rgba, 64, 30, 16);
     assert!(p[0] > 245 && p[1] < 10 && p[2] < 10, "{p:?}");
+}
+
+#[test]
+fn transitions_et_apercu_studio() {
+    let Some(mut c) = compositor() else { return };
+    let (w, h, red) = color_image("#ff0000").unwrap();
+    c.upload(1, w, h, &red).unwrap();
+    let (w, h, blue) = color_image("#0000ff").unwrap();
+    c.upload(2, w, h, &blue).unwrap();
+    let a = Scene {
+        id: 1,
+        name: "A".into(),
+        items: vec![item(10, 1, Transform::default(), BlendMode::Normal)],
+        filters: vec![],
+    };
+    let b = Scene {
+        id: 2,
+        name: "B".into(),
+        items: vec![item(11, 2, Transform::default(), BlendMode::Normal)],
+        filters: vec![],
+    };
+    let all = coll(
+        vec![a, b],
+        vec![source(1, "#ff0000", vec![]), source(2, "#0000ff", vec![])],
+    );
+    let fade = c
+        .render_transition(&all, 1, 2, Transition::Fade, 0.5, 0.0)
+        .unwrap();
+    let p = px(&fade.rgba, 64, 32, 16);
+    assert!(
+        p[0] > 100 && p[0] < 160 && p[2] > 100 && p[2] < 160,
+        "{p:?}"
+    );
+    let black = c
+        .render_transition(&all, 1, 2, Transition::Black, 0.5, 0.0)
+        .unwrap();
+    assert!(px(&black.rgba, 64, 32, 16)[..3].iter().all(|v| *v < 10));
+    let slide = c
+        .render_transition(&all, 1, 2, Transition::Slide, 0.5, 0.0)
+        .unwrap();
+    assert_eq!(&px(&slide.rgba, 64, 8, 16)[..3], &[255, 0, 0]);
+    assert_eq!(&px(&slide.rgba, 64, 56, 16)[..3], &[0, 0, 255]);
+    let small = c.render_preview(&all, 2, 0.0).unwrap();
+    assert_eq!((small.width, small.height), (640, 360));
+    assert_eq!(&px(&small.rgba, 640, 320, 180)[..3], &[0, 0, 255]);
+    let normal = c.render(&all, 1, 0.0).unwrap();
+    assert_eq!(&px(&normal.rgba, 64, 32, 16)[..3], &[255, 0, 0]);
 }
