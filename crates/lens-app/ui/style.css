@@ -343,3 +343,4 @@ details.panel > summary h2 { margin: 0; }
 .snap-line.v { top: 0; bottom: 0; width: 1px; }
 .snap-line.h { left: 0; right: 0; height: 1px; }
 .app-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 220px; overflow: auto; }
+.pill.listening { background: rgba(236, 196, 64, 0.16); border-color: rgba(236, 196, 64, 0.55); color: #f3d77a; }

@@ -8,5 +8,9 @@ publish.workspace = true
 
 [dependencies]
 
+[target.'cfg(windows)'.dependencies]
+device_query = "4"
+gilrs = { version = "0.11", default-features = false, features = ["xinput"] }
+
 [lints]
 workspace = true

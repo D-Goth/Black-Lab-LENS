@@ -293,6 +293,16 @@ function openProperties(item) {
       fields.push(field("Couleur", bind("color", input("color", kind.color), text)));
       break;
     }
+    case "module":
+      if (kind.module === "input-display") {
+        const select = el("select", {}, [["azerty", "Clavier AZERTY + souris"], ["qwerty", "Clavier QWERTY + souris"], ["manette", "Manette"]].map(([v, t]) => el("option", { value: v, text: t })));
+        select.value = kind.style || "azerty";
+        fields.push(field("Affichage", bind("style", select, text)));
+        fields.push(el("p", { class: "muted small", text: "Seul l'état appuyé / relâché est lu, uniquement quand cette source est visible dans la scène active. Rien n'est enregistré. Masque-la avant de taper un mot de passe." }));
+      } else {
+        fields.push(el("p", { class: "muted", text: "Ce module se règle depuis le Catalogue." }));
+      }
+      break;
     case "scene": {
       const nested = sc.data.scenes.find((x) => x.id === kind.scene);
       fields.push(el("p", { class: "muted", text: `Affiche la scène « ${nested ? nested.name : "?"} ». Pour la modifier, sélectionne-la dans la liste des scènes.` }));
