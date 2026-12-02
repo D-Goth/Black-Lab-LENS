@@ -10,7 +10,9 @@ async function sceneOp(op) {
 }
 
 function activeScene() {
-  return sc.data && sc.data.scenes.find((s) => s.id === sc.data.active);
+  if (!sc.data) return undefined;
+  const id = sc.data.studio ? sc.data.preview : sc.data.active;
+  return sc.data.scenes.find((s) => s.id === id);
 }
 
 function sourceById(id) {
@@ -523,11 +525,24 @@ function renderScenes(data) {
   sc.data = data;
   const list = document.getElementById("scenes");
   list.replaceChildren(...data.scenes.map((scene) => {
-    const btn = el("button", { type: "button", class: scene.id === data.active ? "active" : "", "data-scene": String(scene.id) }, [
+    const classes = [];
+    if (data.studio) {
+      if (scene.id === data.preview) classes.push("active");
+      if (scene.id === data.active) classes.push("live");
+    } else if (scene.id === data.active) {
+      classes.push("active");
+    }
+    const btn = el("button", { type: "button", class: classes.join(" "), "data-scene": String(scene.id), title: data.studio && scene.id === data.active ? "À l'antenne" : "" }, [
       el("span", { class: "name", text: scene.name }),
       el("span", { class: "tag", text: `${scene.items.length}` }),
     ]);
-    btn.addEventListener("click", () => { if (scene.id !== data.active) sceneOp({ op: "set_active", scene: scene.id }); });
+    btn.addEventListener("click", () => {
+      if (data.studio) {
+        if (scene.id !== data.preview) sceneOp({ op: "set_preview", scene: scene.id });
+      } else if (scene.id !== data.active) {
+        sceneOp({ op: "set_active", scene: scene.id });
+      }
+    });
     btn.addEventListener("dblclick", () => renameScene(scene));
     btn.addEventListener("contextmenu", (e) => { e.preventDefault(); menu.open(e.clientX, e.clientY, sceneMenu(scene)); });
     btn.addEventListener("keydown", (e) => {
@@ -537,6 +552,7 @@ function renderScenes(data) {
     return el("li", {}, [btn]);
   }));
 
+  syncStudio(data);
   const scene = activeScene();
   const sources = document.getElementById("sources");
   if (!scene || !scene.items.length) {
@@ -718,6 +734,60 @@ function drawStage() {
   stage.node.replaceChildren(...nodes);
 }
 
+// [APP-191]
+const studio = { image: false };
+
+function syncStudio(data) {
+  const on = !!data.studio;
+  document.getElementById("studio-col").hidden = !on;
+  document.getElementById("program-cap").hidden = !on;
+  document.getElementById("transition-go").hidden = !on;
+  document.getElementById("screen-wrap").classList.toggle("studio", on);
+  const toggle = document.getElementById("studio-toggle");
+  toggle.classList.toggle("primary", on);
+  toggle.setAttribute("aria-pressed", String(on));
+  const kind = document.getElementById("transition-kind");
+  const ms = document.getElementById("transition-ms");
+  const t = data.transition || { kind: "fade", duration_ms: 300 };
+  if (document.activeElement !== kind) kind.value = t.kind;
+  if (document.activeElement !== ms) ms.value = String(t.duration_ms);
+  ms.disabled = t.kind === "cut";
+  const target = on ? document.getElementById("studio-screen") : document.getElementById("program-img").parentElement;
+  if (stage.node && stage.node.parentElement !== target) target.append(stage.node);
+  const same = data.preview === data.active;
+  const empty = document.getElementById("studio-empty");
+  empty.textContent = same ? "Même scène que le programme. Choisis une autre scène dans la liste." : "Clique sur « Aperçu » pour voir la prochaine scène.";
+  const img = document.getElementById("studio-img");
+  if (same) { img.hidden = true; studio.image = false; }
+  empty.hidden = !img.hidden;
+}
+
+function initStudio() {
+  const ev = window.__TAURI__ && window.__TAURI__.event;
+  if (ev) {
+    ev.listen("lens://studio-preview", (msg) => {
+      const img = document.getElementById("studio-img");
+      const data = msg.payload;
+      if (data && sc.data && sc.data.studio && sc.data.preview !== sc.data.active) {
+        img.src = `data:image/jpeg;base64,${data}`;
+        img.hidden = false;
+      } else {
+        img.hidden = true;
+      }
+      document.getElementById("studio-empty").hidden = !img.hidden;
+    });
+  }
+  document.getElementById("studio-toggle").addEventListener("click", () => sceneOp({ op: "set_studio", on: !(sc.data && sc.data.studio) }));
+  document.getElementById("transition-go").addEventListener("click", () => sceneOp({ op: "take_preview" }));
+  const save = () => {
+    const kind = document.getElementById("transition-kind").value;
+    const ms = Math.max(0, Math.min(5000, Math.round(Number(document.getElementById("transition-ms").value) || 0)));
+    sceneOp({ op: "set_transition", kind, duration_ms: ms });
+  };
+  document.getElementById("transition-kind").addEventListener("change", save);
+  document.getElementById("transition-ms").addEventListener("change", save);
+}
+
 function initStage() {
   const screen = document.getElementById("program-img").parentElement;
   stage.node = el("div", { class: "stage-edit", tabindex: "0", "aria-label": "Disposition de la scène" });
@@ -843,6 +913,7 @@ async function initScenes() {
     ]);
   });
   initStage();
+  initStudio();
   renderScenes(data);
 }
 

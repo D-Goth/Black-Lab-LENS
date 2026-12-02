@@ -101,4 +101,4 @@ Une nouvelle idée en cours de route ? Elle va dans une *issue* rattachée au bo
 - [x] Vidéos en YUV converties sur la carte graphique
 - [ ] Netteté, ordre des filtres
 - [ ] Filtres de scène, groupes, projecteurs, capture d'écran d'une scène, multiview
-- [ ] Mode studio et transitions
+- [x] Mode studio (aperçu / programme) et transitions : coupe, fondu, fondu au noir, glissement
