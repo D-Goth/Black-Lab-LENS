@@ -6,13 +6,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use lens_core::{SceneCollection, Source, SourceKind};
-use lens_input::{InputListener, InputSnapshot, Layout};
+use lens_input::{InputListener, InputSnapshot};
 use lens_output::{
     CaptureFeed, CaptureSpec, FrameFormat, FrameSink, TargetOs, capture_args, capture_format,
 };
 use lens_render::{
-    Canvas, Canvas2D, Compositor, color_image, decode_image, parse_hex_color, render_chat,
-    render_gamebar, render_input, render_notice, render_text,
+    Canvas, Canvas2D, Compositor, color_image, decode_image, input_look, parse_hex_color,
+    render_chat, render_gamebar, render_input, render_notice, render_text,
 };
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -263,8 +263,12 @@ fn dynamic_key(
     let (version, data) = overlay;
     match kind {
         SourceKind::Text { .. } => Some(format!("{kind:?}|{w}x{h}")),
-        SourceKind::Module { module, style } if module == "input-display" => Some(format!(
-            "{module}|{style}|{w}x{h}|{input}|{}",
+        SourceKind::Module {
+            module,
+            input: style,
+            ..
+        } if module == "input-display" => Some(format!(
+            "{module}|{style:?}|{w}x{h}|{input}|{}",
             module_loaded(app, module)
         )),
         SourceKind::Module { module, .. } => Some(format!(
@@ -291,7 +295,11 @@ fn draw_dynamic(
             let rgb = parse_hex_color(color).unwrap_or([255, 255, 255]);
             Some(render_text(w, h, text, *size as f32 * scale, rgb))
         }
-        SourceKind::Module { module, style } => {
+        SourceKind::Module {
+            module,
+            input: style,
+            ..
+        } => {
             if !module_loaded(app, module_catalog_id(module)) {
                 return Some(render_notice(
                     w,
@@ -304,7 +312,7 @@ fn draw_dynamic(
                 "gamebar" => render_gamebar(w, h, data),
                 "chat-overlay" => render_chat(w, h, data),
                 _ => match input {
-                    Some(snapshot) => render_input(w, h, snapshot, Layout::parse(style)),
+                    Some(snapshot) => render_input(w, h, snapshot, &input_look(style)),
                     None => render_notice(
                         w,
                         h,

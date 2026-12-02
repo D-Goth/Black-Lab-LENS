@@ -138,3 +138,21 @@ pub fn scenes_apply(shared: Shared<'_>, op: SceneOp) -> Result<SceneCollection, 
         .map_err(|_| "état interne indisponible".to_owned())?;
     state.apply_scene_op(op)
 }
+
+// [APP-183]
+#[derive(Debug, Serialize)]
+pub struct KeyChoice {
+    id: &'static str,
+    label: &'static str,
+}
+
+#[tauri::command]
+pub fn input_keys(format: String, layout: String) -> Vec<KeyChoice> {
+    lens_input::targets(
+        lens_input::Format::parse(&format),
+        lens_input::Layout::parse(&layout),
+    )
+    .into_iter()
+    .map(|(id, label)| KeyChoice { id, label })
+    .collect()
+}

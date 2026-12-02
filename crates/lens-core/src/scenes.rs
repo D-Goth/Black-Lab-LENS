@@ -31,6 +31,58 @@ pub enum SceneError {
 
 pub const MAX_NESTING: usize = 8;
 
+pub const MAX_KEY_GROUPS: usize = 6;
+const MAX_GROUP_KEYS: usize = 128;
+
+// [COR-44]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeyGroup {
+    pub color: String,
+    pub keys: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InputStyle {
+    pub format: String,
+    pub layout: String,
+    pub accent: String,
+    pub hide_mouse: bool,
+    pub groups: Vec<KeyGroup>,
+}
+
+impl InputStyle {
+    pub fn validate(&self) -> Result<(), SceneError> {
+        if !matches!(
+            self.format.as_str(),
+            "" | "arpg" | "moba" | "mmo" | "full" | "pad"
+        ) {
+            return Err(SceneError::InvalidValue("format"));
+        }
+        if !matches!(self.layout.as_str(), "" | "azerty" | "qwerty") {
+            return Err(SceneError::InvalidValue("disposition"));
+        }
+        if !self.accent.is_empty() && !is_hex_color(&self.accent) {
+            return Err(SceneError::InvalidValue("couleur"));
+        }
+        if self.groups.len() > MAX_KEY_GROUPS {
+            return Err(SceneError::InvalidValue("groupes"));
+        }
+        for g in &self.groups {
+            if !is_hex_color(&g.color) || g.keys.len() > MAX_GROUP_KEYS {
+                return Err(SceneError::InvalidValue("groupes"));
+            }
+            if g.keys.iter().any(|k| {
+                k.is_empty() || k.len() > 24 || !k.chars().all(|c| c.is_ascii_alphanumeric())
+            }) {
+                return Err(SceneError::InvalidValue("touches"));
+            }
+        }
+        Ok(())
+    }
+}
+
 // [COR-22]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -65,6 +117,8 @@ pub enum SourceKind {
         module: String,
         #[serde(default)]
         style: String,
+        #[serde(default)]
+        input: InputStyle,
     },
     Scene {
         scene: u32,
@@ -101,6 +155,7 @@ impl SourceKind {
             "gamebar" | "input-display" | "chat-overlay" => Self::Module {
                 module: key.to_owned(),
                 style: String::new(),
+                input: InputStyle::default(),
             },
             _ => return None,
         })
@@ -195,6 +250,7 @@ impl SourceKind {
             {
                 Err(SceneError::InvalidValue("style"))
             }
+            Self::Module { input, .. } => input.validate(),
             _ => Ok(()),
         }
     }
@@ -777,6 +833,18 @@ impl SceneCollection {
             SourceKind::Scene { scene } => scene_ids.contains(&scene),
             _ => true,
         });
+        for source in &mut self.sources {
+            if let SourceKind::Module { style, input, .. } = &mut source.kind
+                && input.format.is_empty()
+                && !style.is_empty()
+            {
+                input.format = if style == "manette" { "pad" } else { "arpg" }.to_owned();
+                if style != "manette" {
+                    input.layout = std::mem::take(style);
+                }
+                style.clear();
+            }
+        }
         let known: Vec<u32> = self.sources.iter().map(|s| s.id).collect();
         for scene in &mut self.scenes {
             scene.items.retain(|i| known.contains(&i.source));
@@ -1406,6 +1474,43 @@ mod tests {
             .unwrap();
         assert_eq!(c.sources.len(), 2);
         assert_eq!(c.sources[1].name, "Écran 2");
+    }
+
+    #[test]
+    fn style_input_display() {
+        let mut style = InputStyle {
+            format: "full".into(),
+            layout: "azerty".into(),
+            accent: "#ff8800".into(),
+            hide_mouse: false,
+            groups: vec![KeyGroup {
+                color: "#00ff00".into(),
+                keys: vec!["Z".into(), "Q".into(), "MouseLeft".into()],
+            }],
+        };
+        assert!(style.validate().is_ok());
+        style.groups[0].keys.push("<script>".into());
+        assert!(style.validate().is_err());
+        style.groups = vec![
+            KeyGroup {
+                color: "#000000".into(),
+                keys: vec![]
+            };
+            7
+        ];
+        assert!(style.validate().is_err());
+        let json = r#"{"scenes":[{"id":1,"name":"A","items":[{"id":3,"source":2}]}],"sources":[{"id":2,"name":"ID","kind":{"type":"module","module":"input-display","style":"qwerty"}}],"active":1,"next_id":4}"#;
+        let c: SceneCollection = serde_json::from_str::<SceneCollection>(json)
+            .unwrap()
+            .normalized();
+        let SourceKind::Module { style, input, .. } = &c.sources[0].kind else {
+            panic!("module attendu");
+        };
+        assert!(style.is_empty());
+        assert_eq!(
+            (input.format.as_str(), input.layout.as_str()),
+            ("arpg", "qwerty")
+        );
     }
 
     #[test]
