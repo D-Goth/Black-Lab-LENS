@@ -1060,6 +1060,11 @@ Ce qu'il faut capturer pour une source : écran (numéro), fenêtre (titre, Wind
 **Fichier** : `crates/lens-output/src/capture.rs`
 Un petit FFmpeg par source, qui décode et redimensionne à la définition de sortie, puis écrit des images brutes : RVBA pour les captures d'écran et de fenêtre, YUV 4:2:0 pour les vidéos et webcams (`[RND-27]`). Les vidéos sont décodées par la carte graphique quand c'est possible (`-hwaccel auto`, sinon le processeur prend le relais) et gardent leur cadence d'origine : une vidéo à 30 i/s n'est plus doublée à 60 i/s, le Programme réutilise simplement la dernière image. Refusé : webcam Linux hors `/dev/video*`, média qui n'est pas un fichier local (pas d'URL réseau), fenêtre sous Linux (pas encore possible avec x11grab).
 
+
+**Curseur (Windows, ddagrab)** : la carte graphique dessine le curseur avec un canal de transparence ; autour de la flèche, les pixels étaient marqués transparents et laissaient voir le calque du dessous (un carré sombre autour du curseur). `format=bgr0` jette ce canal : l'écran capturé est toujours opaque.
+```text
+hwdownload,format=bgra,format=bgr0,
+```
 ### [OUT-58] `CaptureFeed`
 **Fichier** : `crates/lens-output/src/capture.rs`
 Lit les images de ce FFmpeg et garde la dernière. Supprimer la source arrête FFmpeg. Deux tampons tournent : plus aucune allocation ni copie de l'image entière à chaque image (avant : 8 Mo copiés 60 fois par seconde en 1080p).
