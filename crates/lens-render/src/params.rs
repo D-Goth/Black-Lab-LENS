@@ -1,6 +1,6 @@
 use lens_core::{Filter, FilterKind, SceneItem, Transform};
 
-pub const ITEM_FLOATS: usize = 64;
+pub const ITEM_FLOATS: usize = 72;
 pub const ITEM_BYTES: usize = ITEM_FLOATS * 4;
 
 // [RND-01]
@@ -53,9 +53,19 @@ pub fn item_uniform(
     let mut opacity = 1.0f32;
     let mut flags = [0.0f32; 4];
     let mut flags2 = [0.0f32; 4];
+    let mut order = [0.0f32; 4];
+    let mut sharp = [0.0f32; 4];
+    let mut rank = 0.0f32;
+    let mut place = |slot: usize, flag: f32| {
+        if flag < 0.5 {
+            order[slot] = rank;
+            rank += 1.0;
+        }
+    };
     for f in filters.iter().filter(|f| f.enabled) {
         match f.kind {
             FilterKind::ColorCorrection => {
+                place(1, flags[0]);
                 flags[0] = 1.0;
                 set(
                     4,
@@ -68,6 +78,7 @@ pub fn item_uniform(
                 );
             }
             FilterKind::ChromaKey => {
+                place(0, flags[1]);
                 flags[1] = 1.0;
                 set(
                     5,
@@ -80,6 +91,7 @@ pub fn item_uniform(
                 );
             }
             FilterKind::Look => {
+                place(2, flags[2]);
                 flags[2] = 1.0;
                 set(
                     6,
@@ -162,7 +174,9 @@ pub fn item_uniform(
                 ];
             }
             FilterKind::Opacity => opacity *= value(f, "opacity", 100.0) / 100.0,
-            FilterKind::Sharpen => {}
+            FilterKind::Sharpen => {
+                sharp = [value(f, "amount", 0.08).clamp(0.0, 1.0), 1.0, 0.0, 0.0];
+            }
         }
     }
     set(
@@ -180,6 +194,8 @@ pub fn item_uniform(
     );
     set(13, flags);
     set(14, flags2);
+    set(16, order);
+    set(17, sharp);
     u
 }
 
@@ -241,5 +257,32 @@ mod tests {
         assert_eq!(u[56], 0.0);
         assert_eq!(u[6], 3.0);
         assert_eq!(to_bytes(&u).len(), ITEM_BYTES);
+    }
+
+    #[test]
+    fn ordre_des_filtres_couleur_et_nettete() {
+        let f = |id, kind| Filter {
+            id,
+            kind,
+            name: String::new(),
+            enabled: true,
+            values: Vec::new(),
+        };
+        let canvas = Canvas {
+            width: 1920,
+            height: 1080,
+        };
+        let filters = vec![
+            f(1, FilterKind::Look),
+            f(2, FilterKind::Sharpen),
+            f(3, FilterKind::ChromaKey),
+            f(4, FilterKind::ColorCorrection),
+        ];
+        let u = item_uniform(&item(), &filters, canvas, (1920, 1080), 0.0);
+        assert_eq!(&u[64..67], &[1.0, 2.0, 0.0]);
+        assert_eq!(&u[68..70], &[0.08, 1.0]);
+        let reversed: Vec<Filter> = filters.into_iter().rev().collect();
+        let u = item_uniform(&item(), &reversed, canvas, (1920, 1080), 0.0);
+        assert_eq!(&u[64..67], &[1.0, 0.0, 2.0]);
     }
 }

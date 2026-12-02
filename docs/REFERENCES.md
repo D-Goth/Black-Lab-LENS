@@ -728,7 +728,24 @@ FFmpeg ne touche pas aux couleurs (une conversion de matrice doublait son travai
 Mesuré sur une vidéo 1080p30 en boucle, sortie 720p, FFmpeg seul : 3,4 s de processeur pour 8 s de vidéo avant (RVBA, 60 i/s forcés), 1,7 s après (YUV, cadence d'origine), sans compter le décodage par la carte graphique ; et 2,7 fois moins de données à copier ensuite côté LENS.
 
 ### Effets du shader (`compose.wgsl`)
-Ordre d'application : défilement, découpe en bandes, glitch, puis incrustation, correction des couleurs, look photo, look des bandes, opacité.
+Ordre d'application : d'abord ce qui déplace l'image (défilement, découpe en bandes, glitch) et la netteté au moment de lire la source ; puis les filtres de couleur — incrustation, correction des couleurs, look photo — **dans l'ordre de la liste des filtres** (boutons ↑ / ↓ de la fenêtre Filtres) ; enfin le look des bandes et l'opacité.
+
+### [RND-32] Ordre des filtres de couleur
+**Fichiers** : `crates/lens-render/src/params.rs`, `crates/lens-render/src/compose.wgsl`
+Chaque filtre de couleur actif reçoit son rang dans la liste (0, 1, 2) dans le vecteur `order` ; le shader fait trois tours et, à chaque tour, applique celui dont c'est le rang. Exemple : un look noir et blanc placé avant l'incrustation fond vert rend l'incrustation impossible (le vert a disparu) ; placé après, il ne touche que le résultat.
+```wgsl
+for (var step = 0; step < 3; step = step + 1) {
+    if (it.flags.y > 0.5 && i32(it.order.x + 0.5) == step) { … incrustation … }
+    …
+}
+```
+
+### [RND-33] Netteté
+**Fichier** : `crates/lens-render/src/compose.wgsl`
+Masque de netteté classique : on ajoute à chaque pixel la différence entre lui et ses 4 voisins (haut, bas, gauche, droite), multipliée par l'intensité (0 à 1, 0,08 par défaut comme OBS). Les contours ressortent, les zones unies ne changent pas. Appliquée à la lecture de la source, donc avant les couleurs.
+```wgsl
+return vec4(base.rgb + (base.rgb * 4.0 - n.rgb) * k, base.a);
+```
 - **Découpe en bandes** : les bandes se décalent (aléatoirement si « immobiles », en mouvement sinon), avec espace et formes aléatoires ; le look est appliqué selon la répartition choisie. Option **Bords** : « Sans bord » fait reboucler l'image (ce qui sort d'un côté revient de l'autre, aucun vide) ; « Butée » fait aller-retour chaque bande entre −décalage et +décalage (onde triangulaire), le vide apparaît au bord.
 ```wgsl
 let tri = 1.0 - abs(fract(time * speed / amp * 0.25) * 4.0 - 2.0);
@@ -737,7 +754,7 @@ shift = dir * amp * tri;
 - **Glitch** : à chaque « tic » (fréquence), des lignes de blocs se décalent, les canaux rouge et bleu s'écartent, plus du bruit et des lignes de balayage.
 - **Incrustation** : distance de teinte à la couleur de clé, adoucie par le lissage ; le débordement désature les bords.
 - **Look photo** : 11 ambiances calculées (pas de fichier LUT), plus grain animé, vignettage, délavé et température.
-- Pas encore : netteté, filtres de scène, ordre des filtres choisi par l'utilisateur (l'ordre est fixe pour l'instant).
+- Pas encore : filtres de scène.
 
 ### [COR-39] Taille par défaut d'une source
 **Fichier** : `crates/lens-core/src/scenes.rs`
