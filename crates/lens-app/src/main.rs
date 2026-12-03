@@ -10,6 +10,7 @@ mod overlay;
 mod platforms;
 mod portal;
 mod program;
+mod projector;
 mod scenes;
 mod state;
 mod sysmon;
@@ -41,6 +42,7 @@ fn main() -> anyhow::Result<()> {
 
             app.manage(Mutex::new(output::OutputManager::default()));
             app.manage(Mutex::new(program::Program::default()));
+            app.manage(projector::Views::default());
             output::spawn_monitor(app.handle().clone());
             output::spawn_preview(app.handle().clone());
 
@@ -88,6 +90,9 @@ fn main() -> anyhow::Result<()> {
             scenes::scenes_catalog,
             scenes::scenes_state,
             scenes::scenes_apply,
+            projector::projector_open,
+            projector::projector_monitors,
+            projector::projector_fullscreen,
             scenes::pick_file,
             scenes::input_keys,
             scenes::video_devices,

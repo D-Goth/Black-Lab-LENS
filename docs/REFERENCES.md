@@ -2827,6 +2827,56 @@ En mode studio, si la scène en aperçu n'est pas celle à l'antenne, le moteur 
 ### [APP-191] Mode studio dans l'interface
 **Fichier** : `crates/lens-app/ui/scenes.js`
 Bouton **Mode studio** : deux écrans côte à côte, « Aperçu — prochaine scène » (bord bleu) et « Programme — à l'antenne » (bord rouge). La liste des scènes montre la scène en aperçu (surlignée) et celle à l'antenne (trait rouge). Les sources affichées et l'édition à la souris s'appliquent à la scène en aperçu : on prépare sans toucher au direct. **Transition ▶** envoie l'aperçu à l'antenne ; le type et la durée se règlent à côté, mode studio ou non.
+### [APP-192] Suivi des projecteurs
+**Fichier** : `crates/lens-app/src/projector.rs`
+État partagé : nombre de fenêtres Multiview ouvertes (le moteur ne dessine les vignettes que s'il y en a au moins une) et compteur qui donne un nom unique à chaque fenêtre de projecteur.
+```rust
+#[derive(Default)]
+pub struct Views {
+    multiview: AtomicUsize,
+    counter: AtomicU32,
+}
+```
+
+### [APP-193] Liste des écrans
+**Fichier** : `crates/lens-app/src/projector.rs`
+Commande `projector_monitors` : renvoie les écrans branchés (numéro, nom, définition) pour le sous-menu « Plein écran : … ».
+
+### [APP-194] Ouverture d'un projecteur
+**Fichier** : `crates/lens-app/src/projector.rs`
+Commande `projector_open(kind, monitor)` : ouvre `projector.html?vue=…` (`program`, `preview` ou `multiview`) dans une nouvelle fenêtre `projecteur-…`. Avec un écran choisi, la fenêtre s'y place et passe en plein écran. Une fenêtre Multiview incrémente le compteur à l'ouverture et le décrémente à sa fermeture.
+```rust
+let label = format!("projecteur-{kind}-{n}");
+let url = WebviewUrl::App(format!("projector.html?vue={kind}").into());
+```
+Les fenêtres `projecteur-*` n'ont que les permissions de base (`capabilities/projector.json`).
+
+### [APP-195] Plein écran d'un projecteur
+**Fichier** : `crates/lens-app/src/projector.rs`
+Commande `projector_fullscreen(on)` : bascule le plein écran de la fenêtre qui l'appelle (`on` absent) ou le force (`on` vrai/faux).
+```rust
+let on = match on {
+    Some(on) => on,
+    None => !window.is_fullscreen().map_err(|e| e.to_string())?,
+};
+```
+
+### [APP-196] Vignettes du Multiview
+**Fichier** : `crates/lens-app/src/program.rs`
+Quand un Multiview est ouvert, le moteur dessine une scène en petit toutes les 80 ms, chacune son tour (8 scènes au plus), et l'envoie en JPEG (`lens://multiview` : scène + image). Les sources de toutes ces scènes restent chargées tant que le Multiview est ouvert : c'est ce qui coûte du processeur.
+```rust
+let scene = collection.scenes[multi_next % count].id;
+multi_next = (multi_next + 1) % count;
+```
+
+### [APP-197] Fenêtre de projecteur
+**Fichier** : `crates/lens-app/ui/projector.js`
+Une seule vue (Programme ou Aperçu studio) en plein cadre, ou le Multiview : Aperçu et Programme en haut, une vignette par scène en dessous (bord rouge = à l'antenne, bleu = en aperçu). Clic sur une vignette : la scène passe en aperçu en mode studio, à l'antenne sinon. Double-clic ou F11 : plein écran ; Échap : en sortir. La liste suit les changements de scènes (`lens://scenes-changed`).
+
+### [APP-198] Menu Projecteur
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Bouton **Projecteur ▾** à côté de Transition : Programme, Aperçu studio ou Multiview, chacun « Dans une fenêtre » ou en plein écran sur l'un des écrans listés (`[APP-193]`).
+
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`
 Calque transparent posé sur l'image du Programme. Les positions sont converties de l'écran vers le canevas logique 1920 × 1080 : la disposition est la même quelle que soit la taille de la fenêtre ou de la sortie. Un clic sélectionne la source la plus haute sous le curseur (la même que dans la liste Sources) ; clic sur le vide = aucune sélection.

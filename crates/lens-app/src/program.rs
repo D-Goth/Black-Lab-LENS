@@ -353,6 +353,15 @@ fn module_label(module: &str) -> &'static str {
 
 const STUDIO_CHANNEL: &str = "lens://studio-preview";
 const STUDIO_EVERY: Duration = Duration::from_millis(66);
+const MULTIVIEW_CHANNEL: &str = "lens://multiview";
+const MULTIVIEW_EVERY: Duration = Duration::from_millis(80);
+const MULTIVIEW_MAX: usize = 8;
+
+#[derive(Clone, serde::Serialize)]
+struct Thumb {
+    scene: u32,
+    image: String,
+}
 
 // [APP-189]
 struct Fade {
@@ -406,6 +415,8 @@ fn run(
     let mut fade: Option<Fade> = None;
     let mut last_studio = Instant::now();
     let mut studio_was_on = false;
+    let mut last_multi = Instant::now();
+    let mut multi_next: usize = 0;
 
     loop {
         let open: Vec<FrameSink> = match sinks.lock() {
@@ -445,9 +456,15 @@ fn run(
         }
         let studio_scene =
             (collection.studio && collection.preview != root).then_some(collection.preview);
+        let multiview = app
+            .try_state::<crate::projector::Views>()
+            .is_some_and(|v| v.multiview_open());
         let mut roots = vec![root];
         roots.extend(fade.as_ref().map(|f| f.from));
         roots.extend(studio_scene);
+        if multiview {
+            roots.extend(collection.scenes.iter().take(MULTIVIEW_MAX).map(|s| s.id));
+        }
         let mut items: Vec<lens_core::SceneItem> = Vec::new();
         for r in roots {
             for item in collection.visible_items(r) {
@@ -566,6 +583,18 @@ fn run(
                     let _ = app.emit(STUDIO_CHANNEL, String::new());
                 }
                 _ => {}
+            }
+            // [APP-196]
+            let count = collection.scenes.len().min(MULTIVIEW_MAX);
+            if multiview && count > 0 && last_multi.elapsed() >= MULTIVIEW_EVERY {
+                last_multi = Instant::now();
+                let scene = collection.scenes[multi_next % count].id;
+                multi_next = (multi_next + 1) % count;
+                if let Ok(small) = comp.render_preview(&collection, scene, elapsed.as_secs_f32())
+                    && let Some(image) = encode_jpeg(&small)
+                {
+                    let _ = app.emit(MULTIVIEW_CHANNEL, Thumb { scene, image });
+                }
             }
             let copies = (due - sent).min(u64::from(settings.fps.max(1)) * u64::from(MAX_CATCH_UP));
             for _ in 0..copies {
