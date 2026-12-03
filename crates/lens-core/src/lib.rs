@@ -1,4 +1,5 @@
 mod config;
+mod groups;
 mod scenes;
 mod text;
 
@@ -6,6 +7,7 @@ pub use config::{
     Appearance, AudioConfig, ConfigError, ModuleConfig, MonitorConfig, OutputConfig,
     PlatformsConfig, StripConfig, TwitchConfig, UserConfig, is_valid_client_id,
 };
+pub use groups::{Group, GroupOp};
 pub use scenes::{
     BlendMode, CANVAS_H, CANVAS_W, Filter, FilterKind, FilterParam, InputStyle, KeyGroup,
     MAX_KEY_GROUPS, MAX_TRANSITION_MS, Order, ScaleFilter, Scene, SceneCollection, SceneError,

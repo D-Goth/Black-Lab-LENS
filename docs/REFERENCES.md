@@ -823,6 +823,63 @@ Une scène a ses propres filtres, comme une source. Scènes et sources partagent
 ```rust
 fn filters_mut(&mut self, id: u32) -> Result<&mut Vec<Filter>, SceneError>
 ```
+### [COR-48] `Group`
+**Fichier** : `crates/lens-core/src/groups.rs`
+Groupe de sources dans une scène : nom (unique dans la scène), visible, verrouillé, replié dans la liste. Chaque élément de scène porte `group: Option<u32>` ; la scène garde ses groupes dans `groups`. Les membres d'un groupe sont toujours côte à côte dans la liste des éléments.
+```rust
+pub struct Group {
+    pub id: u32,
+    pub name: String,
+    pub visible: bool,
+    pub locked: bool,
+    pub collapsed: bool,
+}
+```
+
+### [COR-49] Visibilité et verrou effectifs
+**Fichier** : `crates/lens-core/src/groups.rs`
+`shown` : un élément est dessiné s'il est visible **et** que son groupe l'est. `is_locked` : un élément est verrouillé s'il l'est lui-même **ou** si son groupe l'est. Le moteur (`[COR-42]`, compositeur) et les opérations de suppression ou de transformation passent par ces deux fonctions. `group_bounds` donne le rectangle qui englobe les membres.
+```rust
+pub fn shown(&self, item: &SceneItem) -> bool {
+    item.visible
+        && item
+            .group
+            .and_then(|g| self.group(g))
+            .is_none_or(|g| g.visible)
+}
+```
+
+### [COR-50] `regroup`
+**Fichier** : `crates/lens-core/src/groups.rs`
+Remet les membres de chaque groupe côte à côte, à la place du premier membre, sans changer l'ordre du reste. Efface les références à un groupe disparu et supprime les groupes vides. Appelé après chaque opération qui peut casser cet ordre, et au chargement de la configuration (`[COR-36]`).
+
+### [COR-51] Ordre par blocs
+**Fichier** : `crates/lens-core/src/groups.rs`
+La liste est vue comme une suite de blocs (une source seule ou un groupe entier). Monter ou descendre une source hors groupe saute un groupe d'un coup ; une source dans un groupe ne bouge qu'à l'intérieur de son groupe ; un groupe se déplace en bloc (`move_group`).
+```rust
+None => {
+    if let Some(index) = blocks.iter().position(|b| b[0].id == item) {
+        reorder(&mut blocks, index, order);
+    }
+}
+```
+
+### [COR-52] Transformer un groupe
+**Fichier** : `crates/lens-core/src/groups.rs`
+Le rectangle englobant passe de `from` à `target` : chaque membre est déplacé et agrandi dans les mêmes proportions. Refusé si le groupe ou l'un de ses membres est verrouillé ; chaque nouvelle transformation est validée avant d'appliquer quoi que ce soit.
+```rust
+x: target.x + (t.x - from.x) * sx,
+width: (t.width * sx).max(1.0),
+```
+
+### [COR-53] `GroupOp`
+**Fichier** : `crates/lens-core/src/groups.rs`
+Opérations sur les groupes : `group_items`, `ungroup`, `remove_group` (supprime aussi son contenu), `rename_group`, `set_group_visible`, `set_group_locked`, `set_group_collapsed`, `move_group`, `set_item_group` (entrer dans un groupe ou en sortir), `transform_group`. Elles arrivent par le même JSON que les autres (`{"op": "...", ...}`) : `SceneOp::Group` est une variante `#[serde(untagged)]`.
+
+### [COR-54] `apply_group`
+**Fichier** : `crates/lens-core/src/groups.rs`
+Applique une `GroupOp` à la collection. Dupliquer une scène (`[COR-37]`) donne aussi de nouveaux identifiants à ses groupes.
+
 ### [COR-42] `visible_items`
 **Fichier** : `crates/lens-core/src/scenes.rs`
 Tous les éléments visibles de la scène active, y compris ceux des scènes imbriquées : ce sont les sources à capturer. Une source masquée ou dans une scène imbriquée masquée ne démarre rien.
@@ -2838,6 +2895,18 @@ En mode studio, si la scène en aperçu n'est pas celle à l'antenne, le moteur 
 ### [APP-191] Mode studio dans l'interface
 **Fichier** : `crates/lens-app/ui/scenes.js`
 Bouton **Mode studio** : deux écrans côte à côte, « Aperçu — prochaine scène » (bord bleu) et « Programme — à l'antenne » (bord rouge). La liste des scènes montre la scène en aperçu (surlignée) et celle à l'antenne (trait rouge). Les sources affichées et l'édition à la souris s'appliquent à la scène en aperçu : on prépare sans toucher au direct. **Transition ▶** envoie l'aperçu à l'antenne ; le type et la durée se règlent à côté, mode studio ou non.
+### [APP-199] Menus des groupes
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Clic droit sur une source › **Groupe** : « Nouveau groupe avec cette source », ou « Grouper la sélection » quand plusieurs sources sont choisies (Ctrl+clic, raccourci Ctrl+G), « Mettre dans » un autre groupe, « Sortir du groupe ». Clic droit sur un groupe : ordonner, replier, masquer, verrouiller, renommer (F2), dégrouper, supprimer avec son contenu (Suppr).
+
+### [APP-200] Groupes dans la liste des sources
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Une ligne par groupe (▾/▸ pour replier, œil, cadenas, nombre de sources), ses sources en retrait dessous. Une source dans un groupe masqué apparaît grisée.
+
+### [APP-201] Groupe dans le Programme
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Un clic sur une source d'un groupe sélectionne le groupe (cadre bleu autour de tous ses membres) ; Ctrl+clic sélectionne la source seule. Déplacer ou redimensionner le cadre envoie `transform_group` ([COR-52]) ; les flèches déplacent le groupe, Suppr le supprime.
+
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`
 Calque transparent posé sur l'image du Programme. Les positions sont converties de l'écran vers le canevas logique 1920 × 1080 : la disposition est la même quelle que soit la taille de la fenêtre ou de la sortie. Un clic sélectionne la source la plus haute sous le curseur (la même que dans la liste Sources) ; clic sur le vide = aucune sélection.

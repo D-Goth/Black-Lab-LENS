@@ -217,6 +217,7 @@ mod tests {
             transform: Transform::default(),
             blend: BlendMode::Normal,
             scale_filter: ScaleFilter::Auto,
+            group: None,
         }
     }
 

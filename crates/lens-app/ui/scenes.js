@@ -1,6 +1,6 @@
 "use strict";
 
-const sc = { data: null, catalog: null, selected: null, clipboard: null, filterClip: null };
+const sc = { data: null, catalog: null, selected: null, group: null, multi: new Set(), clipboard: null, filterClip: null };
 
 // [APP-135]
 async function sceneOp(op) {
@@ -208,6 +208,7 @@ function itemMenu(item) {
     "-",
     { label: "Ordonner", sub: orderMenu((order) => op({ op: "move_item", order })) },
     { label: "Transformer", sub: transformMenu(item) },
+    { label: "Groupe", sub: groupMenuFor(item) },
     "-",
     { label: "Copier", key: "Ctrl+C", run: () => { sc.clipboard = source.id; } },
     { label: "Coller (référence)", key: "Ctrl+V", disabled: !sc.clipboard, run: pasteReference },
@@ -218,12 +219,88 @@ function itemMenu(item) {
     "-",
     { label: item.visible ? "Masquer" : "Afficher", run: () => op({ op: "set_visible", visible: !item.visible }) },
     { label: item.locked ? "Déverrouiller" : "Verrouiller", run: () => op({ op: "set_locked", locked: !item.locked }) },
-    { label: "Supprimer", key: "Suppr", disabled: item.locked, run: () => op({ op: "remove_item" }) },
+    { label: "Supprimer", key: "Suppr", disabled: itemLocked(scene, item), run: () => op({ op: "remove_item" }) },
     { label: "Renommer", key: "F2", run: () => renameSource(source) },
     "-",
     { label: "Filtres…", run: () => openFilters(source) },
     { label: "Propriétés…", run: () => openProperties(item) },
   ];
+}
+
+// [APP-199]
+function groupOf(scene, item) {
+  return item && item.group != null ? scene.groups.find((g) => g.id === item.group) || null : null;
+}
+
+function itemShown(scene, item) {
+  const g = groupOf(scene, item);
+  return item.visible && (!g || g.visible);
+}
+
+function itemLocked(scene, item) {
+  const g = groupOf(scene, item);
+  return item.locked || !!(g && g.locked);
+}
+
+function freeGroupName(scene) {
+  for (let n = 1; ; n++) {
+    const name = `Groupe ${n}`;
+    if (!scene.groups.some((g) => g.name.toLowerCase() === name.toLowerCase())) return name;
+  }
+}
+
+async function groupItems(ids) {
+  const scene = activeScene();
+  const name = await askName("Nouveau groupe", freeGroupName(scene));
+  if (!name) return;
+  const data = await sceneOp({ op: "group_items", scene: scene.id, items: [...ids], name });
+  if (!data) return;
+  sc.multi.clear();
+  const s = activeScene();
+  const g = s.groups.find((x) => x.name === name);
+  if (g) { sc.group = g.id; sc.selected = null; renderScenes(sc.data); }
+}
+
+function groupMenuFor(item) {
+  const scene = activeScene();
+  const picked = new Set(sc.multi);
+  picked.add(item.id);
+  const entries = [
+    { label: picked.size > 1 ? `Grouper la sélection (${picked.size})` : "Nouveau groupe avec cette source", run: () => groupItems(picked) },
+  ];
+  const others = scene.groups.filter((g) => g.id !== item.group);
+  if (others.length) {
+    entries.push({ label: "Mettre dans", sub: others.map((g) => ({ label: g.name, run: () => sceneOp({ op: "set_item_group", scene: scene.id, item: item.id, group: g.id }) })) });
+  }
+  entries.push({ label: "Sortir du groupe", disabled: item.group == null, run: () => sceneOp({ op: "set_item_group", scene: scene.id, item: item.id, group: null }) });
+  return entries;
+}
+
+async function renameGroup(group) {
+  const name = await askName("Renommer le groupe", group.name);
+  if (name && name !== group.name) sceneOp({ op: "rename_group", scene: activeScene().id, group: group.id, name });
+}
+
+function groupMenu(group) {
+  const scene = activeScene();
+  const op = (o) => sceneOp({ scene: scene.id, group: group.id, ...o });
+  return [
+    { label: "Ajouter une source", sub: addSourceMenu() },
+    "-",
+    { label: "Ordonner", sub: orderMenu((order) => op({ op: "move_group", order })) },
+    { label: group.collapsed ? "Déplier" : "Replier", run: () => op({ op: "set_group_collapsed", collapsed: !group.collapsed }) },
+    "-",
+    { label: group.visible ? "Masquer" : "Afficher", run: () => op({ op: "set_group_visible", visible: !group.visible }) },
+    { label: group.locked ? "Déverrouiller" : "Verrouiller", run: () => op({ op: "set_group_locked", locked: !group.locked }) },
+    { label: "Renommer", key: "F2", run: () => renameGroup(group) },
+    { label: "Dégrouper", run: () => { sc.group = null; op({ op: "ungroup" }); } },
+    { label: "Supprimer le groupe et son contenu", key: "Suppr", disabled: group.locked, run: () => { sc.group = null; op({ op: "remove_group" }); } },
+  ];
+}
+
+function selectedGroup() {
+  const scene = activeScene();
+  return scene && sc.group != null ? scene.groups.find((g) => g.id === sc.group) || null : null;
 }
 
 async function renameSource(source) {
@@ -560,30 +637,90 @@ function renderScenes(data) {
     drawStage();
     return;
   }
-  sources.replaceChildren(...scene.items.map((item) => {
-    const source = sourceById(item.source);
-    const eye = el("button", { type: "button", class: "icon", title: item.visible ? "Masquer" : "Afficher", text: item.visible ? "●" : "○" });
-    eye.addEventListener("click", (e) => { e.stopPropagation(); sceneOp({ op: "set_visible", scene: scene.id, item: item.id, visible: !item.visible }); });
-    const lock = el("button", { type: "button", class: "icon", title: item.locked ? "Déverrouiller" : "Verrouiller", text: item.locked ? "🔒" : "🔓" });
-    lock.addEventListener("click", (e) => { e.stopPropagation(); sceneOp({ op: "set_locked", scene: scene.id, item: item.id, locked: !item.locked }); });
-    const row = el("li", { class: `source${item.id === sc.selected ? " selected" : ""}${item.visible ? "" : " hidden-item"}`, tabindex: "0" }, [
-      eye,
-      el("span", { class: "spacer", text: source ? source.name : "?" }),
-      el("span", { class: "tag", text: source ? kindLabel(source.kind) : "" }),
-      lock,
-    ]);
-    row.addEventListener("click", () => { sc.selected = item.id; renderScenes(sc.data); });
-    row.addEventListener("dblclick", () => openProperties(item));
-    row.addEventListener("contextmenu", (e) => { e.preventDefault(); sc.selected = item.id; menu.open(e.clientX, e.clientY, itemMenu(item)); });
-    row.addEventListener("keydown", (e) => {
-      if (e.key === "F2" && source) { e.preventDefault(); renameSource(source); }
-      if (e.key === "Delete" && !item.locked) { e.preventDefault(); sceneOp({ op: "remove_item", scene: scene.id, item: item.id }); }
-      if (e.ctrlKey && e.key.toLowerCase() === "c" && source) { sc.clipboard = source.id; }
-      if (e.ctrlKey && e.key.toLowerCase() === "v") { pasteReference(); }
-    });
-    return row;
-  }));
+  // [APP-200]
+  if (sc.group != null && !scene.groups.some((g) => g.id === sc.group)) sc.group = null;
+  const rows = [];
+  const seen = new Set();
+  for (const item of scene.items) {
+    const g = groupOf(scene, item);
+    if (g && !seen.has(g.id)) {
+      seen.add(g.id);
+      rows.push(groupRow(scene, g));
+    }
+    if (g && g.collapsed) continue;
+    rows.push(sourceRow(scene, item, g));
+  }
+  sources.replaceChildren(...rows);
   drawStage();
+}
+
+function toggleIcon(on, onTitle, offTitle, onText, offText, run) {
+  const b = el("button", { type: "button", class: "icon", title: on ? onTitle : offTitle, text: on ? onText : offText });
+  b.addEventListener("click", (e) => { e.stopPropagation(); run(); });
+  return b;
+}
+
+function groupRow(scene, g) {
+  const op = (o) => sceneOp({ scene: scene.id, group: g.id, ...o });
+  const fold = toggleIcon(!g.collapsed, "Replier", "Déplier", "▾", "▸", () => op({ op: "set_group_collapsed", collapsed: !g.collapsed }));
+  const eye = toggleIcon(g.visible, "Masquer le groupe", "Afficher le groupe", "●", "○", () => op({ op: "set_group_visible", visible: !g.visible }));
+  const lock = toggleIcon(g.locked, "Déverrouiller le groupe", "Verrouiller le groupe", "🔒", "🔓", () => op({ op: "set_group_locked", locked: !g.locked }));
+  const count = scene.items.filter((i) => i.group === g.id).length;
+  const row = el("li", { class: `source group-row${sc.group === g.id ? " selected" : ""}${g.visible ? "" : " hidden-item"}`, tabindex: "0" }, [
+    fold, eye,
+    el("span", { class: "spacer", text: g.name }),
+    el("span", { class: "tag", title: `Groupe de ${count} source(s)`, text: `Groupe · ${count}` }),
+    lock,
+  ]);
+  row.addEventListener("click", () => { sc.group = g.id; sc.selected = null; sc.multi.clear(); renderScenes(sc.data); });
+  row.addEventListener("dblclick", () => renameGroup(g));
+  row.addEventListener("contextmenu", (e) => { e.preventDefault(); sc.group = g.id; sc.selected = null; renderScenes(sc.data); menu.open(e.clientX, e.clientY, groupMenu(g)); });
+  row.addEventListener("keydown", (e) => {
+    if (e.key === "F2") { e.preventDefault(); renameGroup(g); }
+    if (e.key === "Delete" && !g.locked) { e.preventDefault(); sc.group = null; op({ op: "remove_group" }); }
+  });
+  return row;
+}
+
+function sourceRow(scene, item, g) {
+  const source = sourceById(item.source);
+  const eye = toggleIcon(item.visible, "Masquer", "Afficher", "●", "○", () => sceneOp({ op: "set_visible", scene: scene.id, item: item.id, visible: !item.visible }));
+  const lock = toggleIcon(item.locked, "Déverrouiller", "Verrouiller", "🔒", "🔓", () => sceneOp({ op: "set_locked", scene: scene.id, item: item.id, locked: !item.locked }));
+  const picked = item.id === sc.selected || sc.multi.has(item.id);
+  const row = el("li", { class: `source${g ? " in-group" : ""}${picked ? " selected" : ""}${itemShown(scene, item) ? "" : " hidden-item"}`, tabindex: "0" }, [
+    eye,
+    el("span", { class: "spacer", text: source ? source.name : "?" }),
+    el("span", { class: "tag", text: source ? kindLabel(source.kind) : "" }),
+    lock,
+  ]);
+  row.addEventListener("click", (e) => {
+    if (e.ctrlKey || e.metaKey) {
+      if (sc.selected != null) sc.multi.add(sc.selected);
+      if (sc.multi.has(item.id)) sc.multi.delete(item.id); else sc.multi.add(item.id);
+      sc.selected = null;
+    } else {
+      sc.multi.clear();
+      sc.selected = item.id;
+    }
+    sc.group = null;
+    renderScenes(sc.data);
+  });
+  row.addEventListener("dblclick", () => openProperties(item));
+  row.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    if (!sc.multi.has(item.id)) { sc.multi.clear(); sc.selected = item.id; }
+    sc.group = null;
+    renderScenes(sc.data);
+    menu.open(e.clientX, e.clientY, itemMenu(item));
+  });
+  row.addEventListener("keydown", (e) => {
+    if (e.key === "F2" && source) { e.preventDefault(); renameSource(source); }
+    if (e.key === "Delete" && !itemLocked(scene, item)) { e.preventDefault(); sceneOp({ op: "remove_item", scene: scene.id, item: item.id }); }
+    if (e.ctrlKey && e.key.toLowerCase() === "c" && source) { sc.clipboard = source.id; }
+    if (e.ctrlKey && e.key.toLowerCase() === "v") { pasteReference(); }
+    if (e.ctrlKey && e.key.toLowerCase() === "g") { e.preventDefault(); groupItems(sc.multi.size ? sc.multi : [item.id]); }
+  });
+  return row;
 }
 
 // [APP-173]
@@ -606,13 +743,44 @@ function itemAt(p) {
   if (!scene) return null;
   return scene.items.find((i) => {
     const t = i.transform;
-    return i.visible && p.x >= t.x && p.x <= t.x + t.width && p.y >= t.y && p.y <= t.y + t.height;
+    return itemShown(scene, i) && p.x >= t.x && p.x <= t.x + t.width && p.y >= t.y && p.y <= t.y + t.height;
   }) || null;
 }
 
 function selectedItem() {
   const scene = activeScene();
   return scene ? scene.items.find((i) => i.id === sc.selected) || null : null;
+}
+
+// [APP-201]
+function groupBounds(scene, g) {
+  const ts = scene.items.filter((i) => i.group === g.id).map((i) => i.transform);
+  if (!ts.length) return null;
+  const l = Math.min(...ts.map((t) => t.x));
+  const t = Math.min(...ts.map((t) => t.y));
+  const r = Math.max(...ts.map((t) => t.x + t.width));
+  const b = Math.max(...ts.map((t) => t.y + t.height));
+  return { x: l, y: t, width: r - l, height: b - t };
+}
+
+function stageTarget() {
+  const scene = activeScene();
+  if (!scene) return null;
+  const g = selectedGroup();
+  if (g) {
+    const t = groupBounds(scene, g);
+    const members = scene.items.filter((i) => i.group === g.id);
+    return t && { key: `g${g.id}`, group: g, t, shown: g.visible && members.some((i) => i.visible), locked: g.locked || members.some((i) => i.locked) };
+  }
+  const item = selectedItem();
+  return item && { key: `i${item.id}`, item, t: item.transform, shown: itemShown(scene, item), locked: itemLocked(scene, item) };
+}
+
+function pickOnStage(item, e) {
+  sc.multi.clear();
+  if (item.group != null && !(e.ctrlKey || e.metaKey)) { sc.group = item.group; sc.selected = null; } else { sc.group = null; sc.selected = item.id; }
+  renderScenes(sc.data);
+  return stageTarget();
 }
 
 // [APP-174]
@@ -679,31 +847,36 @@ function dragTransform(d, p, e) {
   return { t, snapX, snapY };
 }
 
-async function pushTransform(item, t) {
+async function pushTransform(target, t) {
   if (stage.sending) { stage.dirty = true; return; }
   stage.sending = true;
-  const transform = { ...t, x: Math.round(t.x), y: Math.round(t.y), width: Math.round(t.width), height: Math.round(t.height) };
-  await sceneOp({ op: "set_transform", scene: activeScene().id, item: item.id, transform });
+  const r = { x: Math.round(t.x), y: Math.round(t.y), width: Math.max(1, Math.round(t.width)), height: Math.max(1, Math.round(t.height)) };
+  const scene = activeScene().id;
+  if (target.group) {
+    await sceneOp({ op: "transform_group", scene, group: target.group.id, transform: r });
+  } else {
+    await sceneOp({ op: "set_transform", scene, item: target.item.id, transform: { ...t, ...r } });
+  }
   stage.sending = false;
   if (stage.dirty) {
     stage.dirty = false;
     const current = stage.drag ? stage.drag.t : null;
-    if (current) pushTransform(item, current);
+    if (current) pushTransform(target, current);
   }
 }
 
 // [APP-176]
 function drawStage() {
   if (!stage.node) return;
-  const item = selectedItem();
+  const target = stageTarget();
   const nodes = [];
-  if (item && item.visible) {
+  if (target && target.shown) {
     const { k } = stageScale();
-    const t = stage.drag && stage.drag.item === item.id ? stage.drag.t : item.transform;
+    const t = stage.drag && stage.drag.key === target.key ? stage.drag.t : target.t;
     const px = (v) => `${v * k}px`;
-    const box = el("div", { class: `sel-box${item.locked ? " locked" : ""}` });
+    const box = el("div", { class: `sel-box${target.locked ? " locked" : ""}${target.group ? " group" : ""}` });
     Object.assign(box.style, { left: px(t.x), top: px(t.y), width: px(t.width), height: px(t.height) });
-    if (!item.locked) {
+    if (!target.locked) {
       for (const h of HANDLES) {
         const node = el("span", { class: `handle h-${h}`, "data-handle": h });
         node.style.left = h.includes("w") ? "0" : h.includes("e") ? "100%" : "50%";
@@ -799,16 +972,19 @@ function initStage() {
     stage.node.focus();
     const p = toLogical(e);
     const handle = e.target.dataset ? e.target.dataset.handle : undefined;
-    let item = selectedItem();
+    let target = stageTarget();
     if (!handle) {
-      const t = item && item.transform;
-      const inside = t && item.visible && p.x >= t.x && p.x <= t.x + t.width && p.y >= t.y && p.y <= t.y + t.height;
-      if (!inside) item = itemAt(p);
-      if (!item) { sc.selected = null; renderScenes(sc.data); return; }
-      if (sc.selected !== item.id) { sc.selected = item.id; renderScenes(sc.data); }
+      const t = target && target.t;
+      const inside = t && target.shown && !(e.ctrlKey || e.metaKey) && p.x >= t.x && p.x <= t.x + t.width && p.y >= t.y && p.y <= t.y + t.height;
+      if (!inside) {
+        const item = itemAt(p);
+        if (!item) { sc.selected = null; sc.group = null; sc.multi.clear(); renderScenes(sc.data); return; }
+        target = pickOnStage(item, e);
+      }
     }
-    if (!item || item.locked) return;
-    stage.drag = { item: item.id, mode: handle || "move", origin: p, start: { ...item.transform }, t: { ...item.transform }, k: stageScale().k, moved: false };
+    if (!target || target.locked) return;
+    const start = { ...(target.item ? target.item.transform : Object.assign({}, target.t)) };
+    stage.drag = { key: target.key, target, mode: handle || "move", origin: p, start, t: { ...start }, k: stageScale().k, moved: false };
     stage.node.setPointerCapture(e.pointerId);
   });
 
@@ -825,17 +1001,15 @@ function initStage() {
     d.snapY = r.snapY;
     d.moved = true;
     drawStage();
-    const item = selectedItem();
-    if (item) pushTransform(item, d.t);
+    pushTransform(d.target, d.t);
   });
 
   const end = async () => {
     const d = stage.drag;
     if (!d) return;
-    const item = selectedItem();
     const t = d.t;
     stage.drag = null;
-    if (d.moved && item) { stage.dirty = false; await waitIdle(); await pushTransform(item, t); }
+    if (d.moved) { stage.dirty = false; await waitIdle(); await pushTransform(d.target, t); }
     drawStage();
   };
   stage.node.addEventListener("pointerup", end);
@@ -849,23 +1023,26 @@ function initStage() {
     e.preventDefault();
     const item = itemAt(toLogical(e));
     if (item) {
-      sc.selected = item.id;
-      renderScenes(sc.data);
-      menu.open(e.clientX, e.clientY, itemMenu(item));
+      const target = pickOnStage(item, e);
+      menu.open(e.clientX, e.clientY, target && target.group ? groupMenu(target.group) : itemMenu(item));
     } else {
       menu.open(e.clientX, e.clientY, [{ label: "Ajouter une source", sub: addSourceMenu() }]);
     }
   });
   stage.node.addEventListener("keydown", (e) => {
-    const item = selectedItem();
-    if (!item || item.locked) return;
+    const target = stageTarget();
+    if (!target || target.locked) return;
     const step = e.shiftKey ? 10 : 1;
     const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
     if (move) {
       e.preventDefault();
-      pushTransform(item, { ...item.transform, x: item.transform.x + move[0], y: item.transform.y + move[1] });
+      pushTransform(target, { ...target.t, x: target.t.x + move[0], y: target.t.y + move[1] });
     }
-    if (e.key === "Delete") { e.preventDefault(); sceneOp({ op: "remove_item", scene: activeScene().id, item: item.id }); }
+    if (e.key === "Delete") {
+      e.preventDefault();
+      if (target.group) { sc.group = null; sceneOp({ op: "remove_group", scene: activeScene().id, group: target.group.id }); }
+      else sceneOp({ op: "remove_item", scene: activeScene().id, item: target.item.id });
+    }
   });
 }
 

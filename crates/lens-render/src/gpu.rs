@@ -553,7 +553,7 @@ impl Compositor {
             height: lens_core::CANVAS_H as u32,
         };
         let mut draws = Vec::new();
-        for item in scene.items.iter().rev().filter(|i| i.visible) {
+        for item in scene.items.iter().rev().filter(|i| scene.shown(i)) {
             let Some(src) = sources.iter().find(|s| s.id == item.source) else {
                 continue;
             };
@@ -706,8 +706,10 @@ impl Compositor {
                 transform: Transform::default(),
                 blend: BlendMode::Normal,
                 scale_filter: lens_core::ScaleFilter::Auto,
+                group: None,
             }],
             filters: Vec::new(),
+            groups: Vec::new(),
         };
         let source = Source {
             id: layer,
@@ -793,6 +795,7 @@ impl Compositor {
                 },
                 blend: BlendMode::Normal,
                 scale_filter: lens_core::ScaleFilter::Auto,
+                group: None,
             });
             sources.push(Source {
                 id: *layer,
@@ -816,6 +819,7 @@ impl Compositor {
             name: String::new(),
             items,
             filters: Vec::new(),
+            groups: Vec::new(),
         };
         let draws = self.draws(&mix, &sources, None, time);
         self.pass(&mut encoder, &self.target.view, &draws, wgpu::Color::BLACK);
