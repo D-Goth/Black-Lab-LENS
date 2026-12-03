@@ -100,7 +100,7 @@ Une nouvelle idée en cours de route ? Elle va dans une *issue* rattachée au bo
 - [x] Édition à la souris dans le Programme, scènes imbriquées, aperçu net et fluide
 - [x] Vidéos en YUV converties sur la carte graphique
 - [x] Netteté, ordre des filtres de couleur choisi par l'utilisateur
-- [ ] Filtres de scène
+- [x] Filtres de scène
 - [ ] Reprendre le filtre « Découpe en bandes » pour qu'il rende comme l'effet de référence montré par Loïc (Fractured Frame)
 - [ ] Filtres de scène, groupes, projecteurs, capture d'écran d'une scène, multiview
 - [x] Mode studio (aperçu / programme) et transitions : coupe, fondu, fondu au noir, glissement

@@ -726,6 +726,10 @@ Quatre transitions : **Coupe** (instantanée), **Fondu** (la nouvelle scène app
 ```rust
 Transition::Black => [(LAYER_FROM, 0.0, (1.0 - p * 2.0).max(0.0)), (LAYER_TO, 0.0, (p * 2.0 - 1.0).max(0.0))],
 ```
+
+### [RND-37] `root_draws` (filtres de la scène à l'antenne)
+**Fichier** : `crates/lens-render/src/gpu.rs`
+Sans filtre de scène, rien ne change : les sources sont dessinées directement. Avec des filtres, la scène est d'abord dessinée dans sa propre texture, puis posée en plein écran avec ses filtres (un seul passage de plus). Une scène imbriquée garde ses filtres là où on l'utilise : ils s'appliquent avant ceux de la source qui la contient. Pendant une transition, chaque scène garde aussi les siens. Les textures internes (scènes en transition, scène filtrée, aperçu studio) ne sont plus libérées à chaque image.
 ### [RND-30] `InputLook`
 **Fichier** : `crates/lens-render/src/input.rs`
 Les réglages de `[COR-44]` traduits pour le dessin (couleurs en RVB, format, disposition). Si une touche est dans plusieurs groupes, le dernier l'emporte (l'interface l'empêche de toute façon).
@@ -769,7 +773,7 @@ shift = dir * amp * tri;
 - **Glitch** : à chaque « tic » (fréquence), des lignes de blocs se décalent, les canaux rouge et bleu s'écartent, plus du bruit et des lignes de balayage.
 - **Incrustation** : distance de teinte à la couleur de clé, adoucie par le lissage ; le débordement désature les bords.
 - **Look photo** : 11 ambiances calculées (pas de fichier LUT), plus grain animé, vignettage, délavé et température.
-- Pas encore : filtres de scène.
+- Filtres de scène : voir `[COR-47]` et `[RND-37]`.
 
 ### [COR-39] Taille par défaut d'une source
 **Fichier** : `crates/lens-core/src/scenes.rs`
@@ -812,6 +816,13 @@ Transition utilisée à chaque changement de scène : type (`cut`, `fade`, `blac
 ### [COR-46] Mode studio
 **Fichier** : `crates/lens-core/src/scenes.rs`
 Deux scènes : `active` (à l'antenne) et `preview` (celle qu'on prépare). En mode studio, cliquer une scène la met en aperçu sans toucher au direct, et `TakePreview` l'envoie à l'antenne. L'aperçu reste sur la même scène après la transition (comme OBS par défaut). Une scène supprimée qui était en aperçu est remplacée par celle à l'antenne.
+
+### [COR-47] Filtres de scène
+**Fichier** : `crates/lens-core/src/scenes.rs`
+Une scène a ses propres filtres, comme une source. Scènes et sources partagent le même compteur d'identifiants, donc les opérations de filtres existantes (`add_filter`, `toggle_filter`, `move_filter`…) visent indifféremment une source ou une scène : `filters_mut` cherche d'abord une source, puis une scène. Menu clic droit d'une scène › **Filtres**.
+```rust
+fn filters_mut(&mut self, id: u32) -> Result<&mut Vec<Filter>, SceneError>
+```
 ### [COR-42] `visible_items`
 **Fichier** : `crates/lens-core/src/scenes.rs`
 Tous les éléments visibles de la scène active, y compris ceux des scènes imbriquées : ce sont les sources à capturer. Une source masquée ou dans une scène imbriquée masquée ne démarre rien.

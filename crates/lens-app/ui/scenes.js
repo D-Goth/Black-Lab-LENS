@@ -140,7 +140,7 @@ function sceneMenu(scene) {
     "-",
     { label: "Ordonner", sub: orderMenu((order) => sceneOp({ op: "move_scene", scene: scene.id, order })) },
     "-",
-    { label: "Filtres", disabled: true, run: () => {} },
+    { label: "Filtres", run: () => openFilters(scene) },
   ];
 }
 
@@ -480,7 +480,7 @@ function openTransform(item) {
 function openFilters(source) {
   const body = el("div", { class: "dialog-body filters" });
   const draw = () => {
-    const current = sourceById(source.id);
+    const current = sourceById(source.id) || sc.data.scenes.find((s) => s.id === source.id);
     if (!current) { closeDialog(); return; }
     const add = el("select", { "aria-label": "Ajouter un filtre" }, [
       el("option", { value: "", text: "Ajouter un filtre…" }),

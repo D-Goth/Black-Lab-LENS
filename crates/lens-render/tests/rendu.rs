@@ -261,3 +261,46 @@ fn transitions_et_apercu_studio() {
     let normal = c.render(&all, 1, 0.0).unwrap();
     assert_eq!(&px(&normal.rgba, 64, 32, 16)[..3], &[255, 0, 0]);
 }
+
+#[test]
+fn filtres_de_scene_et_scene_imbriquee() {
+    let Some(mut c) = compositor() else { return };
+    let (w, h, red) = color_image("#ff0000").unwrap();
+    c.upload(1, w, h, &red).unwrap();
+    let half = Filter {
+        id: 50,
+        kind: FilterKind::Opacity,
+        name: String::new(),
+        enabled: true,
+        values: vec![("opacity".into(), 50.0)],
+    };
+    let inner = Scene {
+        id: 2,
+        name: "Caméra".into(),
+        items: vec![item(20, 1, Transform::default(), BlendMode::Normal)],
+        filters: vec![half.clone()],
+    };
+    let main = Scene {
+        id: 1,
+        name: "Principale".into(),
+        items: vec![item(10, 5, Transform::default(), BlendMode::Normal)],
+        filters: vec![],
+    };
+    let nested = Source {
+        id: 5,
+        name: "Caméra".into(),
+        kind: SourceKind::Scene { scene: 2 },
+        filters: vec![],
+    };
+    let all = coll(
+        vec![main, inner.clone()],
+        vec![source(1, "#ff0000", vec![]), nested],
+    );
+    let frame = c.render(&all, 1, 0.0).unwrap();
+    let p = px(&frame.rgba, 64, 32, 16);
+    assert!(p[0] > 110 && p[0] < 145, "{p:?}");
+    let alone = coll(vec![inner], vec![source(1, "#ff0000", vec![])]);
+    let frame = c.render(&alone, 2, 0.0).unwrap();
+    let p = px(&frame.rgba, 64, 32, 16);
+    assert!(p[0] > 110 && p[0] < 145, "{p:?}");
+}

@@ -1007,9 +1007,20 @@ impl SceneCollection {
         Ok(())
     }
 
+    // [COR-47]
+    fn filters_mut(&mut self, id: u32) -> Result<&mut Vec<Filter>, SceneError> {
+        if let Some(s) = self.sources.iter_mut().find(|s| s.id == id) {
+            return Ok(&mut s.filters);
+        }
+        self.scenes
+            .iter_mut()
+            .find(|s| s.id == id)
+            .map(|s| &mut s.filters)
+            .ok_or(SceneError::NotFound)
+    }
+
     fn filter_mut(&mut self, source: u32, filter: u32) -> Result<&mut Filter, SceneError> {
-        self.source_mut(source)?
-            .filters
+        self.filters_mut(source)?
             .iter_mut()
             .find(|f| f.id == filter)
             .ok_or(SceneError::NotFound)
@@ -1258,11 +1269,11 @@ impl SceneCollection {
             }
             SceneOp::AddFilter { source, kind } => {
                 let id = self.new_id();
-                let s = self.source_mut(source)?;
-                if s.filters.len() >= MAX_FILTERS {
+                let filters = self.filters_mut(source)?;
+                if filters.len() >= MAX_FILTERS {
                     return Err(SceneError::Limit);
                 }
-                s.filters.push(Filter {
+                filters.push(Filter {
                     id,
                     kind,
                     name: kind.label().to_owned(),
@@ -1275,10 +1286,10 @@ impl SceneCollection {
                 });
             }
             SceneOp::RemoveFilter { source, filter } => {
-                let s = self.source_mut(source)?;
-                let before = s.filters.len();
-                s.filters.retain(|f| f.id != filter);
-                if s.filters.len() == before {
+                let filters = self.filters_mut(source)?;
+                let before = filters.len();
+                filters.retain(|f| f.id != filter);
+                if filters.len() == before {
                     return Err(SceneError::NotFound);
                 }
             }
@@ -1292,13 +1303,12 @@ impl SceneCollection {
                 filter,
                 order,
             } => {
-                let s = self.source_mut(source)?;
-                let index = s
-                    .filters
+                let filters = self.filters_mut(source)?;
+                let index = filters
                     .iter()
                     .position(|f| f.id == filter)
                     .ok_or(SceneError::NotFound)?;
-                reorder(&mut s.filters, index, order);
+                reorder(filters, index, order);
             }
             SceneOp::SetFilterValue {
                 source,
@@ -1640,6 +1650,37 @@ mod tests {
         .unwrap();
         let old = old.normalized();
         assert_eq!((old.preview, old.transition.kind.as_str()), (1, "fade"));
+    }
+
+    #[test]
+    fn filtres_de_scene() {
+        let mut c = SceneCollection::default();
+        c.apply(SceneOp::AddFilter {
+            source: 1,
+            kind: FilterKind::Look,
+        })
+        .unwrap();
+        let f = c.scenes[0].filters[0].id;
+        c.apply(SceneOp::ToggleFilter {
+            source: 1,
+            filter: f,
+            enabled: false,
+        })
+        .unwrap();
+        assert!(!c.scenes[0].filters[0].enabled);
+        c.apply(SceneOp::RemoveFilter {
+            source: 1,
+            filter: f,
+        })
+        .unwrap();
+        assert!(c.scenes[0].filters.is_empty());
+        assert_eq!(
+            c.apply(SceneOp::AddFilter {
+                source: 999,
+                kind: FilterKind::Look
+            }),
+            Err(SceneError::NotFound)
+        );
     }
 
     #[test]
