@@ -74,14 +74,35 @@ pub struct UserConfig {
 
 ### [COR-08] `Appearance`
 **Fichier** : `crates/lens-core/src/config.rs`
-Apparence : glassmorphisme (activé par défaut, désactivable), couleur d'accent, fond d'écran.
+Apparence : glassmorphisme (activé par défaut, désactivable), couleur d'accent, fond d'écran (un fond fourni ou `image`), nom de l'image copiée, et les trois réglages du verre : flou (0 à 40 px), opacité des panneaux (15 à 95 %), assombrissement du fond (0 à 85 %).
 ```rust
 pub struct Appearance {
     pub glass: bool,
     pub accent: String,
     pub wallpaper: String,
+    pub wallpaper_image: Option<String>,
+    pub blur: f32,
+    pub opacity: f32,
+    pub dim: f32,
 }
 ```
+
+### [COR-55] `WALLPAPERS`
+**Fichier** : `crates/lens-core/src/config.rs`
+Fonds fournis avec LENS : `nebuleuse` (celui d'origine), `aurore`, `crepuscule`, `ardoise`. Ce sont des dégradés CSS, sans fichier image (`[APP-209]`).
+
+### [COR-56] `Appearance::clamped`
+**Fichier** : `crates/lens-core/src/config.rs`
+Ramène chaque réglage dans ses bornes (une valeur non finie reprend sa valeur par défaut), remplace un fond inconnu par la Nébuleuse et oublie un nom d'image qui n'a pas la forme attendue. Appliqué au chargement de la configuration et à chaque enregistrement : une ancienne configuration se lit avec les valeurs par défaut.
+```rust
+self.blur = finite(self.blur, 22.0).clamp(0.0, 40.0);
+self.opacity = finite(self.opacity, 0.48).clamp(0.15, 0.95);
+self.dim = finite(self.dim, 0.0).clamp(0.0, 0.85);
+```
+
+### [COR-57] `is_wallpaper_file`
+**Fichier** : `crates/lens-core/src/config.rs`
+Un fond personnel s'appelle toujours `background-<chiffres>.<jpg|jpeg|png|webp|avif>`. Tout autre nom est refusé : la configuration ne peut pas faire lire un autre fichier (`../`, chemin absolu…).
 
 ### [COR-09] `ModuleConfig`
 **Fichier** : `crates/lens-core/src/config.rs`
@@ -2983,6 +3004,30 @@ Capture de la scène demandée (ou de celle à l'antenne si aucune) dans le doss
 ### [APP-205] Capture dans l'interface
 **Fichier** : `crates/lens-app/ui/scenes.js`
 Clic droit sur une scène › **Capture d'écran** ; clic droit sur une zone vide du Programme › **Capture d'écran de la scène** (celle qu'on édite) ou **du programme** (celle à l'antenne). Un message en bas à droite donne le chemin du fichier pendant 4 s.
+
+### [APP-206] Réglages de l'apparence
+**Fichier** : `crates/lens-app/src/state.rs`
+`set_appearance` enregistre fond et réglages du verre, bornés par `[COR-56]` ; la couleur d'accent et le nom de l'image ne se changent pas par là. `wallpaper_path` donne le chemin complet de l'image s'il existe encore.
+
+### [APP-207] Image de fond personnelle
+**Fichier** : `crates/lens-app/src/state.rs`
+L'image choisie (JPEG, PNG, WebP ou AVIF, 40 Mo au plus) est copiée dans le dossier de configuration sous le nom `background-<horodatage>.<ext>`, puis les anciennes copies sont supprimées. Choisir une image active le verre dépoli. « Retirer l'image » supprime la copie et revient à la Nébuleuse. Repris de BLAST (`[APP-39]`, `[APP-40]` de BLAST).
+```rust
+let name = format!("background-{stamp}.{ext}");
+fs::copy(source, dir.join(&name)).map_err(|e| format!("copie impossible : {e}"))?;
+```
+
+### [APP-208] Commandes de l'apparence
+**Fichier** : `crates/lens-app/src/commands.rs`
+`set_appearance`, `pick_wallpaper` (fenêtre de choix de fichier, puis `[APP-207]`), `clear_wallpaper`. L'interface lit l'image par le protocole `asset:` de Tauri, limité aux fichiers `$APPCONFIG/background-*` (`tauri.conf.json`, et `img-src` de la CSP).
+
+### [APP-209] Fonds fournis
+**Fichier** : `crates/lens-app/ui/style.css`
+Chaque fond fourni est une variable `--wallpaper` (dégradés), choisie par `body[data-wallpaper=…]` ; une image personnelle remplace la variable. Le fond est recouvert d'un voile noir d'opacité `--glass-dim` ; les panneaux utilisent `--glass-alpha` et `--glass-blur`.
+
+### [APP-210] Apparence dans les Paramètres
+**Fichier** : `crates/lens-app/ui/app.js`
+Paramètres › Apparence : vignettes des fonds (plus « Mon image » s'il y en a une), « Choisir une image… », « Retirer l'image », et trois curseurs Flou, Opacité des panneaux, Assombrir le fond. L'effet est immédiat ; l'enregistrement part 300 ms après le dernier mouvement.
 
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`

@@ -5,7 +5,8 @@ mod text;
 
 pub use config::{
     Appearance, AudioConfig, ConfigError, ModuleConfig, MonitorConfig, OutputConfig,
-    PlatformsConfig, StripConfig, TwitchConfig, UserConfig, is_valid_client_id,
+    PlatformsConfig, StripConfig, TwitchConfig, UserConfig, WALLPAPER_EXTENSIONS, WALLPAPERS,
+    is_valid_client_id, is_wallpaper_file,
 };
 pub use groups::{Group, GroupOp};
 pub use scenes::{

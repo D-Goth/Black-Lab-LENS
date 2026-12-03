@@ -23,12 +23,16 @@ pub struct AppState {
     read_only: bool,
 }
 
+const MAX_WALLPAPER_BYTES: u64 = 40 * 1024 * 1024;
+
 // [APP-07]
 #[derive(Debug, Serialize)]
 pub struct StateView {
     pub version: &'static str,
     pub glass: bool,
     pub accent: String,
+    pub appearance: lens_core::Appearance,
+    pub wallpaper_path: Option<String>,
     pub read_only: bool,
     pub loaded_count: usize,
     pub total: usize,
@@ -104,6 +108,80 @@ impl AppState {
     pub fn set_glass(&mut self, enabled: bool) -> Result<(), String> {
         self.config.appearance.glass = enabled;
         self.save()
+    }
+
+    // [APP-206]
+    pub fn set_appearance(&mut self, next: lens_core::Appearance) -> Result<(), String> {
+        let current = &self.config.appearance;
+        self.config.appearance = lens_core::Appearance {
+            accent: current.accent.clone(),
+            wallpaper_image: current.wallpaper_image.clone(),
+            ..next
+        }
+        .clamped();
+        self.save()
+    }
+
+    pub fn config_dir(&self) -> Option<PathBuf> {
+        self.config_path
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf)
+    }
+
+    fn wallpaper_path(&self) -> Option<String> {
+        let name = self.config.appearance.wallpaper_image.as_deref()?;
+        let path = self.config_dir()?.join(name);
+        path.is_file().then(|| path.display().to_string())
+    }
+
+    // [APP-207]
+    pub fn set_wallpaper_image(&mut self, source: &Path) -> Result<(), String> {
+        let ext = source
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .filter(|e| lens_core::WALLPAPER_EXTENSIONS.contains(&e.as_str()))
+            .ok_or("format d'image non pris en charge (JPEG, PNG, WebP ou AVIF)")?;
+        let size = fs::metadata(source).map_err(|e| e.to_string())?.len();
+        if size > MAX_WALLPAPER_BYTES {
+            return Err("image trop lourde (40 Mo au maximum)".to_owned());
+        }
+        let dir = self
+            .config_dir()
+            .ok_or("dossier de configuration indisponible")?;
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or_default();
+        let name = format!("background-{stamp}.{ext}");
+        fs::copy(source, dir.join(&name)).map_err(|e| format!("copie impossible : {e}"))?;
+        self.config.appearance.wallpaper_image = Some(name.clone());
+        self.config.appearance.wallpaper = "image".to_owned();
+        self.config.appearance.glass = true;
+        self.remove_wallpapers(Some(&name));
+        self.save()
+    }
+
+    pub fn clear_wallpaper_image(&mut self) -> Result<(), String> {
+        self.config.appearance.wallpaper_image = None;
+        if self.config.appearance.wallpaper == "image" {
+            self.config.appearance.wallpaper = lens_core::WALLPAPERS[0].to_owned();
+        }
+        self.remove_wallpapers(None);
+        self.save()
+    }
+
+    fn remove_wallpapers(&self, keep: Option<&str>) {
+        let Some(Ok(dir)) = self.config_dir().map(fs::read_dir) else {
+            return;
+        };
+        for entry in dir.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if lens_core::is_wallpaper_file(&name) && Some(name.as_str()) != keep {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
     }
 
     // [APP-26]
@@ -269,6 +347,8 @@ impl AppState {
             version: env!("CARGO_PKG_VERSION"),
             glass: self.config.appearance.glass,
             accent: self.config.appearance.accent.clone(),
+            appearance: self.config.appearance.clone(),
+            wallpaper_path: self.wallpaper_path(),
             read_only: self.read_only,
             loaded_count: self.registry.loaded_count(),
             total: self.registry.len(),
