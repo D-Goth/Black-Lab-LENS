@@ -181,7 +181,7 @@ fn active_targets(c: &OutputConfig, multi: bool) -> &[String] {
     &c.targets[..n]
 }
 
-fn config(app: &AppHandle) -> Result<OutputConfig, String> {
+pub(crate) fn config(app: &AppHandle) -> Result<OutputConfig, String> {
     Ok(app
         .state::<AppShared>()
         .lock()
@@ -337,6 +337,10 @@ fn encode_settings(
 
 // [APP-73]
 fn recording_path(app: &AppHandle, c: &OutputConfig) -> Result<PathBuf, String> {
+    Ok(output_dir(app, c)?.join(format!("LENS {}.mkv", utc_stamp())))
+}
+
+pub(crate) fn output_dir(app: &AppHandle, c: &OutputConfig) -> Result<PathBuf, String> {
     let dir = if c.record_dir.trim().is_empty() {
         let paths = app.path();
         paths
@@ -351,11 +355,11 @@ fn recording_path(app: &AppHandle, c: &OutputConfig) -> Result<PathBuf, String> 
         PathBuf::from(c.record_dir.trim())
     };
     std::fs::create_dir_all(&dir).map_err(|e| format!("dossier d'enregistrement : {e}"))?;
-    Ok(dir.join(format!("LENS {}.mkv", utc_stamp())))
+    Ok(dir)
 }
 
 // [APP-74]
-fn utc_stamp() -> String {
+pub(crate) fn utc_stamp() -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())

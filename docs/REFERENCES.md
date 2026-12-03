@@ -2439,7 +2439,7 @@ Encodeur choisi s'il est utilisable, sinon le meilleur détecté, sinon x264. Mi
 
 ### [APP-73] Chemin de l'enregistrement
 **Fichier** : `crates/lens-app/src/output.rs`
-Dossier choisi, sinon Vidéos, sinon `~/Videos`, sinon le dossier de données de LENS.
+Dossier choisi, sinon Vidéos, sinon `~/Videos`, sinon le dossier de données de LENS. `output_dir` donne ce dossier (créé au besoin) ; il sert aussi aux captures d'écran (`[APP-204]`).
 
 ### [APP-74] Horodatage du fichier
 **Fichier** : `crates/lens-app/src/output.rs`
@@ -2955,6 +2955,34 @@ Une ligne par groupe (▾/▸ pour replier, œil, cadenas, nombre de sources), s
 ### [APP-201] Groupe dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`
 Un clic sur une source d'un groupe sélectionne le groupe (cadre bleu autour de tous ses membres) ; Ctrl+clic sélectionne la source seule. Déplacer ou redimensionner le cadre envoie `transform_group` ([COR-52]) ; les flèches déplacent le groupe, Suppr le supprime.
+
+### [APP-202] Demande de capture
+**Fichier** : `crates/lens-app/src/program.rs`
+`Program::request_shot(scene, chemin)` dépose une demande dans la file du moteur et renvoie un canal pour la réponse. Refusé si le moteur ne tourne pas (ni Aperçu, ni stream, ni enregistrement) : il n'y a alors aucune source chargée à photographier. Si le moteur s'arrête, les demandes en attente reçoivent une erreur.
+```rust
+pub struct Shot {
+    scene: u32,
+    path: PathBuf,
+    since: Instant,
+    reply: mpsc::Sender<Result<PathBuf, String>>,
+}
+```
+
+### [APP-203] Prise de la capture
+**Fichier** : `crates/lens-app/src/program.rs`
+Tant qu'une demande attend, les sources de sa scène sont chargées comme celles du programme. Après 400 ms (le temps que les captures et vidéos envoient leurs premières images), la scène est dessinée en pleine définition de sortie, juste après l'image du programme, puis enregistrée en PNG dans un fil à part pour ne pas ralentir le direct.
+```rust
+let (ready, wait): (Vec<Shot>, Vec<Shot>) =
+    list.drain(..).partition(|s| s.since.elapsed() >= SHOT_WARMUP);
+```
+
+### [APP-204] Commande `scene_screenshot`
+**Fichier** : `crates/lens-app/src/scenes.rs`
+Capture de la scène demandée (ou de celle à l'antenne si aucune) dans le dossier d'enregistrement (`[APP-73]`), nommée `LENS <scène> <date> UTC.png`. Les caractères interdits dans un nom de fichier sous Windows sont remplacés par « - ». Renvoie le chemin du fichier ; abandon au bout de 10 s.
+
+### [APP-205] Capture dans l'interface
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Clic droit sur une scène › **Capture d'écran** ; clic droit sur une zone vide du Programme › **Capture d'écran de la scène** (celle qu'on édite) ou **du programme** (celle à l'antenne). Un message en bas à droite donne le chemin du fichier pendant 4 s.
 
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`
