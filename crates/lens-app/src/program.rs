@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -41,11 +41,46 @@ pub struct ProgramSettings {
 pub struct Program {
     sinks: Arc<Mutex<Vec<FrameSink>>>,
     running: Arc<AtomicBool>,
+    shots: Arc<Mutex<Vec<Shot>>>,
 }
+
+// [APP-202]
+pub struct Shot {
+    scene: u32,
+    path: PathBuf,
+    since: Instant,
+    reply: mpsc::Sender<Result<PathBuf, String>>,
+}
+
+const SHOT_WARMUP: Duration = Duration::from_millis(400);
 
 pub type SharedProgram = Mutex<Program>;
 
 impl Program {
+    pub fn request_shot(
+        &self,
+        scene: u32,
+        path: PathBuf,
+    ) -> Result<mpsc::Receiver<Result<PathBuf, String>>, String> {
+        if !self.running.load(Ordering::SeqCst) {
+            return Err(
+                "active l'Aperçu (ou lance un stream ou un enregistrement) pour faire une capture"
+                    .to_owned(),
+            );
+        }
+        let (reply, rx) = mpsc::channel();
+        self.shots
+            .lock()
+            .map_err(|_| "moteur indisponible".to_owned())?
+            .push(Shot {
+                scene,
+                path,
+                since: Instant::now(),
+                reply,
+            });
+        Ok(rx)
+    }
+
     // [APP-148]
     pub fn attach(&mut self, app: &AppHandle, sink: FrameSink, settings: ProgramSettings) {
         if let Ok(mut sinks) = self.sinks.lock() {
@@ -57,11 +92,12 @@ impl Program {
         }
         let sinks = self.sinks.clone();
         let running = self.running.clone();
+        let shots = self.shots.clone();
         let app = app.clone();
         let spawned = thread::Builder::new()
             .name("lens-program".to_owned())
             .spawn(move || {
-                if let Err(message) = run(&app, &sinks, &settings) {
+                if let Err(message) = run(&app, &sinks, &settings, &shots) {
                     let _ = app.emit(ERROR_CHANNEL, message);
                     if let Ok(list) = sinks.lock() {
                         for s in list.iter() {
@@ -71,6 +107,11 @@ impl Program {
                 }
                 let _ = app.emit("lens://input-listening", false);
                 running.store(false, Ordering::SeqCst);
+                if let Ok(mut list) = shots.lock() {
+                    for shot in list.drain(..) {
+                        let _ = shot.reply.send(Err("le moteur s'est arrêté".to_owned()));
+                    }
+                }
             });
         if spawned.is_err() {
             self.running.store(false, Ordering::SeqCst);
@@ -392,11 +433,70 @@ fn encode_jpeg(frame: &lens_render::Frame) -> Option<String> {
     Some(crate::base64::encode(&out))
 }
 
+// [APP-203]
+fn take_shots(
+    comp: &mut Compositor,
+    collection: &SceneCollection,
+    shots: &Mutex<Vec<Shot>>,
+    time: f32,
+) {
+    let ready: Vec<Shot> = match shots.lock() {
+        Ok(mut list) => {
+            let (ready, wait): (Vec<Shot>, Vec<Shot>) = list
+                .drain(..)
+                .partition(|s| s.since.elapsed() >= SHOT_WARMUP);
+            *list = wait;
+            ready
+        }
+        Err(_) => return,
+    };
+    for shot in ready {
+        let result = if collection.scene(shot.scene).is_none() {
+            Err("scène introuvable".to_owned())
+        } else {
+            comp.render(collection, shot.scene, time)
+                .map_err(|e| e.to_string())
+        };
+        match result {
+            Ok(frame) => {
+                let _ = thread::Builder::new()
+                    .name("lens-shot".to_owned())
+                    .spawn(move || {
+                        let saved = save_png(&frame, &shot.path).map(|()| shot.path.clone());
+                        let _ = shot.reply.send(saved);
+                    });
+            }
+            Err(e) => {
+                let _ = shot.reply.send(Err(e));
+            }
+        }
+    }
+}
+
+fn save_png(frame: &lens_render::Frame, path: &Path) -> Result<(), String> {
+    let rgb: Vec<u8> = frame
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|p| [p[0], p[1], p[2]])
+        .collect();
+    image::save_buffer(
+        path,
+        &rgb,
+        frame.width,
+        frame.height,
+        image::ExtendedColorType::Rgb8,
+    )
+    .map_err(|e| format!("capture non enregistrée : {e}"))
+}
+
 // [APP-151]
 fn run(
     app: &AppHandle,
     sinks: &Mutex<Vec<FrameSink>>,
     settings: &ProgramSettings,
+    shots: &Mutex<Vec<Shot>>,
 ) -> Result<(), String> {
     let mut comp = Compositor::new(Canvas {
         width: settings.width,
@@ -465,6 +565,11 @@ fn run(
         if multiview {
             roots.extend(collection.scenes.iter().take(MULTIVIEW_MAX).map(|s| s.id));
         }
+        let pending: Vec<u32> = shots
+            .lock()
+            .map(|l| l.iter().map(|s| s.scene).collect())
+            .unwrap_or_default();
+        roots.extend(pending);
         let mut items: Vec<lens_core::SceneItem> = Vec::new();
         for r in roots {
             for item in collection.visible_items(r) {
@@ -596,6 +701,7 @@ fn run(
                     let _ = app.emit(MULTIVIEW_CHANNEL, Thumb { scene, image });
                 }
             }
+            take_shots(&mut comp, &collection, shots, elapsed.as_secs_f32());
             let copies = (due - sent).min(u64::from(settings.fps.max(1)) * u64::from(MAX_CATCH_UP));
             for _ in 0..copies {
                 for s in &open {

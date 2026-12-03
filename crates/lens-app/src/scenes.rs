@@ -1,6 +1,6 @@
 use lens_core::{BlendMode, FilterKind, ScaleFilter, SceneCollection, SceneOp};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::state::AppState;
 
@@ -187,4 +187,61 @@ pub async fn video_devices(app: AppHandle) -> Result<Vec<CameraView>, String> {
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+// [APP-204]
+#[tauri::command]
+pub async fn scene_screenshot(app: AppHandle, scene: Option<u32>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let collection = app
+            .state::<std::sync::Mutex<AppState>>()
+            .lock()
+            .map_err(|_| "état interne indisponible".to_owned())?
+            .scenes();
+        let id = scene.unwrap_or(collection.active);
+        let name = collection
+            .scene(id)
+            .map(|s| file_safe(&s.name))
+            .ok_or("scène introuvable")?;
+        let output = crate::output::config(&app)?;
+        let dir = crate::output::output_dir(&app, &output)?;
+        let path = dir.join(format!("LENS {name} {}.png", crate::output::utc_stamp()));
+        let rx = app
+            .state::<crate::program::SharedProgram>()
+            .lock()
+            .map_err(|_| "moteur indisponible".to_owned())?
+            .request_shot(id, path)?;
+        let saved = rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .map_err(|_| "la capture n'a pas abouti".to_owned())??;
+        Ok(saved.display().to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn file_safe(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect::<String>()
+        .trim()
+        .trim_end_matches('.')
+        .to_owned()
+}
+
+#[cfg(test)]
+mod capture_tests {
+    use super::file_safe;
+
+    #[test]
+    fn nom_de_fichier_sur() {
+        assert_eq!(file_safe("Scène: 1/2?"), "Scène- 1-2-");
+        assert_eq!(file_safe(" Pause. "), "Pause");
+    }
 }

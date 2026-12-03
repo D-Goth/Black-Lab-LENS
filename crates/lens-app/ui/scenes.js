@@ -141,7 +141,21 @@ function sceneMenu(scene) {
     { label: "Ordonner", sub: orderMenu((order) => sceneOp({ op: "move_scene", scene: scene.id, order })) },
     "-",
     { label: "Filtres", run: () => openFilters(scene) },
+    { label: "Capture d'écran", run: () => screenshot(scene.id) },
   ];
+}
+
+// [APP-205]
+function toast(message) {
+  const node = el("div", { class: "toast", role: "status", text: message });
+  document.body.append(node);
+  setTimeout(() => node.classList.add("gone"), 4000);
+  setTimeout(() => node.remove(), 4600);
+}
+
+async function screenshot(scene) {
+  const path = await call("scene_screenshot", { scene });
+  if (path) toast(`Capture enregistrée : ${path}`);
 }
 
 // [APP-139]
@@ -1042,7 +1056,12 @@ function initStage() {
       const target = pickOnStage(item, e);
       menu.open(e.clientX, e.clientY, target && target.group ? groupMenu(target.group) : itemMenu(item));
     } else {
-      menu.open(e.clientX, e.clientY, [{ label: "Ajouter une source", sub: addSourceMenu() }]);
+      menu.open(e.clientX, e.clientY, [
+        { label: "Ajouter une source", sub: addSourceMenu() },
+        "-",
+        { label: "Capture d'écran de la scène", run: () => screenshot(activeScene().id) },
+        { label: "Capture d'écran du programme", run: () => screenshot(null) },
+      ]);
     }
   });
   stage.node.addEventListener("keydown", (e) => {
