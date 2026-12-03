@@ -76,9 +76,18 @@ pub fn projector_open(app: AppHandle, kind: String, monitor: Option<usize>) -> R
         window.on_window_event(move |event| {
             if let WindowEvent::Destroyed = event {
                 let views = handle.state::<Views>();
-                let _ = views
-                    .multiview
-                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_sub(1));
+                let mut current = views.multiview.load(Ordering::Relaxed);
+                while current > 0 {
+                    match views.multiview.compare_exchange_weak(
+                        current,
+                        current - 1,
+                        Ordering::Relaxed,
+                        Ordering::Relaxed,
+                    ) {
+                        Ok(_) => break,
+                        Err(seen) => current = seen,
+                    }
+                }
             }
         });
     }
