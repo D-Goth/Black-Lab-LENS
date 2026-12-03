@@ -344,7 +344,8 @@ impl Compositor {
     }
 
     pub fn retain(&mut self, keep: &[u32]) {
-        self.textures.retain(|id, _| keep.contains(id));
+        self.textures
+            .retain(|id, _| keep.contains(id) || *id >= LAYER_FIRST);
         self.planes.retain(|id, _| keep.contains(id));
     }
 
@@ -544,6 +545,7 @@ impl Compositor {
         &self,
         scene: &Scene,
         sources: &[Source],
+        scenes: Option<&SceneCollection>,
         time: f32,
     ) -> Vec<(BlendMode, wgpu::BindGroup)> {
         let logical = Canvas {
@@ -558,7 +560,21 @@ impl Compositor {
             let Some(tex) = self.textures.get(&item.source) else {
                 continue;
             };
-            let uniform = item_uniform(item, &src.filters, logical, (tex.width, tex.height), time);
+            let nested = match (&src.kind, scenes) {
+                (lens_core::SourceKind::Scene { scene }, Some(all)) => all
+                    .scene(*scene)
+                    .map(|s| s.filters.as_slice())
+                    .unwrap_or_default(),
+                _ => &[],
+            };
+            let combined: Vec<Filter>;
+            let filters = if nested.is_empty() {
+                &src.filters
+            } else {
+                combined = nested.iter().chain(&src.filters).cloned().collect();
+                &combined
+            };
+            let uniform = item_uniform(item, filters, logical, (tex.width, tex.height), time);
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("item"),
                 size: ITEM_BYTES as u64,
@@ -634,7 +650,7 @@ impl Compositor {
                 continue;
             };
             self.ensure_scene_target(source);
-            let draws = self.draws(child_scene, &scenes.sources, time);
+            let draws = self.draws(child_scene, &scenes.sources, Some(scenes), time);
             let Some(view) = self.textures.get(&source).map(|t| t.view.clone()) else {
                 continue;
             };
@@ -659,6 +675,49 @@ impl Compositor {
         target.read(&self.device)
     }
 
+    // [RND-37]
+    fn root_draws(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        scenes: &SceneCollection,
+        root: u32,
+        layer: u32,
+        time: f32,
+    ) -> Vec<(BlendMode, wgpu::BindGroup)> {
+        let Some(scene) = scenes.scene(root) else {
+            return Vec::new();
+        };
+        let draws = self.draws(scene, &scenes.sources, Some(scenes), time);
+        if !scene.filters.iter().any(|f| f.enabled) {
+            return draws;
+        }
+        self.ensure_scene_target(layer);
+        if let Some(view) = self.textures.get(&layer).map(|t| t.view.clone()) {
+            self.pass(encoder, &view, &draws, wgpu::Color::TRANSPARENT);
+        }
+        let whole = Scene {
+            id: 0,
+            name: String::new(),
+            items: vec![SceneItem {
+                id: 0,
+                source: layer,
+                visible: true,
+                locked: false,
+                transform: Transform::default(),
+                blend: BlendMode::Normal,
+                scale_filter: lens_core::ScaleFilter::Auto,
+            }],
+            filters: Vec::new(),
+        };
+        let source = Source {
+            id: layer,
+            name: String::new(),
+            kind: lens_core::SourceKind::Scene { scene: 0 },
+            filters: scene.filters.clone(),
+        };
+        self.draws(&whole, &[source], None, time)
+    }
+
     // [RND-09]
     pub fn render(
         &mut self,
@@ -668,10 +727,7 @@ impl Compositor {
     ) -> Result<Frame, RenderError> {
         let mut encoder = self.encoder();
         self.nested(&mut encoder, scenes, root, time);
-        let draws = scenes
-            .scene(root)
-            .map(|scene| self.draws(scene, &scenes.sources, time))
-            .unwrap_or_default();
+        let draws = self.root_draws(&mut encoder, scenes, root, LAYER_ROOT, time);
         self.pass(&mut encoder, &self.target.view, &draws, wgpu::Color::BLACK);
         self.finish(encoder, false)
     }
@@ -688,10 +744,7 @@ impl Compositor {
         }
         let mut encoder = self.encoder();
         self.nested(&mut encoder, scenes, root, time);
-        let draws = scenes
-            .scene(root)
-            .map(|scene| self.draws(scene, &scenes.sources, time))
-            .unwrap_or_default();
+        let draws = self.root_draws(&mut encoder, scenes, root, LAYER_PREVIEW, time);
         if let Some(small) = &self.small {
             self.pass(&mut encoder, &small.view, &draws, wgpu::Color::BLACK);
         }
@@ -714,7 +767,7 @@ impl Compositor {
             self.ensure_scene_target(layer);
             let draws = scenes
                 .scene(root)
-                .map(|scene| self.draws(scene, &scenes.sources, time))
+                .map(|scene| self.draws(scene, &scenes.sources, Some(scenes), time))
                 .unwrap_or_default();
             if let Some(view) = self.textures.get(&layer).map(|t| t.view.clone()) {
                 self.pass(&mut encoder, &view, &draws, wgpu::Color::TRANSPARENT);
@@ -724,6 +777,11 @@ impl Compositor {
         let mut items = Vec::new();
         let mut sources = Vec::new();
         for (i, (layer, x, opacity)) in layers.iter().enumerate() {
+            let root = if *layer == LAYER_FROM { from } else { to };
+            let mut filters: Vec<Filter> = scenes
+                .scene(root)
+                .map(|s| s.filters.clone())
+                .unwrap_or_default();
             items.push(SceneItem {
                 id: i as u32,
                 source: *layer,
@@ -740,13 +798,16 @@ impl Compositor {
                 id: *layer,
                 name: String::new(),
                 kind: lens_core::SourceKind::Scene { scene: 0 },
-                filters: vec![Filter {
-                    id: 1,
-                    kind: FilterKind::Opacity,
-                    name: String::new(),
-                    enabled: true,
-                    values: vec![("opacity".to_owned(), opacity * 100.0)],
-                }],
+                filters: {
+                    filters.push(Filter {
+                        id: 0,
+                        kind: FilterKind::Opacity,
+                        name: String::new(),
+                        enabled: true,
+                        values: vec![("opacity".to_owned(), opacity * 100.0)],
+                    });
+                    filters
+                },
             });
         }
         items.reverse();
@@ -756,7 +817,7 @@ impl Compositor {
             items,
             filters: Vec::new(),
         };
-        let draws = self.draws(&mix, &sources, time);
+        let draws = self.draws(&mix, &sources, None, time);
         self.pass(&mut encoder, &self.target.view, &draws, wgpu::Color::BLACK);
         self.finish(encoder, false)
     }
@@ -766,6 +827,9 @@ const PREVIEW_W: u32 = 640;
 const PREVIEW_H: u32 = 360;
 const LAYER_FROM: u32 = u32::MAX - 1;
 const LAYER_TO: u32 = u32::MAX - 2;
+const LAYER_ROOT: u32 = u32::MAX - 3;
+const LAYER_PREVIEW: u32 = u32::MAX - 4;
+const LAYER_FIRST: u32 = u32::MAX - 15;
 
 // [RND-36]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
