@@ -958,6 +958,22 @@ function initStudio() {
     sceneOp({ op: "set_transition", kind, duration_ms: ms });
   };
   document.getElementById("transition-kind").addEventListener("change", save);
+  if (ev) ev.listen("lens://scenes-changed", (msg) => { if (msg.payload) renderScenes(msg.payload); });
+  // [APP-198]
+  document.getElementById("projector-menu").addEventListener("click", async (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const monitors = (await call("projector_monitors")) || [];
+    const views = [["program", "Programme"], ["preview", "Aperçu studio"], ["multiview", "Multiview"]];
+    const open = (kind, monitor) => call("projector_open", { kind, monitor });
+    menu.open(r.left, r.bottom + 4, views.map(([kind, label]) => ({
+      label,
+      sub: [
+        { label: "Dans une fenêtre", run: () => open(kind, null) },
+        "-",
+        ...monitors.map((m) => ({ label: `Plein écran : ${m.label}`, run: () => open(kind, m.index) })),
+      ],
+    })));
+  });
   document.getElementById("transition-ms").addEventListener("change", save);
 }
 

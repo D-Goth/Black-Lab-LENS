@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "projector",
+  "description": "Fenêtres de projecteur et multiview : permissions de base de Tauri et commandes de LENS, comme la fenêtre principale.",
+  "windows": ["projecteur-*"],
+  "permissions": ["core:default"]
+}

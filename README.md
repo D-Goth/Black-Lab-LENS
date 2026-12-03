@@ -4,7 +4,7 @@
 
 Logiciel de production et de diffusion en direct, alternative à OBS, écrit entièrement en Rust (interface Tauri). Objectif : la puissance d'OBS sans sa consommation CPU/GPU/RAM, des modules intégrés toujours à jour, et une liaison native avec [BLAST Broadcaster](https://github.com/D-Goth/BLAST-Broadcaster) via **Aura**.
 
-> Statut : version de test. Scènes, compositeur GPU, mélangeur, diffusion et enregistrement fonctionnent ; on finit et on teste d'abord sous **Windows**, puis une passe dédiée à Linux (voir la feuille de route).
+> Statut : version de test. Scènes, compositeur GPU, mode studio et transitions, projecteurs et multiview, groupes de sources, mélangeur, diffusion et enregistrement fonctionnent ; on finit et on teste d'abord sous **Windows**, puis une passe dédiée à Linux (voir la feuille de route).
 
 ## Principes
 
