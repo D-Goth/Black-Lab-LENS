@@ -164,7 +164,54 @@ pub struct Appearance {
     pub glass: bool,
     pub accent: String,
     pub wallpaper: String,
+    pub wallpaper_image: Option<String>,
+    pub blur: f32,
+    pub opacity: f32,
+    pub dim: f32,
 }
+
+// [COR-55]
+pub const WALLPAPERS: [&str; 4] = ["nebuleuse", "aurore", "crepuscule", "ardoise"];
+
+impl Appearance {
+    // [COR-56]
+    pub fn clamped(mut self) -> Self {
+        let custom = self.wallpaper == "image" && self.wallpaper_image.is_some();
+        if !custom && !WALLPAPERS.contains(&self.wallpaper.as_str()) {
+            self.wallpaper = WALLPAPERS[0].to_owned();
+        }
+        if self
+            .wallpaper_image
+            .as_deref()
+            .is_some_and(|n| !is_wallpaper_file(n))
+        {
+            self.wallpaper_image = None;
+            if self.wallpaper == "image" {
+                self.wallpaper = WALLPAPERS[0].to_owned();
+            }
+        }
+        let finite = |v: f32, d: f32| if v.is_finite() { v } else { d };
+        self.blur = finite(self.blur, 22.0).clamp(0.0, 40.0);
+        self.opacity = finite(self.opacity, 0.48).clamp(0.15, 0.95);
+        self.dim = finite(self.dim, 0.0).clamp(0.0, 0.85);
+        self
+    }
+}
+
+// [COR-57]
+pub fn is_wallpaper_file(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("background-") else {
+        return false;
+    };
+    let Some((stamp, ext)) = rest.split_once('.') else {
+        return false;
+    };
+    !stamp.is_empty()
+        && stamp.chars().all(|c| c.is_ascii_digit())
+        && WALLPAPER_EXTENSIONS.contains(&ext)
+}
+
+pub const WALLPAPER_EXTENSIONS: [&str; 5] = ["jpg", "jpeg", "png", "webp", "avif"];
 
 // [COR-09]
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -194,6 +241,10 @@ impl Default for Appearance {
             glass: true,
             accent: "#5b7cfa".to_owned(),
             wallpaper: "nebuleuse".to_owned(),
+            wallpaper_image: None,
+            blur: 22.0,
+            opacity: 0.48,
+            dim: 0.0,
         }
     }
 }
@@ -209,6 +260,7 @@ impl UserConfig {
             });
         }
         config.version = CONFIG_VERSION;
+        config.appearance = config.appearance.clamped();
         Ok(config)
     }
 
@@ -274,5 +326,37 @@ mod tests {
         );
         let relu = UserConfig::from_json(&config.to_json().unwrap()).unwrap();
         assert_eq!(relu, config);
+    }
+
+    #[test]
+    fn apparence_bornee() {
+        let a = Appearance {
+            wallpaper: "inconnu".into(),
+            wallpaper_image: Some("../secret.png".into()),
+            blur: 500.0,
+            opacity: f32::NAN,
+            dim: -1.0,
+            ..Appearance::default()
+        }
+        .clamped();
+        assert_eq!(a.wallpaper, "nebuleuse");
+        assert_eq!(a.wallpaper_image, None);
+        assert_eq!((a.blur, a.opacity, a.dim), (40.0, 0.48, 0.0));
+        let b = Appearance {
+            wallpaper: "image".into(),
+            wallpaper_image: Some("background-1764790000000.webp".into()),
+            ..Appearance::default()
+        }
+        .clamped();
+        assert_eq!(b.wallpaper, "image");
+        assert!(!is_wallpaper_file("background-12.exe"));
+        assert!(!is_wallpaper_file("background-.png"));
+    }
+
+    #[test]
+    fn ancienne_apparence_lue() {
+        let c = UserConfig::from_json(r##"{"version":1,"appearance":{"glass":false,"accent":"#ff0000","wallpaper":"nebuleuse"}}"##).unwrap();
+        assert!(!c.appearance.glass);
+        assert_eq!(c.appearance.blur, 22.0);
     }
 }

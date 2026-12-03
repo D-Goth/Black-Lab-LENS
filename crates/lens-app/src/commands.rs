@@ -49,6 +49,47 @@ pub fn set_module_loaded(
     Ok(view)
 }
 
+// [APP-208]
+#[tauri::command]
+pub fn set_appearance(
+    shared: Shared<'_>,
+    appearance: lens_core::Appearance,
+) -> Result<StateView, String> {
+    with_state(&shared, |s| {
+        s.set_appearance(appearance)?;
+        Ok(s.view())
+    })
+}
+
+#[tauri::command]
+pub async fn pick_wallpaper(app: tauri::AppHandle) -> Result<Option<StateView>, String> {
+    use tauri::Manager;
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("Image de fond")
+        .add_filter("Images", &lens_core::WALLPAPER_EXTENSIONS)
+        .blocking_pick_file();
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(|e| e.to_string())?;
+    let shared = app.state::<Mutex<AppState>>();
+    with_state(&shared, |s| {
+        s.set_wallpaper_image(&path)?;
+        Ok(Some(s.view()))
+    })
+}
+
+#[tauri::command]
+pub fn clear_wallpaper(shared: Shared<'_>) -> Result<StateView, String> {
+    with_state(&shared, |s| {
+        s.clear_wallpaper_image()?;
+        Ok(s.view())
+    })
+}
+
 // [APP-18]
 #[tauri::command]
 pub fn set_glass(shared: Shared<'_>, enabled: bool) -> Result<StateView, String> {

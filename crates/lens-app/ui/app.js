@@ -50,11 +50,88 @@ function applyState(state) {
   document.body.classList.toggle("glass", state.glass);
   document.body.classList.toggle("no-glass", !state.glass);
   document.getElementById("glass-switch").setAttribute("aria-checked", String(state.glass));
+  applyAppearance(state);
   document.getElementById("readonly").hidden = !state.read_only;
   document.getElementById("footer-modules").textContent = `Modules ${state.loaded_count}/${state.total}`;
   document.getElementById("footer-version").textContent = `v${state.version}`;
   renderCatalogue();
   refreshTwitchTools();
+}
+
+// [APP-210]
+const WALLPAPER_NAMES = { nebuleuse: "Nébuleuse", aurore: "Aurore", crepuscule: "Crépuscule", ardoise: "Ardoise" };
+let appearanceTimer = null;
+
+function cssUrl(path) {
+  const src = window.__TAURI__.core.convertFileSrc(path);
+  return `url("${src.replace(/["\\\n]/g, encodeURIComponent)}")`;
+}
+
+function applyAppearance(state) {
+  const a = state.appearance;
+  const body = document.body;
+  const root = document.documentElement;
+  root.style.setProperty("--glass-blur", `${a.blur}px`);
+  root.style.setProperty("--glass-alpha", String(a.opacity));
+  root.style.setProperty("--glass-dim", String(a.dim));
+  const image = a.wallpaper === "image" && state.wallpaper_path;
+  body.dataset.wallpaper = image ? "image" : a.wallpaper;
+  if (image) body.style.setProperty("--wallpaper", cssUrl(state.wallpaper_path));
+  else body.style.removeProperty("--wallpaper");
+  renderAppearance(state);
+}
+
+function renderAppearance(state) {
+  const a = state.appearance;
+  const tiles = Object.entries(WALLPAPER_NAMES).map(([id, name]) => ({ id, name, cls: `wp-${id}` }));
+  if (state.wallpaper_path) tiles.push({ id: "image", name: "Mon image", url: cssUrl(state.wallpaper_path) });
+  const box = document.getElementById("wallpapers");
+  box.replaceChildren(...tiles.map((t) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `wp ${t.cls || ""}${a.wallpaper === t.id ? " active" : ""}`;
+    if (t.url) b.style.setProperty("--wallpaper", t.url);
+    const label = document.createElement("span");
+    label.textContent = t.name;
+    b.append(label);
+    b.addEventListener("click", () => editAppearance({ wallpaper: t.id }));
+    return b;
+  }));
+  document.getElementById("wp-clear").disabled = !state.wallpaper_path;
+  const set = (id, value, text) => {
+    const input = document.getElementById(id);
+    if (document.activeElement !== input) input.value = String(value);
+    document.getElementById(`${id}-v`).textContent = text;
+  };
+  set("gl-blur", a.blur, `${Math.round(a.blur)} px`);
+  set("gl-opacity", a.opacity, `${Math.round(a.opacity * 100)} %`);
+  set("gl-dim", a.dim, `${Math.round(a.dim * 100)} %`);
+  document.getElementById("glass-options").classList.toggle("disabled", !state.glass);
+}
+
+function editAppearance(change) {
+  if (!ui.state) return;
+  ui.state.appearance = { ...ui.state.appearance, ...change };
+  applyAppearance(ui.state);
+  clearTimeout(appearanceTimer);
+  appearanceTimer = setTimeout(async () => {
+    const state = await call("set_appearance", { appearance: ui.state.appearance });
+    if (state) applyState(state);
+  }, 300);
+}
+
+function initAppearance() {
+  const slider = (id, key) => document.getElementById(id).addEventListener("input", (e) => editAppearance({ [key]: Number(e.target.value) }));
+  slider("gl-blur", "blur");
+  slider("gl-opacity", "opacity");
+  slider("gl-dim", "dim");
+  document.getElementById("wp-pick").addEventListener("click", async () => {
+    const state = await call("pick_wallpaper");
+    if (state) applyState(state);
+  });
+  document.getElementById("wp-clear").addEventListener("click", async () => {
+    applyState(await call("clear_wallpaper"));
+  });
 }
 
 function moduleLoaded(id) {
@@ -834,6 +911,7 @@ async function main() {
     applyState(await call("set_glass", { enabled: !ui.state.glass }));
   });
 
+  initAppearance();
   call("set_utc_offset", { minutes: -new Date().getTimezoneOffset() });
   renderStudioDemo();
   initPlatforms();

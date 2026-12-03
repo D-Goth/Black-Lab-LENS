@@ -151,6 +151,20 @@
         </div>
         <button type="button" class="switch" role="switch" id="glass-switch" aria-checked="true" aria-label="Glassmorphisme"><span></span></button>
       </div>
+      <div class="glass-options" id="glass-options">
+        <strong>Fond d'écran</strong>
+        <div class="wallpapers" id="wallpapers"></div>
+        <div class="wp-actions">
+          <button type="button" class="btn" id="wp-pick">Choisir une image…</button>
+          <button type="button" class="btn ghost" id="wp-clear">Retirer l'image</button>
+          <span class="muted">L'image est copiée dans le dossier de configuration de LENS.</span>
+        </div>
+        <div class="glass-sliders">
+          <label for="gl-blur">Flou</label><input type="range" id="gl-blur" min="0" max="40" step="1"><output id="gl-blur-v"></output>
+          <label for="gl-opacity">Opacité des panneaux</label><input type="range" id="gl-opacity" min="0.15" max="0.95" step="0.05"><output id="gl-opacity-v"></output>
+          <label for="gl-dim">Assombrir le fond</label><input type="range" id="gl-dim" min="0" max="0.85" step="0.05"><output id="gl-dim-v"></output>
+        </div>
+      </div>
       <p class="banner" id="readonly" hidden>Ta configuration a été créée par une version plus récente de LENS. Elle est laissée intacte et rien n'est sauvegardé pendant cette session.</p>
     </section>
     <section class="panel" id="output-panel">
