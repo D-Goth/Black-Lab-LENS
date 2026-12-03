@@ -1,6 +1,6 @@
 use lens_core::{BlendMode, FilterKind, ScaleFilter, SceneCollection, SceneOp};
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, State};
 
 use crate::state::AppState;
 
@@ -132,11 +132,17 @@ pub fn scenes_state(shared: Shared<'_>) -> Result<SceneCollection, String> {
 
 // [APP-134]
 #[tauri::command]
-pub fn scenes_apply(shared: Shared<'_>, op: SceneOp) -> Result<SceneCollection, String> {
-    let mut state = shared
+pub fn scenes_apply(
+    app: AppHandle,
+    shared: Shared<'_>,
+    op: SceneOp,
+) -> Result<SceneCollection, String> {
+    let collection = shared
         .lock()
-        .map_err(|_| "état interne indisponible".to_owned())?;
-    state.apply_scene_op(op)
+        .map_err(|_| "état interne indisponible".to_owned())?
+        .apply_scene_op(op)?;
+    let _ = app.emit("lens://scenes-changed", &collection);
+    Ok(collection)
 }
 
 // [APP-183]

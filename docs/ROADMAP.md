@@ -102,5 +102,6 @@ Une nouvelle idée en cours de route ? Elle va dans une *issue* rattachée au bo
 - [x] Netteté, ordre des filtres de couleur choisi par l'utilisateur
 - [x] Filtres de scène
 - [ ] Reprendre le filtre « Découpe en bandes » pour qu'il rende comme l'effet de référence montré par Loïc (Fractured Frame)
-- [ ] Filtres de scène, groupes, projecteurs, capture d'écran d'une scène, multiview
+- [x] Projecteurs (programme, aperçu studio) en fenêtre ou plein écran, multiview
+- [ ] Groupes de sources, capture d'écran d'une scène
 - [x] Mode studio (aperçu / programme) et transitions : coupe, fondu, fondu au noir, glissement
