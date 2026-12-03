@@ -29,6 +29,7 @@ fn item(id: u32, source: u32, t: Transform, blend: BlendMode) -> SceneItem {
         transform: t,
         blend,
         scale_filter: ScaleFilter::Auto,
+        group: None,
     }
 }
 
@@ -96,6 +97,7 @@ fn position_ordre_et_opacite() {
             item(11, 1, full, BlendMode::Normal),
         ],
         filters: vec![],
+        groups: vec![],
     };
     let sources = vec![
         source(1, "#ff0000", vec![]),
@@ -132,6 +134,7 @@ fn masque_et_addition() {
             item(11, 1, full, BlendMode::Normal),
         ],
         filters: vec![],
+        groups: vec![],
     };
     let sources = vec![source(1, "#800000", vec![])];
     let frame = c
@@ -162,12 +165,14 @@ fn scene_dans_une_scene() {
         name: "Caméra".into(),
         items: vec![item(20, 1, half, BlendMode::Normal)],
         filters: vec![],
+        groups: vec![],
     };
     let main = Scene {
         id: 1,
         name: "Principale".into(),
         items: vec![item(10, 5, Transform::default(), BlendMode::Normal)],
         filters: vec![],
+        groups: vec![],
     };
     let nested = Source {
         id: 5,
@@ -203,6 +208,7 @@ fn video_i420_convertie_sur_la_carte() {
         name: "A".into(),
         items: vec![item(10, 1, Transform::default(), BlendMode::Normal)],
         filters: vec![],
+        groups: vec![],
     };
     let frame = c
         .render(
@@ -227,12 +233,14 @@ fn transitions_et_apercu_studio() {
         name: "A".into(),
         items: vec![item(10, 1, Transform::default(), BlendMode::Normal)],
         filters: vec![],
+        groups: vec![],
     };
     let b = Scene {
         id: 2,
         name: "B".into(),
         items: vec![item(11, 2, Transform::default(), BlendMode::Normal)],
         filters: vec![],
+        groups: vec![],
     };
     let all = coll(
         vec![a, b],
@@ -279,12 +287,14 @@ fn filtres_de_scene_et_scene_imbriquee() {
         name: "Caméra".into(),
         items: vec![item(20, 1, Transform::default(), BlendMode::Normal)],
         filters: vec![half.clone()],
+        groups: vec![],
     };
     let main = Scene {
         id: 1,
         name: "Principale".into(),
         items: vec![item(10, 5, Transform::default(), BlendMode::Normal)],
         filters: vec![],
+        groups: vec![],
     };
     let nested = Source {
         id: 5,

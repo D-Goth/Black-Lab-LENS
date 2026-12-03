@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::groups::{Group, GroupOp};
+
 pub const MAX_NAME_CHARS: usize = 64;
 pub const MAX_SCENES: usize = 200;
 pub const MAX_ITEMS: usize = 200;
@@ -554,7 +556,7 @@ impl Default for Transform {
 }
 
 impl Transform {
-    fn validate(&self) -> Result<(), SceneError> {
+    pub(crate) fn validate(&self) -> Result<(), SceneError> {
         let all = [
             self.x,
             self.y,
@@ -604,6 +606,8 @@ pub struct SceneItem {
     pub blend: BlendMode,
     #[serde(default)]
     pub scale_filter: ScaleFilter,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<u32>,
 }
 
 fn yes() -> bool {
@@ -619,6 +623,8 @@ pub struct Scene {
     pub items: Vec<SceneItem>,
     #[serde(default)]
     pub filters: Vec<Filter>,
+    #[serde(default)]
+    pub groups: Vec<Group>,
 }
 
 // [COR-32]
@@ -773,6 +779,8 @@ pub enum SceneOp {
         from: u32,
         to: u32,
     },
+    #[serde(untagged)]
+    Group(GroupOp),
 }
 
 // [COR-35]
@@ -818,6 +826,7 @@ impl Default for SceneCollection {
                 name: "Scène 1".to_owned(),
                 items: Vec::new(),
                 filters: Vec::new(),
+                groups: Vec::new(),
             }],
             sources: Vec::new(),
             active: 1,
@@ -829,7 +838,7 @@ impl Default for SceneCollection {
     }
 }
 
-fn clean_name(raw: &str) -> Result<String, SceneError> {
+pub(crate) fn clean_name(raw: &str) -> Result<String, SceneError> {
     let name = raw.trim();
     if name.is_empty()
         || name.chars().count() > MAX_NAME_CHARS
@@ -840,7 +849,7 @@ fn clean_name(raw: &str) -> Result<String, SceneError> {
     Ok(name.to_owned())
 }
 
-fn reorder<T>(list: &mut Vec<T>, index: usize, order: Order) {
+pub(crate) fn reorder<T>(list: &mut Vec<T>, index: usize, order: Order) {
     let last = list.len().saturating_sub(1);
     let target = match order {
         Order::Up => index.saturating_sub(1),
@@ -867,6 +876,7 @@ impl SceneCollection {
                 std::iter::once(s.id)
                     .chain(s.items.iter().map(|i| i.id))
                     .chain(s.filters.iter().map(|f| f.id))
+                    .chain(s.groups.iter().map(|g| g.id))
             })
             .chain(
                 self.sources
@@ -906,6 +916,7 @@ impl SceneCollection {
         let known: Vec<u32> = self.sources.iter().map(|s| s.id).collect();
         for scene in &mut self.scenes {
             scene.items.retain(|i| known.contains(&i.source));
+            scene.regroup();
         }
         if !self.scenes.iter().any(|s| s.id == self.active) {
             self.active = self.scenes[0].id;
@@ -913,7 +924,7 @@ impl SceneCollection {
         self
     }
 
-    fn new_id(&mut self) -> u32 {
+    pub(crate) fn new_id(&mut self) -> u32 {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
         id
@@ -926,7 +937,7 @@ impl SceneCollection {
             .ok_or(SceneError::NotFound)
     }
 
-    fn scene_mut(&mut self, id: u32) -> Result<&mut Scene, SceneError> {
+    pub(crate) fn scene_mut(&mut self, id: u32) -> Result<&mut Scene, SceneError> {
         self.scenes
             .iter_mut()
             .find(|s| s.id == id)
@@ -996,6 +1007,7 @@ impl SceneCollection {
             transform,
             blend: BlendMode::Normal,
             scale_filter: ScaleFilter::Auto,
+            group: None,
         }
     }
 
@@ -1041,6 +1053,7 @@ impl SceneCollection {
                     name,
                     items: Vec::new(),
                     filters: Vec::new(),
+                    groups: Vec::new(),
                 });
                 self.active = id;
             }
@@ -1056,6 +1069,15 @@ impl SceneCollection {
                 copy.id = self.new_id();
                 for item in &mut copy.items {
                     item.id = self.new_id();
+                }
+                for group in &mut copy.groups {
+                    let id = self.new_id();
+                    for item in &mut copy.items {
+                        if item.group == Some(group.id) {
+                            item.group = Some(id);
+                        }
+                    }
+                    group.id = id;
                 }
                 for filter in &mut copy.filters {
                     filter.id = self.new_id();
@@ -1174,20 +1196,15 @@ impl SceneCollection {
                     .iter()
                     .position(|i| i.id == item)
                     .ok_or(SceneError::NotFound)?;
-                if s.items[index].locked {
+                if s.is_locked(&s.items[index]) {
                     return Err(SceneError::Locked);
                 }
                 s.items.remove(index);
+                s.regroup();
                 self.drop_orphans();
             }
             SceneOp::MoveItem { scene, item, order } => {
-                let s = self.scene_mut(scene)?;
-                let index = s
-                    .items
-                    .iter()
-                    .position(|i| i.id == item)
-                    .ok_or(SceneError::NotFound)?;
-                reorder(&mut s.items, index, order);
+                self.scene_mut(scene)?.move_item(item, order)?
             }
             SceneOp::SetVisible {
                 scene,
@@ -1204,11 +1221,8 @@ impl SceneCollection {
                 item,
                 action,
             } => {
-                let it = self.item_mut(scene, item)?;
-                if it.locked {
-                    return Err(SceneError::Locked);
-                }
-                apply_transform(&mut it.transform, action);
+                self.check_unlocked(scene, item)?;
+                apply_transform(&mut self.item_mut(scene, item)?.transform, action);
             }
             SceneOp::SetTransform {
                 scene,
@@ -1216,11 +1230,8 @@ impl SceneCollection {
                 transform,
             } => {
                 transform.validate()?;
-                let it = self.item_mut(scene, item)?;
-                if it.locked {
-                    return Err(SceneError::Locked);
-                }
-                it.transform = transform;
+                self.check_unlocked(scene, item)?;
+                self.item_mut(scene, item)?.transform = transform;
             }
             SceneOp::SetBlend { scene, item, blend } => self.item_mut(scene, item)?.blend = blend,
             SceneOp::SetScaleFilter {
@@ -1337,6 +1348,7 @@ impl SceneCollection {
                     f.values.push((key, value));
                 }
             }
+            SceneOp::Group(op) => self.apply_group(op)?,
             SceneOp::PasteFilters { from, to } => {
                 let filters = self
                     .sources
@@ -1358,7 +1370,20 @@ impl SceneCollection {
         Ok(())
     }
 
-    fn drop_orphans(&mut self) {
+    fn check_unlocked(&self, scene: u32, item: u32) -> Result<(), SceneError> {
+        let s = &self.scenes[self.scene_index(scene)?];
+        let it = s
+            .items
+            .iter()
+            .find(|i| i.id == item)
+            .ok_or(SceneError::NotFound)?;
+        if s.is_locked(it) {
+            return Err(SceneError::Locked);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn drop_orphans(&mut self) {
         let used: Vec<u32> = self
             .scenes
             .iter()
@@ -1372,7 +1397,7 @@ impl SceneCollection {
         scene
             .items
             .iter()
-            .filter(|i| i.visible || !visible_only)
+            .filter(|i| scene.shown(i) || !visible_only)
             .filter_map(|i| match self.source(i.source)?.kind {
                 SourceKind::Scene { scene } => Some((i.source, scene)),
                 _ => None,
@@ -1441,7 +1466,7 @@ impl SceneCollection {
         ids.extend(self.nested_order(root).into_iter().map(|(_, s)| s));
         ids.iter()
             .filter_map(|id| self.scenes.iter().find(|s| s.id == *id))
-            .flat_map(|s| s.items.iter().filter(|i| i.visible))
+            .flat_map(|s| s.items.iter().filter(|i| s.shown(i)))
             .collect()
     }
 
