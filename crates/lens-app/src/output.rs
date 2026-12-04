@@ -194,6 +194,7 @@ fn service(c: &OutputConfig) -> Result<Service, String> {
 }
 
 fn view(app: &AppHandle) -> Result<OutputView, String> {
+    let engine_preview = engine_previewing(app);
     let settings = config(app)?;
     let key_hint = service(&settings)
         .ok()
@@ -249,7 +250,7 @@ fn view(app: &AppHandle) -> Result<OutputView, String> {
         detected: m.detected,
         streaming: m.stream.is_some(),
         recording: m.record.is_some(),
-        previewing: m.preview.is_some(),
+        previewing: m.preview.is_some() || engine_preview,
         error: m.last_error.clone(),
         settings,
     })
@@ -332,6 +333,7 @@ fn encode_settings(
         preview_fps: c.preview_fps,
         preview_width: c.preview_width,
         audio_url: None,
+        nv12: c.video_source == "scene" && c.width.is_multiple_of(2) && c.height.is_multiple_of(2),
     }
 }
 
@@ -397,6 +399,7 @@ pub fn spawn_monitor(app: AppHandle) {
                 let Some(shared) = app.try_state::<Shared>() else {
                     continue;
                 };
+                let engine_preview = engine_previewing(&app);
                 let (status, changed) = {
                     let Ok(mut m) = shared.lock() else {
                         continue;
@@ -443,7 +446,8 @@ pub fn spawn_monitor(app: AppHandle) {
                     if m.stream.is_none() {
                         m.journal = None;
                     }
-                    let status = compute_status(&mut m, stream.as_ref(), record.as_ref());
+                    let mut status = compute_status(&mut m, stream.as_ref(), record.as_ref());
+                    status.previewing |= engine_preview;
                     (status, changed)
                 };
                 let _ = app.emit(STATUS_CHANNEL, status);
@@ -752,13 +756,29 @@ pub async fn output_preview(app: AppHandle, on: bool) -> Result<OutputView, Stri
         if let Some(p) = m.preview.take() {
             p.stop();
         }
+        let ffmpeg = m.ffmpeg.clone();
+        // [APP-215]
+        if c.video_source == "scene" {
+            let ffmpeg =
+                ffmpeg.ok_or_else(|| lens_output::OutputError::FfmpegMissing.to_string())?;
+            let settings = encode_settings(&c, &m.encoders, Some(&ffmpeg));
+            drop(m);
+            if let Some(program) = job_app.try_state::<crate::program::SharedProgram>()
+                && let Ok(mut p) = program.lock()
+            {
+                p.set_preview(
+                    &job_app,
+                    on,
+                    (c.preview_fps, c.preview_width),
+                    program_settings(&settings, &ffmpeg),
+                );
+            }
+            return Ok(());
+        }
         if !on || m.stream.is_some() || m.record.is_some() {
             return Ok(());
         }
-        let ffmpeg = m
-            .ffmpeg
-            .clone()
-            .ok_or_else(|| lens_output::OutputError::FfmpegMissing.to_string())?;
+        let ffmpeg = ffmpeg.ok_or_else(|| lens_output::OutputError::FfmpegMissing.to_string())?;
         let settings = encode_settings(&c, &m.encoders, Some(&ffmpeg));
         let mut job =
             OutputJob::start_preview(&ffmpeg.path, &settings).map_err(|e| e.to_string())?;
@@ -789,19 +809,29 @@ fn feed_program(
         return;
     };
     if let Ok(mut p) = program.lock() {
-        p.attach(
-            app,
-            sink,
-            crate::program::ProgramSettings {
-                width: settings.width,
-                height: settings.height,
-                fps: settings.fps,
-                ffmpeg: ffmpeg.path.clone(),
-                desktop_duplication: settings.desktop_duplication,
-                display: settings.display.clone(),
-            },
-        );
+        p.attach(app, sink, program_settings(settings, ffmpeg));
     }
+}
+
+fn program_settings(
+    settings: &EncodeSettings,
+    ffmpeg: &FfmpegInfo,
+) -> crate::program::ProgramSettings {
+    crate::program::ProgramSettings {
+        width: settings.width,
+        height: settings.height,
+        fps: settings.fps,
+        ffmpeg: ffmpeg.path.clone(),
+        desktop_duplication: settings.desktop_duplication,
+        ddagrab_changes_only: ffmpeg.ddagrab_changes_only,
+        display: settings.display.clone(),
+    }
+}
+
+fn engine_previewing(app: &AppHandle) -> bool {
+    app.try_state::<crate::program::SharedProgram>()
+        .and_then(|p| p.lock().ok().map(|p| p.previewing()))
+        .unwrap_or(false)
 }
 
 // [APP-162]

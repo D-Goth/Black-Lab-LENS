@@ -11,7 +11,7 @@ mod vault;
 
 pub use audio_feed::{AudioFeed, AudioPull, MIXER_CHANNELS, MixerAudio};
 pub use capture::{
-    CaptureFeed, CaptureSpec, FrameFormat, VideoDevice, capture_args, capture_format,
+    CaptureFeed, CaptureSpec, FrameFormat, ScreenGrab, VideoDevice, capture_args, capture_format,
     list_video_devices, parse_dshow_devices,
 };
 pub use ffmpeg::{
