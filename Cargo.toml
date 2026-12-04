@@ -29,6 +29,7 @@ bytes = "1"
 native-tls = "0.2"
 sysinfo = "0.40"
 nvml-wrapper = "0.13"
+wmi = { version = "0.18", default-features = false }
 wgpu = "30"
 pollster = "1"
 fontdue = "0.9"

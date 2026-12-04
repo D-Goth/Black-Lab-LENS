@@ -82,6 +82,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] Image du programme convertie en NV12 sur la carte graphique (plus de conversion FFmpeg sur le processeur)
 - [x] Captures d'écran à la taille affichée, et seulement quand l'écran change (`dup_frames=0`)
 - [x] Moins d'allocations par image, allocateur économe en mémoire vidéo
+- [x] Status Bar avec historique en barres (30/60 s), GPU et mémoire vidéo toutes marques, temps de rendu et images répétées, mêmes mesures dans le journal CSV
 - [ ] Mesurer sur le PC de diffusion (5800X + RX 6800 XT) avec la scène 2 écrans + caméra + chat
 - [ ] Si besoin : lecture de l'image en différé (double tampon) pour ne plus attendre la carte à chaque image
 - [ ] Si besoin : capture d'écran sans repasser par le processeur (texture partagée D3D11)

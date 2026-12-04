@@ -1,12 +1,14 @@
-use std::sync::Mutex;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use nvml_wrapper::Nvml;
 use serde::Serialize;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::gpumon::{GpuLoad, Probe};
+use crate::program::{EngineStats, SharedProgram};
 use crate::state::AppState;
 
 pub const CHANNEL: &str = "lens://system";
@@ -20,6 +22,39 @@ pub struct SystemLoad {
     pub ram_mb: u64,
     pub ram_pct: f32,
     pub gpu_pct: Option<u32>,
+    #[serde(flatten)]
+    pub gpu: GpuLoad,
+    pub render_ms: Option<f32>,
+    pub budget_ms: f32,
+    pub repeated: u64,
+}
+
+#[derive(Default)]
+pub struct LastLoad(pub Mutex<Option<SystemLoad>>);
+
+// [APP-222]
+#[derive(Default)]
+struct EngineDelta {
+    frames: u64,
+    render_us: u64,
+    repeated: u64,
+}
+
+impl EngineDelta {
+    fn step(&mut self, stats: &EngineStats) -> (Option<f32>, f32, u64) {
+        let frames = stats.frames.load(Ordering::Relaxed);
+        let render_us = stats.render_us.load(Ordering::Relaxed);
+        let repeated = stats.repeated.load(Ordering::Relaxed);
+        let fps = stats.fps.load(Ordering::Relaxed).max(1);
+        let df = frames.saturating_sub(self.frames);
+        let dr = render_us.saturating_sub(self.render_us);
+        let dp = repeated.saturating_sub(self.repeated);
+        self.frames = frames;
+        self.render_us = render_us;
+        self.repeated = repeated;
+        let render = (df > 0).then(|| dr as f32 / df as f32 / 1000.0);
+        (render, 1000.0 / fps as f32, dp)
+    }
 }
 
 // [APP-95]
@@ -35,19 +70,18 @@ pub fn family_load(sys: &System, me: Pid, cpus: usize) -> (f32, u64) {
     ((cpu / cpus).clamp(0.0, 100.0), mem)
 }
 
-// [APP-96]
-fn gpu_usage(nvml: Option<&Nvml>) -> Option<u32> {
-    let nvml = nvml?;
-    let count = nvml.device_count().ok()?;
-    (0..count)
-        .filter_map(|i| {
-            nvml.device_by_index(i)
-                .ok()?
-                .utilization_rates()
-                .ok()
-                .map(|u| u.gpu)
-        })
-        .max()
+fn family(sys: &System, me: Pid) -> Vec<u32> {
+    sys.processes()
+        .iter()
+        .filter(|(pid, p)| p.thread_kind().is_none() && (**pid == me || p.parent() == Some(me)))
+        .map(|(pid, _)| pid.as_u32())
+        .collect()
+}
+
+fn engine(app: &AppHandle) -> Option<(bool, Arc<EngineStats>)> {
+    let program = app.try_state::<SharedProgram>()?;
+    let p = program.lock().ok()?;
+    Some((p.running(), p.stats()))
 }
 
 fn wanted(app: &AppHandle) -> bool {
@@ -70,10 +104,19 @@ pub fn spawn(app: AppHandle) {
             let cpus = thread::available_parallelism()
                 .map(|n| n.get())
                 .unwrap_or(1);
-            let mut nvml: Option<Option<Nvml>> = None;
+            let mut probe: Option<Probe> = None;
+            let mut delta = EngineDelta::default();
             loop {
                 thread::sleep(EVERY);
+                let (engine_running, stats) = engine(&app).unwrap_or_default();
+                let (render_ms, budget_ms, repeated) = delta.step(&stats);
                 if !wanted(&app) {
+                    if let Some(last) = app.try_state::<LastLoad>()
+                        && let Ok(mut l) = last.0.lock()
+                    {
+                        *l = None;
+                    }
+                    probe = None;
                     continue;
                 }
                 sys.refresh_processes_specifics(
@@ -84,13 +127,24 @@ pub fn spawn(app: AppHandle) {
                 sys.refresh_memory();
                 let (cpu_pct, mem) = family_load(&sys, me, cpus);
                 let total = sys.total_memory().max(1);
-                let gpu = nvml.get_or_insert_with(|| Nvml::init().ok());
+                let gpu = probe
+                    .get_or_insert_with(Probe::open)
+                    .read(&family(&sys, me));
                 let load = SystemLoad {
                     cpu_pct,
                     ram_mb: mem / (1024 * 1024),
                     ram_pct: mem as f32 * 100.0 / total as f32,
-                    gpu_pct: gpu_usage(gpu.as_ref()),
+                    gpu_pct: gpu.busy_pct,
+                    gpu,
+                    render_ms: if engine_running { render_ms } else { None },
+                    budget_ms,
+                    repeated,
                 };
+                if let Some(last) = app.try_state::<LastLoad>()
+                    && let Ok(mut l) = last.0.lock()
+                {
+                    *l = Some(load.clone());
+                }
                 let _ = app.emit(CHANNEL, load);
             }
         });

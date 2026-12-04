@@ -332,9 +332,81 @@ function renderStudioDemo() {
   );
 
   document.getElementById("metrics").replaceChildren(
-    ...["CPU", "GPU", "RAM", "ENC", "DROP", "NET", "CONG"].map((id) =>
-      el("div", { class: "metric mono" }, [el("b", { text: id }), el("span", { class: "muted", id: `m-${id}`, text: "—" })])),
+    ...METRICS.map(([id, tip]) => el("div", { class: "metric mono", id: `mt-${id}`, title: tip }, [
+      el("div", { class: "metric-top" }, [el("b", { text: id }), el("span", { class: "muted", id: `m-${id}`, text: "—" })]),
+      el("div", { class: "bars", id: `bars-${id}` }),
+    ])),
   );
+  initHistory();
+}
+
+// [APP-224]
+const METRICS = [
+  ["CPU", "Processeur utilisé par LENS et ses FFmpeg"],
+  ["GPU", "Carte graphique : moteur le plus occupé (3D, encodage…), toutes applications"],
+  ["VRAM", "Mémoire vidéo utilisée par LENS et ses FFmpeg (Windows), sinon par toute la carte"],
+  ["RAM", "Mémoire utilisée par LENS et ses FFmpeg"],
+  ["RENDU", "Temps pour dessiner une image du programme. Barre pleine = le temps d'une image à la cadence de sortie"],
+  ["ENC", "Images que l'encodeur n'a pas suivies"],
+  ["DROP", "Images perdues avant l'envoi"],
+  ["NET", "Débit envoyé"],
+  ["CONG", "Congestion réseau"],
+];
+const HISTORY_MAX = 60;
+const statHistory = { size: 60, data: Object.create(null) };
+
+function initHistory() {
+  try {
+    const saved = Number(localStorage.getItem("lens.status-window"));
+    if (saved === 30 || saved === 60) statHistory.size = saved;
+  } catch { }
+  const button = document.getElementById("sb-window");
+  button.textContent = `${statHistory.size} s`;
+  button.addEventListener("click", () => {
+    statHistory.size = statHistory.size === 60 ? 30 : 60;
+    button.textContent = `${statHistory.size} s`;
+    try { localStorage.setItem("lens.status-window", String(statHistory.size)); } catch { }
+    for (const [id] of METRICS) drawHistory(id);
+  });
+  document.getElementById("sb-logs").addEventListener("click", () => call("output_open_journals"));
+}
+
+function sample(id, value, text, lvl, ratio, detail) {
+  const list = statHistory.data[id] || (statHistory.data[id] = []);
+  list.push({ value, text, lvl, ratio: Math.max(0, Math.min(1, ratio || 0)), detail: detail || "" });
+  if (list.length > HISTORY_MAX) list.shift();
+  setMetric(id, text, lvl);
+  drawHistory(id);
+}
+
+function drawHistory(id) {
+  const box = document.getElementById(`bars-${id}`);
+  if (!box) return;
+  const list = (statHistory.data[id] || []).slice(-statHistory.size);
+  const bars = [];
+  for (let i = list.length; i < statHistory.size; i++) bars.push(el("span", { class: "empty" }));
+  for (const p of list) {
+    const bar = el("span", { class: p.value === null ? "empty" : p.lvl });
+    if (p.value !== null) bar.style.height = `${Math.max(8, Math.round(p.ratio * 100))}%`;
+    bars.push(bar);
+  }
+  box.replaceChildren(...bars);
+  const values = list.map((p) => p.value).filter((v) => v !== null);
+  const tile = document.getElementById(`mt-${id}`);
+  const tip = (METRICS.find(([m]) => m === id) || [id, ""])[1];
+  const last = list[list.length - 1];
+  let summary = "";
+  if (values.length) {
+    const fmt = (v) => dbf.format(Math.round(v * 10) / 10);
+    const avg = values.reduce((a, b) => a + b, 0) / values.length;
+    summary = `\nSur ${statHistory.size} s : min ${fmt(Math.min(...values))} · moy ${fmt(avg)} · max ${fmt(Math.max(...values))}`;
+  }
+  tile.title = `${tip}${last && last.detail ? `\n${last.detail}` : ""}${summary}`;
+}
+
+function windowMax(id, value) {
+  const list = (statHistory.data[id] || []).slice(-statHistory.size).map((p) => p.value).filter((v) => v !== null);
+  return Math.max(value || 0, ...list, 1);
 }
 
 const PLATFORM_BADGE = { twitch: ["T", "pf pf-twitch"], youtube: ["Y", "pf pf-youtube"], kick: ["K", "pf pf-kick"] };
@@ -815,10 +887,22 @@ function onOutputStatus(s) {
   }
   if (s.recording) parts.push(`REC ${formatUptime(s.record_uptime_s)}`);
   pill.textContent = parts.join(" · ");
-  setMetric("ENC", `${dbf.format(s.enc_pct)} %`, level(s.enc_pct, 15, 50));
-  setMetric("DROP", `${dbf.format(s.drop_pct)} %`, level(s.drop_pct, 15, 50));
-  setMetric("NET", s.streaming ? `${nf.format(Math.round(s.net_kbps))} kb/s` : "—", s.streaming ? "good" : "muted");
-  setMetric("CONG", s.streaming ? `${dbf.format(s.cong_pct)} %` : "—", s.streaming ? level(s.cong_pct, 25, 60) : "muted");
+  const live = s.streaming || s.recording;
+  const pct = (v, bad) => (v > 0 ? Math.max(0.15, Math.min(1, v / bad)) : 0);
+  if (live) {
+    sample("ENC", s.enc_pct, `${dbf.format(s.enc_pct)} %`, level(s.enc_pct, 15, 50), pct(s.enc_pct, 50));
+    sample("DROP", s.drop_pct, `${dbf.format(s.drop_pct)} %`, level(s.drop_pct, 15, 50), pct(s.drop_pct, 50));
+  } else {
+    sample("ENC", null, "—", "muted", 0);
+    sample("DROP", null, "—", "muted", 0);
+  }
+  if (s.streaming) {
+    sample("NET", s.net_kbps, `${nf.format(Math.round(s.net_kbps))} kb/s`, "good", s.net_kbps / windowMax("NET", s.net_kbps));
+    sample("CONG", s.cong_pct, `${dbf.format(s.cong_pct)} %`, level(s.cong_pct, 25, 60), s.cong_pct / 100);
+  } else {
+    sample("NET", null, "—", "muted", 0);
+    sample("CONG", null, "—", "muted", 0);
+  }
   const failing = targets.find((t) => !t.connected && t.error);
   if (s.error) {
     showBanner(s.error);
@@ -833,10 +917,30 @@ function onOutputStatus(s) {
 
 // [APP-98]
 function onSystemLoad(l) {
-  setMetric("CPU", `${dbf.format(l.cpu_pct)} %`, level(l.cpu_pct, 60, 85));
-  setMetric("RAM", `${nf.format(l.ram_mb)} Mo`, level(l.ram_pct, 60, 85));
-  if (l.gpu_pct === null || l.gpu_pct === undefined) setMetric("GPU", "—", "muted");
-  else setMetric("GPU", `${l.gpu_pct} %`, level(l.gpu_pct, 60, 85));
+  sample("CPU", l.cpu_pct, `${dbf.format(l.cpu_pct)} %`, level(l.cpu_pct, 60, 85), l.cpu_pct / 100);
+  sample("RAM", l.ram_mb, `${nf.format(l.ram_mb)} Mo`, level(l.ram_pct, 60, 85), l.ram_pct / 100);
+  if (l.busy_pct === null || l.busy_pct === undefined) sample("GPU", null, "—", "muted", 0);
+  else sample("GPU", l.busy_pct, `${l.busy_pct} %`, level(l.busy_pct, 60, 85), l.busy_pct / 100);
+  const vram = l.vram_lens_mb ?? l.vram_used_mb;
+  if (vram === null || vram === undefined) {
+    sample("VRAM", null, "—", "muted", 0);
+  } else {
+    const ratio = l.vram_total_mb ? vram / l.vram_total_mb : vram / windowMax("VRAM", vram);
+    const parts = [];
+    if (l.vram_lens_mb !== null && l.vram_lens_mb !== undefined) parts.push(`LENS : ${nf.format(l.vram_lens_mb)} Mo`);
+    if (l.vram_used_mb !== null && l.vram_used_mb !== undefined) parts.push(`carte : ${nf.format(l.vram_used_mb)} Mo`);
+    if (l.vram_total_mb) parts.push(`sur ${nf.format(l.vram_total_mb)} Mo`);
+    const lvl = l.vram_total_mb ? level(ratio * 100, 70, 90) : "good";
+    sample("VRAM", vram, `${nf.format(vram)} Mo`, lvl, ratio, parts.join(" · "));
+  }
+  if (l.render_ms === null || l.render_ms === undefined) {
+    sample("RENDU", null, "—", "muted", 0);
+  } else {
+    const ratio = l.render_ms / Math.max(1, l.budget_ms);
+    const lvl = l.repeated > 0 ? "bad" : level(ratio * 100, 60, 85);
+    const detail = `Budget d'une image : ${dbf.format(Math.round(l.budget_ms * 10) / 10)} ms${l.repeated > 0 ? ` · ${l.repeated} image(s) répétée(s) : le moteur n'a pas suivi` : ""}`;
+    sample("RENDU", l.render_ms, `${dbf.format(Math.round(l.render_ms * 10) / 10)} ms`, lvl, ratio, detail);
+  }
 }
 
 // [APP-89]

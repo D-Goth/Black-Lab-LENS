@@ -2600,7 +2600,7 @@ Ajoute `?bandwidthtest=true` (ou `&bandwidthtest=true`) une seule fois.
 
 ### [APP-94] `SystemLoad`
 **Fichier** : `crates/lens-app/src/sysmon.rs`
-Ce que la Status Bar reçoit chaque seconde : CPU, RAM (Mo et %) et GPU (absent si aucune carte NVIDIA).
+Ce que la Status Bar reçoit chaque seconde : CPU, RAM (Mo et %), charge et mémoire de la carte graphique (`[APP-218]`), temps de rendu moyen d'une image, budget d'une image à la cadence de sortie, et nombre d'images répétées depuis la seconde précédente (`[APP-222]`).
 
 ### [APP-95] Charge de LENS et de ses processus
 **Fichier** : `crates/lens-app/src/sysmon.rs`
@@ -2608,13 +2608,12 @@ Comme le Status Bar d'origine : on mesure la charge de l'application (LENS + FFm
 
 Sous Linux, la liste des processus contient aussi chaque fil d'exécution (thread) avec la mémoire de tout le processus : on les écarte (`thread_kind`), sinon la RAM était comptée des dizaines de fois (8 Go affichés sous KDE pour ~400 Mo réels).
 
-### [APP-96] Utilisation GPU
-**Fichier** : `crates/lens-app/src/sysmon.rs`
-Via NVML, chargée dynamiquement : sans pilote NVIDIA, la valeur reste vide au lieu d'échouer.
+### [APP-96] Utilisation GPU (retiré)
+Remplacé par `[APP-218]` à `[APP-221]` : NVML ne voyait que les cartes NVIDIA.
 
 ### [APP-97] Surveillance système
 **Fichier** : `crates/lens-app/src/sysmon.rs`
-Thread qui ne mesure rien tant que le module « Status Bar » est déchargé (règle 1), puis émet `lens://system` chaque seconde.
+Thread qui ne mesure rien tant que le module « Status Bar » est déchargé (règle 1), puis émet `lens://system` chaque seconde. La dernière mesure est aussi gardée (`LastLoad`) pour le journal de diffusion (`[APP-223]`) ; elle est effacée quand le module est déchargé.
 
 ### [APP-98] Affichage CPU/GPU/RAM
 **Fichier** : `crates/lens-app/ui/app.js`
@@ -3119,6 +3118,50 @@ largest = largest.max(f);
 ...
 ((largest * 4.0).ceil() / 4.0).clamp(0.25, 1.0)
 ```
+
+### [APP-217] `EngineStats`
+**Fichier** : `crates/lens-app/src/program.rs`
+Compteurs du moteur, lus sans verrou : images dessinées, temps total passé à les dessiner et à les lire sur la carte, images répétées (quand le moteur prend du retard, la même image est envoyée plusieurs fois à FFmpeg pour garder la cadence : c'est la saccade qu'on voit en live), cadence de sortie.
+
+### [APP-218] `GpuLoad`
+**Fichier** : `crates/lens-app/src/gpumon.rs`
+Charge de la carte graphique (moteur le plus occupé, en %), mémoire vidéo de LENS et de ses FFmpeg (Windows), mémoire vidéo utilisée sur toute la carte, et capacité quand elle est connue.
+
+### [APP-219] `engine_busy`
+**Fichier** : `crates/lens-app/src/gpumon.rs`
+Comme le Gestionnaire des tâches de Windows : les compteurs sont donnés par processus et par moteur de la carte (3D, copie, encodage vidéo…). On additionne par carte (`luid`) et par type de moteur, puis on garde le plus chargé.
+```rust
+*per_engine.entry((luid, kind)).or_default() += pct;
+...
+per_engine.values().max()
+```
+
+### [APP-220] `Probe`
+**Fichier** : `crates/lens-app/src/gpumon.rs`
+Source des mesures, choisie une fois : compteurs de performance de Windows (toutes marques de carte), sinon NVML (NVIDIA), sinon les fichiers du pilote Linux `amdgpu` (`gpu_busy_percent`, `mem_info_vram_used`, `mem_info_vram_total`). Sans rien de tout ça, GPU et VRAM affichent « — ».
+
+### [APP-221] Compteurs Windows
+**Fichier** : `crates/lens-app/src/gpumon.rs`
+Trois requêtes WMI par seconde, par la crate `wmi` : `GPUEngine` (charge), `GPUProcessMemory` (mémoire dédiée par processus, filtrée sur LENS et ses enfants) et `GPUAdapterMemory` (mémoire dédiée de la carte). Les nombres 64 bits arrivent parfois en texte : ils sont lus dans les deux formes.
+
+### [APP-222] Écart entre deux mesures
+**Fichier** : `crates/lens-app/src/sysmon.rs`
+Chaque seconde : temps de rendu moyen = temps cumulé ÷ images dessinées depuis la mesure précédente ; images répétées depuis la mesure précédente ; budget d'une image = 1 000 ÷ cadence.
+
+### [APP-223] Colonnes système du journal
+**Fichier** : `crates/lens-app/src/journal.rs`
+Le journal de diffusion (une ligne par seconde) gagne `cpu_lens_pct`, `gpu_pct`, `vram_lens_mo`, `vram_carte_mo`, `ram_lens_mo`, `rendu_ms` et `images_repetees`, alignées sur `temps_s` : on peut retrouver dans le CSV ce que montraient les graphiques au moment d'un problème. Vides si le module Status Bar est déchargé.
+
+### [APP-224] Historique de la Status Bar
+**Fichier** : `crates/lens-app/ui/app.js`
+Chaque indicateur garde ses 60 dernières mesures (une par seconde) et les dessine en barres, sur 30 ou 60 s (bouton sous « Status Bar », choix gardé). Couleur de chaque barre selon les seuils ; barre grise quand il n'y a pas de mesure (hors live pour ENC, DROP, NET, CONG). Au survol : explication, détail de la dernière mesure, et min/moyenne/max sur la durée affichée. Le bouton **Journaux** ouvre le dossier des journaux CSV.
+- **RENDU** : barre pleine = tout le temps d'une image est passé à dessiner ; rouge dès qu'une image a dû être répétée.
+- **VRAM** : rapportée à la capacité de la carte quand elle est connue, sinon au maximum de la période.
+- **ENC/DROP** : la moindre perte se voit (15 % de hauteur au minimum), barre pleine à 50 %.
+
+### [APP-225] Style des graphiques
+**Fichier** : `crates/lens-app/ui/style.css`
+Une colonne de barres par seconde, 22 px de haut, vert/jaune/rouge selon le niveau, comme dans la maquette d'origine.
 
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`
