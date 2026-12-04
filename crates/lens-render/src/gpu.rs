@@ -7,8 +7,9 @@ use lens_core::{
 
 use crate::RenderError;
 use crate::params::{Canvas, ITEM_BYTES, item_uniform, to_bytes};
+use crate::readout::{Planar, Readout};
 
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 // [RND-04]
 #[derive(Debug, Clone)]
@@ -40,7 +41,27 @@ pub struct Compositor {
     textures: HashMap<u32, SourceTexture>,
     yuv_layout: wgpu::BindGroupLayout,
     yuv_pipeline: wgpu::RenderPipeline,
-    planes: HashMap<u32, wgpu::Texture>,
+    planes: HashMap<u32, YuvPlane>,
+    uniforms: Vec<wgpu::Buffer>,
+    next_uniform: usize,
+    readout: Readout,
+}
+
+struct YuvPlane {
+    texture: wgpu::Texture,
+    group: wgpu::BindGroup,
+}
+
+// [RND-42]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ProgramView {
+    Scene(u32),
+    Transition {
+        from: u32,
+        to: u32,
+        kind: Transition,
+        progress: f32,
+    },
 }
 
 const BLENDS: [BlendMode; 7] = [
@@ -161,6 +182,7 @@ impl Compositor {
         let name = adapter.get_info().name;
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("lens-render"),
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
         }))
         .map_err(|e| RenderError::Device(e.to_string()))?;
@@ -244,6 +266,7 @@ impl Compositor {
             ..Default::default()
         });
         let target = Target::new(&device, canvas.width, canvas.height);
+        let readout = Readout::new(&device);
         Ok(Self {
             device,
             queue,
@@ -258,6 +281,9 @@ impl Compositor {
             yuv_layout,
             yuv_pipeline,
             planes: HashMap::new(),
+            uniforms: Vec::new(),
+            next_uniform: 0,
+            readout,
         })
     }
 
@@ -373,7 +399,7 @@ impl Compositor {
         let plane_ok = self
             .planes
             .get(&source)
-            .is_some_and(|t| t.width() == width && t.height() == rows);
+            .is_some_and(|p| p.texture.width() == width && p.texture.height() == rows);
         if !plane_ok {
             let plane = self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("i420"),
@@ -389,7 +415,38 @@ impl Compositor {
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             });
-            self.planes.insert(source, plane);
+            let mut size = [0u8; 16];
+            size[..4].copy_from_slice(&width.to_le_bytes());
+            size[4..8].copy_from_slice(&height.to_le_bytes());
+            let uniform = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("i420"),
+                size: 16,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.queue.write_buffer(&uniform, 0, &size);
+            let plane_view = plane.create_view(&wgpu::TextureViewDescriptor::default());
+            let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("i420"),
+                layout: &self.yuv_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: uniform.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&plane_view),
+                    },
+                ],
+            });
+            self.planes.insert(
+                source,
+                YuvPlane {
+                    texture: plane,
+                    group,
+                },
+            );
         }
         let target_ok = self
             .textures
@@ -430,7 +487,7 @@ impl Compositor {
         };
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
-                texture: plane,
+                texture: &plane.texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
@@ -447,31 +504,6 @@ impl Compositor {
                 depth_or_array_layers: 1,
             },
         );
-        let mut size = [0u8; 16];
-        size[..4].copy_from_slice(&width.to_le_bytes());
-        size[4..8].copy_from_slice(&height.to_le_bytes());
-        let uniform = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("i420"),
-            size: 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        self.queue.write_buffer(&uniform, 0, &size);
-        let plane_view = plane.create_view(&wgpu::TextureViewDescriptor::default());
-        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("i420"),
-            layout: &self.yuv_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&plane_view),
-                },
-            ],
-        });
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -495,7 +527,7 @@ impl Compositor {
                 multiview_mask: None,
             });
             pass.set_pipeline(&self.yuv_pipeline);
-            pass.set_bind_group(0, &group, &[]);
+            pass.set_bind_group(0, &plane.group, &[]);
             pass.draw(0..3, 0..1);
         }
         self.queue.submit([encoder.finish()]);
@@ -541,8 +573,33 @@ impl Compositor {
         );
     }
 
+    // [RND-43]
+    fn uniform(&mut self, bytes: &[u8]) -> wgpu::Buffer {
+        if self.next_uniform == self.uniforms.len() {
+            self.uniforms
+                .push(self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("item"),
+                    size: ITEM_BYTES as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }));
+        }
+        let buffer = self.uniforms[self.next_uniform].clone();
+        self.next_uniform += 1;
+        self.queue.write_buffer(&buffer, 0, bytes);
+        buffer
+    }
+
+    fn submit(&mut self, encoder: wgpu::CommandEncoder) {
+        self.queue.submit([encoder.finish()]);
+        self.next_uniform = 0;
+        if self.uniforms.len() > UNIFORM_POOL_MAX {
+            self.uniforms.truncate(UNIFORM_POOL_MAX);
+        }
+    }
+
     fn draws(
-        &self,
+        &mut self,
         scene: &Scene,
         sources: &[Source],
         scenes: Option<&SceneCollection>,
@@ -575,13 +632,8 @@ impl Compositor {
                 &combined
             };
             let uniform = item_uniform(item, filters, logical, (tex.width, tex.height), time);
-            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("item"),
-                size: ITEM_BYTES as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            self.queue.write_buffer(&buffer, 0, &to_bytes(&uniform));
+            let view = tex.view.clone();
+            let buffer = self.uniform(&to_bytes(&uniform));
             let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("item"),
                 layout: &self.layout,
@@ -592,7 +644,7 @@ impl Compositor {
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&tex.view),
+                        resource: wgpu::BindingResource::TextureView(&view),
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,
@@ -665,14 +717,20 @@ impl Compositor {
             })
     }
 
-    fn finish(&self, mut encoder: wgpu::CommandEncoder, small: bool) -> Result<Frame, RenderError> {
-        let target = match (small, &self.small) {
-            (true, Some(t)) => t,
-            _ => &self.target,
-        };
-        target.copy(&mut encoder);
-        self.queue.submit([encoder.finish()]);
-        target.read(&self.device)
+    fn finish(
+        &mut self,
+        mut encoder: wgpu::CommandEncoder,
+        small: bool,
+    ) -> Result<Frame, RenderError> {
+        match (small, &self.small) {
+            (true, Some(t)) => t.copy(&mut encoder),
+            _ => self.target.copy(&mut encoder),
+        }
+        self.submit(encoder);
+        match (small, &self.small) {
+            (true, Some(t)) => t.read(&self.device),
+            _ => self.target.read(&self.device),
+        }
     }
 
     // [RND-37]
@@ -728,10 +786,56 @@ impl Compositor {
         time: f32,
     ) -> Result<Frame, RenderError> {
         let mut encoder = self.encoder();
-        self.nested(&mut encoder, scenes, root, time);
-        let draws = self.root_draws(&mut encoder, scenes, root, LAYER_ROOT, time);
-        self.pass(&mut encoder, &self.target.view, &draws, wgpu::Color::BLACK);
+        self.compose(&mut encoder, scenes, ProgramView::Scene(root), time);
         self.finish(encoder, false)
+    }
+
+    // [RND-44]
+    pub fn program(
+        &mut self,
+        scenes: &SceneCollection,
+        view: ProgramView,
+        time: f32,
+        nv12: bool,
+        preview: Option<(u32, u32)>,
+    ) -> Result<(Option<Planar>, Option<Frame>), RenderError> {
+        let (w, h) = (self.canvas.width, self.canvas.height);
+        let nv12 = nv12 && w.is_multiple_of(2) && h.is_multiple_of(2);
+        let preview = preview.filter(|(pw, ph)| (1..=4096).contains(pw) && (1..=4096).contains(ph));
+        let mut encoder = self.encoder();
+        self.compose(&mut encoder, scenes, view, time);
+        self.readout.encode(
+            (&self.device, &self.queue),
+            &mut encoder,
+            &self.target.view,
+            (w, h),
+            nv12,
+            preview,
+        );
+        self.submit(encoder);
+        self.readout.read(&self.device, nv12, preview.is_some())
+    }
+
+    fn compose(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        scenes: &SceneCollection,
+        view: ProgramView,
+        time: f32,
+    ) {
+        match view {
+            ProgramView::Scene(root) => {
+                self.nested(encoder, scenes, root, time);
+                let draws = self.root_draws(encoder, scenes, root, LAYER_ROOT, time);
+                self.pass(encoder, &self.target.view, &draws, wgpu::Color::BLACK);
+            }
+            ProgramView::Transition {
+                from,
+                to,
+                kind,
+                progress,
+            } => self.compose_transition(encoder, scenes, (from, to), kind, progress, time),
+        }
     }
 
     // [RND-34]
@@ -764,15 +868,28 @@ impl Compositor {
         time: f32,
     ) -> Result<Frame, RenderError> {
         let mut encoder = self.encoder();
+        self.compose_transition(&mut encoder, scenes, (from, to), kind, progress, time);
+        self.finish(encoder, false)
+    }
+
+    fn compose_transition(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        scenes: &SceneCollection,
+        (from, to): (u32, u32),
+        kind: Transition,
+        progress: f32,
+        time: f32,
+    ) {
         for (layer, root) in [(LAYER_FROM, from), (LAYER_TO, to)] {
-            self.nested(&mut encoder, scenes, root, time);
+            self.nested(encoder, scenes, root, time);
             self.ensure_scene_target(layer);
             let draws = scenes
                 .scene(root)
                 .map(|scene| self.draws(scene, &scenes.sources, Some(scenes), time))
                 .unwrap_or_default();
             if let Some(view) = self.textures.get(&layer).map(|t| t.view.clone()) {
-                self.pass(&mut encoder, &view, &draws, wgpu::Color::TRANSPARENT);
+                self.pass(encoder, &view, &draws, wgpu::Color::TRANSPARENT);
             }
         }
         let layers = transition_layers(kind, progress);
@@ -822,11 +939,11 @@ impl Compositor {
             groups: Vec::new(),
         };
         let draws = self.draws(&mix, &sources, None, time);
-        self.pass(&mut encoder, &self.target.view, &draws, wgpu::Color::BLACK);
-        self.finish(encoder, false)
+        self.pass(encoder, &self.target.view, &draws, wgpu::Color::BLACK);
     }
 }
 
+const UNIFORM_POOL_MAX: usize = 1024;
 const PREVIEW_W: u32 = 640;
 const PREVIEW_H: u32 = 360;
 const LAYER_FROM: u32 = u32::MAX - 1;
@@ -891,7 +1008,9 @@ impl Target {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());

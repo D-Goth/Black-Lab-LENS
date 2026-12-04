@@ -751,6 +751,52 @@ Transition::Black => [(LAYER_FROM, 0.0, (1.0 - p * 2.0).max(0.0)), (LAYER_TO, 0.
 ### [RND-37] `root_draws` (filtres de la scène à l'antenne)
 **Fichier** : `crates/lens-render/src/gpu.rs`
 Sans filtre de scène, rien ne change : les sources sont dessinées directement. Avec des filtres, la scène est d'abord dessinée dans sa propre texture, puis posée en plein écran avec ses filtres (un seul passage de plus). Une scène imbriquée garde ses filtres là où on l'utilise : ils s'appliquent avant ceux de la source qui la contient. Pendant une transition, chaque scène garde aussi les siens. Les textures internes (scènes en transition, scène filtrée, aperçu studio) ne sont plus libérées à chaque image.
+### [RND-38] `Planar`
+**Fichier** : `crates/lens-render/src/readout.rs`
+Image NV12 lue sur la carte : le plan Y (une valeur par pixel) suivi du plan UV entrelacé (une paire pour chaque bloc de 2×2 pixels). 1,5 octet par pixel au lieu de 4 en RGBA.
+
+### [RND-39] `Readout`
+**Fichier** : `crates/lens-render/src/readout.rs` et `readout.wgsl`
+Sorties de l'image du programme, calculées sur la carte graphique à partir de la cible principale :
+- **NV12 (BT.709, plage TV)** pour FFmpeg : `fs_y` écrit la luminance de chaque pixel, `fs_uv` lit la moyenne de chaque bloc 2×2 (un seul échantillon filtré au coin commun des 4 pixels) et écrit Cb/Cr.
+- **Aperçu réduit** (`fs_down`) : 4 échantillons filtrés par pixel, ce qui fait une vraie moyenne même en divisant la taille par 3.
+Les textures et le tampon de lecture sont gardés tant que la taille ne change pas.
+```wgsl
+let y = dot(c, vec3(KR, KG, KB));
+return vec4(16.0 / 255.0 + y * 219.0 / 255.0, 0.0, 0.0, 1.0);
+```
+
+### [RND-40] `Readout::encode`
+**Fichier** : `crates/lens-render/src/readout.rs`
+Ajoute à l'encodeur de l'image les passes NV12 et/ou aperçu, puis les copies vers le tampon de lecture. Tout part dans **une seule soumission** avec le dessin de la scène.
+
+### [RND-41] `Readout::read`
+**Fichier** : `crates/lens-render/src/readout.rs`
+Attend la carte **une seule fois** pour les deux lectures (NV12 et aperçu), puis retire le bourrage de fin de ligne imposé par la carte (lignes alignées sur 256 octets).
+
+### [RND-42] `ProgramView`
+**Fichier** : `crates/lens-render/src/gpu.rs`
+Ce qui est à l'antenne : une scène, ou une transition entre deux scènes avec sa progression.
+
+### [RND-43] Réserve de tampons uniformes
+**Fichier** : `crates/lens-render/src/gpu.rs`
+Les paramètres de chaque source dessinée (position, filtres…) vont dans des tampons réutilisés d'une image à l'autre au lieu d'être créés et détruits à chaque image (1 024 au plus en réserve). Les vidéos I420 gardent de même leur tampon de taille et leur groupe de liaison tant que leur définition ne change pas. Le périphérique est demandé avec `MemoryHints::MemoryUsage` : l'allocateur réserve des blocs plus petits et la mémoire vidéo occupée reste plus basse.
+```rust
+let buffer = self.uniforms[self.next_uniform].clone();
+self.next_uniform += 1;
+self.queue.write_buffer(&buffer, 0, bytes);
+```
+
+### [RND-44] `Compositor::program`
+**Fichier** : `crates/lens-render/src/gpu.rs`
+Dessine l'image du programme (scène ou transition) et renvoie, au choix, l'image NV12 pour l'encodage et l'aperçu réduit pour l'interface, en une seule soumission et une seule attente. NV12 seulement si la largeur et la hauteur sont paires ; sinon le moteur repasse par `render` en RGBA.
+```rust
+self.compose(&mut encoder, scenes, view, time);
+self.readout.encode((&self.device, &self.queue), &mut encoder, &self.target.view, (w, h), nv12, preview);
+self.submit(encoder);
+self.readout.read(&self.device, nv12, preview.is_some())
+```
+
 ### [RND-30] `InputLook`
 **Fichier** : `crates/lens-render/src/input.rs`
 Les réglages de `[COR-44]` traduits pour le dessin (couleurs en RVB, format, disposition). Si une touche est dans plusieurs groupes, le dernier l'emporte (l'interface l'empêche de toute façon).
@@ -1241,6 +1287,21 @@ Une destination : un nom affiché, une adresse RTMP(S) et sa clé.
 État d'une destination à un instant : connectée, octets envoyés, temps bloqué, nombre de reconnexions, dernière erreur.
 
 ---
+
+### [OUT-68] `ScreenGrab`
+**Fichier** : `crates/lens-output/src/capture.rs`
+Façon de capturer un écran sous Windows : GDI (ancien), Desktop Duplication (`ddagrab`), ou Desktop Duplication **seulement quand l'écran change** (`dup_frames=0`, FFmpeg 7 ou plus). Dans ce dernier cas le filtre `fps` est retiré et la sortie passe en `-fps_mode passthrough` : un écran immobile n'envoie plus aucune image, donc ni conversion, ni copie, ni envoi à la carte graphique.
+```rust
+let dup = if changes_only { ":dup_frames=0" } else { "" };
+```
+
+### [OUT-69] Entrée NV12 du moteur
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Quand la source vidéo est la scène, FFmpeg reçoit des images NV12 déjà converties par la carte (`[RND-39]`) : plus de `scale` ni de conversion de couleurs sur le processeur. Seul VA-API garde `format=nv12,hwupload`. La sortie est marquée BT.709 / plage TV pour que les lecteurs affichent les bonnes couleurs.
+
+### [OUT-70] `filter_has_option`
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Lit l'aide d'un filtre (`ffmpeg -h filter=ddagrab`) pour savoir si une option existe. Sert à n'activer `dup_frames=0` que si le FFmpeg installé la connaît ; sinon la capture reste comme avant.
 
 ## lens-input (`INP`)
 
@@ -3028,6 +3089,36 @@ Chaque fond fourni est une variable `--wallpaper` (dégradés), choisie par `bod
 ### [APP-210] Apparence dans les Paramètres
 **Fichier** : `crates/lens-app/ui/app.js`
 Paramètres › Apparence : vignettes des fonds (plus « Mon image » s'il y en a une), « Choisir une image… », « Retirer l'image », et trois curseurs Flou, Opacité des panneaux, Assombrir le fond. L'effet est immédiat ; l'enregistrement part 300 ms après le dernier mouvement.
+
+### [APP-211] `PreviewFlags`
+**Fichier** : `crates/lens-app/src/program.rs`
+Aperçu du programme dans l'interface : allumé ou non, images par seconde et largeur (réglages de Paramètres › Diffusion). La hauteur suit le format de la sortie.
+
+### [APP-212] `Program::set_preview`
+**Fichier** : `crates/lens-app/src/program.rs`
+Allume ou coupe l'aperçu **sans toucher au stream ni à l'enregistrement**. Sans sortie active, allumer l'aperçu démarre le moteur seul, qui ne dessine alors qu'au rythme de l'aperçu. Si une sortie arrive avec d'autres réglages (définition, images/s), le moteur redémarre avec les nouveaux (`Exit::Restart`).
+
+### [APP-213] Boucle du moteur
+**Fichier** : `crates/lens-app/src/program.rs`
+À chaque tour : une image pour les sorties si elle est due (NV12, une copie par sortie), un aperçu réduit si l'aperçu est allumé et dû. L'aperçu studio suit l'interrupteur Aperçu ; le multiview garde son propre rythme. Le moteur s'arrête quand il n'y a plus ni sortie ni aperçu.
+
+### [APP-214] Encodage JPEG de l'aperçu
+**Fichier** : `crates/lens-app/src/program.rs`
+L'aperçu réduit est encodé en JPEG dans un fil à part ; s'il est encore occupé, l'image suivante est sautée au lieu de ralentir le moteur.
+
+### [APP-215] Bouton Aperçu
+**Fichier** : `crates/lens-app/src/output.rs`
+Avec la scène comme source vidéo, le bouton Aperçu pilote `[APP-212]` et reste utilisable pendant un stream ou un enregistrement. Les autres sources vidéo (mire, capture directe) gardent l'aperçu par FFmpeg.
+
+### [APP-216] Captures à la taille affichée
+**Fichier** : `crates/lens-app/src/program.rs`
+Une capture d'écran ou de fenêtre est demandée à FFmpeg à la taille où elle est vraiment affichée, par paliers de 25 % de la sortie (25, 50, 75 ou 100 %). Après un redimensionnement, le changement n'est appliqué qu'au bout de 1,5 s de stabilité, et l'ancienne image reste affichée pendant le redémarrage de la capture. Une source recadrée reste en pleine taille, car le recadrage est compté en pixels de la capture.
+```rust
+let f = (t.width.abs() / lens_core::CANVAS_W).max(t.height.abs() / lens_core::CANVAS_H);
+largest = largest.max(f);
+...
+((largest * 4.0).ceil() / 4.0).clamp(0.25, 1.0)
+```
 
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`

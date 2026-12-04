@@ -650,7 +650,7 @@ function fillSelect(id, items, selected) {
 function renderOutput(v) {
   if (!v) return;
   out.view = v;
-  setPreview(!!(v.previewing || v.streaming || v.recording));
+  setPreview(!!v.previewing);
   const s = v.settings;
   fillSelect("out-service", v.services.map((x) => [x.key, x.label]), s.service);
   const svc = v.services.find((x) => x.key === s.service);
@@ -787,6 +787,9 @@ function setPreview(active) {
   if (!active) {
     document.getElementById("program-img").hidden = true;
     document.getElementById("program-empty").hidden = false;
+    document.getElementById("program-empty").textContent = out.streaming || out.recording
+      ? "Aperçu en pause : le direct continue. Clique sur « Aperçu » pour le revoir."
+      : "Clique sur « Aperçu » pour voir ce que LENS envoie. Le couper ne coupe pas le direct.";
   }
 }
 
@@ -800,7 +803,7 @@ function onPreviewFrame(url) {
 }
 
 function onOutputStatus(s) {
-  setPreview(!!(s.previewing || s.streaming || s.recording));
+  setPreview(!!s.previewing);
   if (s.streaming !== out.streaming || s.recording !== out.recording) setLiveButtons(s.streaming, s.recording);
   const pill = document.getElementById("live-pill");
   pill.hidden = !(s.streaming || s.recording);
@@ -849,7 +852,6 @@ async function initOutput() {
   }
   const run = async (command, args) => renderOutput(await call(command, args));
   document.getElementById("preview-toggle").addEventListener("click", async () => {
-    if (out.streaming || out.recording) return;
     const v = await call("output_preview", { on: !preview.active });
     if (v) setPreview(v.previewing);
     renderOutput(v);

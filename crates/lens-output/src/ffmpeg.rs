@@ -111,6 +111,7 @@ pub struct EncodeSettings {
     pub preview_fps: u32,
     pub preview_width: u32,
     pub audio_url: Option<String>,
+    pub nv12: bool,
 }
 
 // [OUT-23]
@@ -174,7 +175,7 @@ pub fn build_args(s: &EncodeSettings, sink: &Sink, os: TargetOs) -> Vec<String> 
                     "-f",
                     "rawvideo",
                     "-pix_fmt",
-                    "rgba",
+                    if s.nv12 { "nv12" } else { "rgba" },
                     "-video_size",
                     &size,
                     "-framerate",
@@ -310,13 +311,34 @@ pub fn build_args(s: &EncodeSettings, sink: &Sink, os: TargetOs) -> Vec<String> 
         push(&mut a, &["-map", "0:v:0", "-map", "1:a:0"]);
     }
 
+    // [OUT-69]
+    let gpu_frames = s.nv12 && s.video == VideoSource::Scene;
     let scale = format!("scale={}:{}:flags=bicubic", s.width, s.height);
-    let filter = if s.encoder == Encoder::Vaapi {
-        format!("{scale},format=nv12,hwupload")
-    } else {
-        format!("{scale},format=yuv420p")
+    let filter = match (gpu_frames, s.encoder == Encoder::Vaapi) {
+        (true, true) => Some("format=nv12,hwupload".to_owned()),
+        (true, false) => None,
+        (false, true) => Some(format!("{scale},format=nv12,hwupload")),
+        (false, false) => Some(format!("{scale},format=yuv420p")),
     };
-    push(&mut a, &["-vf", &filter, "-r", &fps]);
+    if let Some(filter) = &filter {
+        push(&mut a, &["-vf", filter]);
+    }
+    push(&mut a, &["-r", &fps]);
+    if gpu_frames {
+        push(
+            &mut a,
+            &[
+                "-colorspace",
+                "bt709",
+                "-color_primaries",
+                "bt709",
+                "-color_trc",
+                "bt709",
+                "-color_range",
+                "tv",
+            ],
+        );
+    }
 
     let kbps = format!("{}k", s.video_kbps);
     let buf = kbps.clone();
@@ -441,6 +463,7 @@ pub struct FfmpegInfo {
     pub path: PathBuf,
     pub version: String,
     pub desktop_duplication: bool,
+    pub ddagrab_changes_only: bool,
 }
 
 // [OUT-47]
@@ -454,6 +477,21 @@ fn has_filter(path: &Path, name: &str) -> bool {
             String::from_utf8_lossy(&out.stdout)
                 .lines()
                 .any(|l| l.split_whitespace().nth(1) == Some(name))
+        })
+        .unwrap_or(false)
+}
+
+// [OUT-70]
+fn filter_has_option(path: &Path, filter: &str, option: &str) -> bool {
+    command(path)
+        .args(["-hide_banner", "-h", &format!("filter={filter}")])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map(|out| {
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .any(|l| l.split_whitespace().next() == Some(option))
         })
         .unwrap_or(false)
 }
@@ -510,10 +548,13 @@ pub fn locate_ffmpeg(configured: &str) -> Option<FfmpegInfo> {
             .take(40)
             .collect();
         let desktop_duplication = cfg!(windows) && has_filter(&path, "ddagrab");
+        let ddagrab_changes_only =
+            desktop_duplication && filter_has_option(&path, "ddagrab", "dup_frames");
         Some(FfmpegInfo {
             path,
             version,
             desktop_duplication,
+            ddagrab_changes_only,
         })
     })
 }
@@ -614,7 +655,28 @@ mod tests {
             preview_fps: 10,
             preview_width: 640,
             audio_url: None,
+            nv12: false,
         }
+    }
+
+    #[test]
+    fn images_nv12_du_moteur_sans_conversion() {
+        let mut s = settings();
+        s.video = VideoSource::Scene;
+        s.encoder = Encoder::Amf;
+        s.nv12 = true;
+        let args = build_args(&s, &Sink::Pipe, TargetOs::Windows).join(" ");
+        assert!(args.contains("-f rawvideo -pix_fmt nv12 -video_size 1280x720"));
+        assert!(!args.contains("-vf"));
+        assert!(args.contains("-colorspace bt709 -color_primaries bt709"));
+        s.encoder = Encoder::Vaapi;
+        let vaapi = build_args(&s, &Sink::Pipe, TargetOs::Linux).join(" ");
+        assert!(vaapi.contains("-vf format=nv12,hwupload"));
+        s.nv12 = false;
+        s.encoder = Encoder::X264;
+        let rgba = build_args(&s, &Sink::Pipe, TargetOs::Linux).join(" ");
+        assert!(rgba.contains("-pix_fmt rgba"));
+        assert!(rgba.contains("-vf scale=1280:720:flags=bicubic,format=yuv420p"));
     }
 
     #[test]

@@ -41,6 +41,24 @@ pub fn capture_format(spec: &CaptureSpec) -> FrameFormat {
     }
 }
 
+// [OUT-68]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScreenGrab {
+    Gdi,
+    Dda,
+    DdaChanges,
+}
+
+impl ScreenGrab {
+    pub fn detect(desktop_duplication: bool, only_changes: bool) -> Self {
+        match (desktop_duplication, only_changes) {
+            (false, _) => Self::Gdi,
+            (true, false) => Self::Dda,
+            (true, true) => Self::DdaChanges,
+        }
+    }
+}
+
 fn push(a: &mut Vec<String>, items: &[&str]) {
     a.extend(items.iter().map(|s| (*s).to_owned()));
 }
@@ -53,12 +71,13 @@ pub fn capture_args(
     height: u32,
     fps: u32,
     display: &str,
-    desktop_duplication: bool,
+    grab: ScreenGrab,
 ) -> Option<Vec<String>> {
     let mut a: Vec<String> = Vec::new();
     push(&mut a, &["-hide_banner", "-loglevel", "error", "-nostdin"]);
     let rate = fps.to_string();
     let mut pre = String::new();
+    let mut changes_only = false;
     match (spec, os) {
         (CaptureSpec::Screen { .. }, TargetOs::Linux) => {
             push(
@@ -75,8 +94,10 @@ pub fn capture_args(
                 ],
             );
         }
-        (CaptureSpec::Screen { monitor }, TargetOs::Windows) if desktop_duplication => {
-            let src = format!("ddagrab=output_idx={monitor}:framerate={fps}:draw_mouse=1");
+        (CaptureSpec::Screen { monitor }, TargetOs::Windows) if grab != ScreenGrab::Gdi => {
+            changes_only = grab == ScreenGrab::DdaChanges;
+            let dup = if changes_only { ":dup_frames=0" } else { "" };
+            let src = format!("ddagrab=output_idx={monitor}:framerate={fps}:draw_mouse=1{dup}");
             push(&mut a, &["-f", "lavfi", "-i", &src]);
             pre = "hwdownload,format=bgra,format=bgr0,".to_owned();
         }
@@ -145,11 +166,18 @@ pub fn capture_args(
             format!("fps={fps},scale={width}:{height}:flags=fast_bilinear,format=yuv420p"),
             "yuv420p",
         ),
+        _ if changes_only => (
+            format!("{pre}scale={width}:{height}:flags=bilinear,format=rgba"),
+            "rgba",
+        ),
         _ => (
             format!("{pre}fps={fps},scale={width}:{height}:flags=bilinear,format=rgba"),
             "rgba",
         ),
     };
+    if changes_only {
+        push(&mut a, &["-fps_mode", "passthrough"]);
+    }
     push(
         &mut a,
         &[
@@ -403,13 +431,28 @@ mod tests {
             360,
             30,
             "",
-            true,
+            ScreenGrab::Dda,
         )
         .unwrap()
         .join(" ");
-        assert!(screen.contains("ddagrab=output_idx=1:framerate=30"));
+        assert!(screen.contains("ddagrab=output_idx=1:framerate=30:draw_mouse=1 "));
         assert!(screen.contains("hwdownload,format=bgra,format=bgr0,fps=30,scale=640:360"));
         assert!(screen.ends_with("-f rawvideo -pix_fmt rgba pipe:1"));
+        let changes = capture_args(
+            &CaptureSpec::Screen { monitor: 0 },
+            TargetOs::Windows,
+            960,
+            540,
+            60,
+            "",
+            ScreenGrab::DdaChanges,
+        )
+        .unwrap()
+        .join(" ");
+        assert!(changes.contains("draw_mouse=1:dup_frames=0"));
+        assert!(changes.contains("format=bgr0,scale=960:540"));
+        assert!(!changes.contains("fps=60,"));
+        assert!(changes.contains("-fps_mode passthrough"));
         let cam = capture_args(
             &CaptureSpec::Webcam {
                 device: "/etc/passwd".into(),
@@ -419,7 +462,7 @@ mod tests {
             360,
             30,
             "",
-            false,
+            ScreenGrab::Gdi,
         );
         assert!(cam.is_none());
         let web = capture_args(
@@ -432,7 +475,7 @@ mod tests {
             360,
             30,
             "",
-            false,
+            ScreenGrab::Gdi,
         );
         assert!(web.is_none());
         let clip = std::env::temp_dir().join("lens-capture-test.mp4");
@@ -441,7 +484,7 @@ mod tests {
             path: clip.to_string_lossy().into_owned(),
             looped: true,
         };
-        let args = capture_args(&media, TargetOs::Linux, 1281, 721, 60, "", false)
+        let args = capture_args(&media, TargetOs::Linux, 1281, 721, 60, "", ScreenGrab::Gdi)
             .unwrap()
             .join(" ");
         assert!(args.contains("-hwaccel auto -re -stream_loop -1"));
@@ -460,7 +503,7 @@ mod tests {
             360,
             30,
             "",
-            false,
+            ScreenGrab::Gdi,
         )
         .unwrap()
         .join(" ");

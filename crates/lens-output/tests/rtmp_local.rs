@@ -27,6 +27,7 @@ fn settings() -> EncodeSettings {
         preview_fps: 10,
         preview_width: 640,
         audio_url: None,
+        nv12: false,
     }
 }
 

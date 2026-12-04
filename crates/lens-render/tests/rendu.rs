@@ -4,7 +4,7 @@ use lens_core::{
     BlendMode, Filter, FilterKind, ScaleFilter, Scene, SceneCollection, SceneItem, Source,
     SourceKind, Transform,
 };
-use lens_render::{Canvas, Compositor, RenderError, Transition, color_image};
+use lens_render::{Canvas, Compositor, ProgramView, RenderError, Transition, color_image};
 
 fn compositor() -> Option<Compositor> {
     match Compositor::new(Canvas {
@@ -313,4 +313,63 @@ fn filtres_de_scene_et_scene_imbriquee() {
     let frame = c.render(&alone, 2, 0.0).unwrap();
     let p = px(&frame.rgba, 64, 32, 16);
     assert!(p[0] > 110 && p[0] < 145, "{p:?}");
+}
+
+#[test]
+fn sortie_nv12_et_apercu_reduit() {
+    let Some(mut c) = compositor() else { return };
+    let (w, h, red) = color_image("#ff0000").unwrap();
+    let (_, _, white) = color_image("#ffffff").unwrap();
+    c.upload(1, w, h, &red).unwrap();
+    c.upload(2, w, h, &white).unwrap();
+    let left = Transform {
+        x: 0.0,
+        y: 0.0,
+        width: 960.0,
+        height: 1080.0,
+        ..Transform::default()
+    };
+    let right = Transform { x: 960.0, ..left };
+    let scene = Scene {
+        id: 1,
+        name: "A".into(),
+        items: vec![
+            item(10, 1, left, BlendMode::Normal),
+            item(11, 2, right, BlendMode::Normal),
+        ],
+        filters: vec![],
+        groups: vec![],
+    };
+    let all = coll(
+        vec![scene],
+        vec![source(1, "#ff0000", vec![]), source(2, "#ffffff", vec![])],
+    );
+    let (nv12, small) = c
+        .program(&all, ProgramView::Scene(1), 0.0, true, Some((16, 8)))
+        .unwrap();
+    let nv12 = nv12.unwrap();
+    assert_eq!((nv12.width, nv12.height), (64, 32));
+    assert_eq!(nv12.data.len(), 64 * 32 * 3 / 2);
+    let near = |a: u8, b: u8| a.abs_diff(b) <= 2;
+    let y_red = nv12.data[(16 * 64 + 10) as usize];
+    let y_white = nv12.data[(16 * 64 + 50) as usize];
+    assert!(near(y_red, 63), "{y_red}");
+    assert!(near(y_white, 235), "{y_white}");
+    let uv = (64 * 32) as usize;
+    let at = |x: usize, y: usize| uv + y * 64 + x * 2;
+    let (u_red, v_red) = (nv12.data[at(5, 8)], nv12.data[at(5, 8) + 1]);
+    let (u_white, v_white) = (nv12.data[at(25, 8)], nv12.data[at(25, 8) + 1]);
+    assert!(near(u_red, 102) && near(v_red, 240), "{u_red} {v_red}");
+    assert!(
+        near(u_white, 128) && near(v_white, 128),
+        "{u_white} {v_white}"
+    );
+    let small = small.unwrap();
+    assert_eq!((small.width, small.height), (16, 8));
+    assert_eq!(&px(&small.rgba, 16, 2, 4)[..3], &[255, 0, 0]);
+    assert_eq!(&px(&small.rgba, 16, 13, 4)[..3], &[255, 255, 255]);
+    let (none, only) = c
+        .program(&all, ProgramView::Scene(1), 0.0, false, None)
+        .unwrap();
+    assert!(none.is_none() && only.is_none());
 }

@@ -142,7 +142,11 @@ impl OutputJob {
         settings: &EncodeSettings,
         sink: &Sink,
     ) -> Result<(Child, Arc<Shared>, Servers), OutputError> {
-        let preview = PreviewServer::start().ok();
+        let preview = if settings.video == crate::ffmpeg::VideoSource::Scene {
+            None
+        } else {
+            PreviewServer::start().ok()
+        };
         let audio = audio_feed(settings, sink);
         let mut settings = settings.clone();
         settings.preview = preview.as_ref().map(|p| p.url().to_owned());

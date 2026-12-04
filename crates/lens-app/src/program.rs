@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -11,7 +11,7 @@ use lens_output::{
     CaptureFeed, CaptureSpec, FrameFormat, FrameSink, TargetOs, capture_args, capture_format,
 };
 use lens_render::{
-    Canvas, Canvas2D, Compositor, Transition, color_image, decode_image, input_look,
+    Canvas, Canvas2D, Compositor, ProgramView, Transition, color_image, decode_image, input_look,
     parse_hex_color, render_chat, render_gamebar, render_input, render_notice, render_text,
 };
 use tauri::{AppHandle, Emitter, Manager};
@@ -33,6 +33,7 @@ pub struct ProgramSettings {
     pub fps: u32,
     pub ffmpeg: PathBuf,
     pub desktop_duplication: bool,
+    pub ddagrab_changes_only: bool,
     pub display: String,
 }
 
@@ -42,6 +43,37 @@ pub struct Program {
     sinks: Arc<Mutex<Vec<FrameSink>>>,
     running: Arc<AtomicBool>,
     shots: Arc<Mutex<Vec<Shot>>>,
+    wanted: Arc<Mutex<Option<ProgramSettings>>>,
+    preview: Arc<PreviewFlags>,
+}
+
+// [APP-211]
+#[derive(Default)]
+pub struct PreviewFlags {
+    on: AtomicBool,
+    fps: AtomicU32,
+    width: AtomicU32,
+}
+
+impl PreviewFlags {
+    fn interval(&self) -> Duration {
+        Duration::from_secs_f64(1.0 / f64::from(self.fps.load(Ordering::Relaxed).clamp(1, 60)))
+    }
+
+    fn size(&self, canvas: (u32, u32)) -> (u32, u32) {
+        let w = self
+            .width
+            .load(Ordering::Relaxed)
+            .clamp(320, 1280)
+            .min(canvas.0);
+        let h = (u64::from(w) * u64::from(canvas.1) / u64::from(canvas.0.max(1))) as u32;
+        (w & !1, (h & !1).max(2))
+    }
+}
+
+enum Exit {
+    Stop,
+    Restart,
 }
 
 // [APP-202]
@@ -87,29 +119,87 @@ impl Program {
             sinks.retain(FrameSink::is_open);
             sinks.push(sink);
         }
+        self.start(app, settings);
+    }
+
+    pub fn previewing(&self) -> bool {
+        self.preview.on.load(Ordering::SeqCst)
+    }
+
+    // [APP-212]
+    pub fn set_preview(
+        &mut self,
+        app: &AppHandle,
+        on: bool,
+        (fps, width): (u32, u32),
+        settings: ProgramSettings,
+    ) {
+        self.preview.fps.store(fps, Ordering::Relaxed);
+        self.preview.width.store(width, Ordering::Relaxed);
+        self.preview.on.store(on, Ordering::SeqCst);
+        if on {
+            let streaming = self
+                .sinks
+                .lock()
+                .map(|l| l.iter().any(FrameSink::is_open))
+                .unwrap_or(false);
+            if !streaming {
+                self.start(app, settings);
+            }
+        }
+    }
+
+    fn start(&mut self, app: &AppHandle, settings: ProgramSettings) {
+        if let Ok(mut wanted) = self.wanted.lock() {
+            *wanted = Some(settings);
+        }
         if self.running.swap(true, Ordering::SeqCst) {
             return;
         }
         let sinks = self.sinks.clone();
         let running = self.running.clone();
         let shots = self.shots.clone();
+        let wanted = self.wanted.clone();
+        let preview = self.preview.clone();
         let app = app.clone();
         let spawned = thread::Builder::new()
             .name("lens-program".to_owned())
             .spawn(move || {
-                if let Err(message) = run(&app, &sinks, &settings, &shots) {
-                    let _ = app.emit(ERROR_CHANNEL, message);
-                    if let Ok(list) = sinks.lock() {
-                        for s in list.iter() {
-                            s.close();
+                loop {
+                    let result = loop {
+                        let Some(settings) = wanted.lock().ok().and_then(|w| w.clone()) else {
+                            break Ok(());
+                        };
+                        match run(&app, &sinks, &settings, &shots, (&wanted, &preview)) {
+                            Ok(Exit::Restart) => continue,
+                            Ok(Exit::Stop) => break Ok(()),
+                            Err(e) => break Err(e),
+                        }
+                    };
+                    let failed = result.is_err();
+                    if let Err(message) = result {
+                        let _ = app.emit(ERROR_CHANNEL, message);
+                        preview.on.store(false, Ordering::SeqCst);
+                        if let Ok(list) = sinks.lock() {
+                            for s in list.iter() {
+                                s.close();
+                            }
                         }
                     }
-                }
-                let _ = app.emit("lens://input-listening", false);
-                running.store(false, Ordering::SeqCst);
-                if let Ok(mut list) = shots.lock() {
-                    for shot in list.drain(..) {
-                        let _ = shot.reply.send(Err("le moteur s'est arrêté".to_owned()));
+                    let _ = app.emit("lens://input-listening", false);
+                    if let Ok(mut list) = shots.lock() {
+                        for shot in list.drain(..) {
+                            let _ = shot.reply.send(Err("le moteur s'est arrêté".to_owned()));
+                        }
+                    }
+                    running.store(false, Ordering::SeqCst);
+                    let busy = preview.on.load(Ordering::SeqCst)
+                        || sinks
+                            .lock()
+                            .map(|l| l.iter().any(FrameSink::is_open))
+                            .unwrap_or(false);
+                    if failed || !busy || running.swap(true, Ordering::SeqCst) {
+                        break;
                     }
                 }
             });
@@ -130,6 +220,34 @@ struct Loaded {
     key: String,
     feed: Feed,
     last_count: u64,
+    fraction: f32,
+    pending: Option<(f32, Instant)>,
+}
+
+// [APP-216]
+const RESIZE_AFTER: Duration = Duration::from_millis(1500);
+
+fn sized_capture(kind: &SourceKind) -> bool {
+    matches!(kind, SourceKind::Screen { .. } | SourceKind::Window { .. })
+}
+
+fn capture_fraction(items: &[lens_core::SceneItem], source: u32) -> f32 {
+    let mut largest: f32 = 0.0;
+    for item in items.iter().filter(|i| i.source == source) {
+        let t = &item.transform;
+        if t.crop_left != 0.0 || t.crop_top != 0.0 || t.crop_right != 0.0 || t.crop_bottom != 0.0 {
+            return 1.0;
+        }
+        let f = (t.width.abs() / lens_core::CANVAS_W).max(t.height.abs() / lens_core::CANVAS_H);
+        largest = largest.max(f);
+    }
+    ((largest * 4.0).ceil() / 4.0).clamp(0.25, 1.0)
+}
+
+fn scaled(settings: &ProgramSettings, fraction: f32) -> (u32, u32) {
+    let w = ((settings.width as f32 * fraction).round() as u32).max(2) & !1;
+    let h = ((settings.height as f32 * fraction).round() as u32).max(2) & !1;
+    (w, h)
 }
 
 fn scenes(app: &AppHandle) -> Option<SceneCollection> {
@@ -174,7 +292,12 @@ fn placeholder(comp: &mut Compositor, src: &Source, detail: &str) {
 }
 
 // [APP-150]
-fn load_source(comp: &mut Compositor, src: &Source, settings: &ProgramSettings) -> Feed {
+fn load_source(
+    comp: &mut Compositor,
+    src: &Source,
+    settings: &ProgramSettings,
+    fraction: f32,
+) -> Feed {
     match &src.kind {
         SourceKind::Color { color, .. } => {
             if let Some((w, h, px)) = color_image(color) {
@@ -220,7 +343,11 @@ fn load_source(comp: &mut Compositor, src: &Source, settings: &ProgramSettings) 
             {
                 *device = first.id;
             }
-            let (w, h) = (settings.width, settings.height);
+            let (w, h) = if sized_capture(&src.kind) {
+                scaled(settings, fraction)
+            } else {
+                (settings.width, settings.height)
+            };
             let Some(args) = capture_args(
                 &spec,
                 TargetOs::current(),
@@ -228,7 +355,10 @@ fn load_source(comp: &mut Compositor, src: &Source, settings: &ProgramSettings) 
                 h,
                 settings.fps,
                 &settings.display,
-                settings.desktop_duplication,
+                lens_output::ScreenGrab::detect(
+                    settings.desktop_duplication,
+                    settings.ddagrab_changes_only,
+                ),
             ) else {
                 placeholder(
                     comp,
@@ -393,6 +523,7 @@ fn module_label(module: &str) -> &'static str {
 }
 
 const STUDIO_CHANNEL: &str = "lens://studio-preview";
+const PREVIEW_CHANNEL: &str = "lens://preview";
 const STUDIO_EVERY: Duration = Duration::from_millis(66);
 const MULTIVIEW_CHANNEL: &str = "lens://multiview";
 const MULTIVIEW_EVERY: Duration = Duration::from_millis(80);
@@ -431,6 +562,21 @@ fn encode_jpeg(frame: &lens_render::Frame) -> Option<String> {
         )
         .ok()?;
     Some(crate::base64::encode(&out))
+}
+
+// [APP-214]
+fn spawn_jpeg(app: AppHandle) -> mpsc::SyncSender<lens_render::Frame> {
+    let (tx, rx) = mpsc::sync_channel::<lens_render::Frame>(1);
+    let _ = thread::Builder::new()
+        .name("lens-preview-jpeg".to_owned())
+        .spawn(move || {
+            while let Ok(frame) = rx.recv() {
+                if let Some(b64) = encode_jpeg(&frame) {
+                    let _ = app.emit(PREVIEW_CHANNEL, format!("data:image/jpeg;base64,{b64}"));
+                }
+            }
+        });
+    tx
 }
 
 // [APP-203]
@@ -497,7 +643,8 @@ fn run(
     sinks: &Mutex<Vec<FrameSink>>,
     settings: &ProgramSettings,
     shots: &Mutex<Vec<Shot>>,
-) -> Result<(), String> {
+    (wanted, preview): (&Mutex<Option<ProgramSettings>>, &PreviewFlags),
+) -> Result<Exit, String> {
     let mut comp = Compositor::new(Canvas {
         width: settings.width,
         height: settings.height,
@@ -517,17 +664,24 @@ fn run(
     let mut studio_was_on = false;
     let mut last_multi = Instant::now();
     let mut multi_next: usize = 0;
+    let nv12 = settings.width.is_multiple_of(2) && settings.height.is_multiple_of(2);
+    let jpeg = spawn_jpeg(app.clone());
+    let mut last_preview: Option<Instant> = None;
 
     loop {
+        if wanted.lock().ok().and_then(|w| w.clone()).as_ref() != Some(settings) {
+            return Ok(Exit::Restart);
+        }
         let open: Vec<FrameSink> = match sinks.lock() {
             Ok(mut list) => {
                 list.retain(FrameSink::is_open);
                 list.clone()
             }
-            Err(_) => return Ok(()),
+            Err(_) => return Ok(Exit::Stop),
         };
-        if open.is_empty() {
-            return Ok(());
+        let previewing = preview.on.load(Ordering::SeqCst);
+        if open.is_empty() && !previewing {
+            return Ok(Exit::Stop);
         }
         if last_reload.elapsed() >= RELOAD_EVERY {
             if let Some(c) = scenes(app) {
@@ -580,12 +734,29 @@ fn run(
         }
         let wanted: Vec<u32> = items.iter().map(|i| i.source).collect();
         loaded.retain(|id, l| {
-            wanted.contains(id)
-                && collection
-                    .source(*id)
-                    .is_some_and(|s| source_key(s) == l.key)
+            let Some(src) = collection.source(*id) else {
+                return false;
+            };
+            if !wanted.contains(id) || source_key(src) != l.key {
+                return false;
+            }
+            if !sized_capture(&src.kind) {
+                return true;
+            }
+            let want = capture_fraction(&items, *id);
+            if want == l.fraction {
+                l.pending = None;
+                return true;
+            }
+            match l.pending {
+                Some((f, since)) if f == want => since.elapsed() < RESIZE_AFTER,
+                _ => {
+                    l.pending = Some((want, Instant::now()));
+                    true
+                }
+            }
         });
-        comp.retain(&loaded.keys().copied().collect::<Vec<_>>());
+        comp.retain(&wanted);
         for id in &wanted {
             if loaded.contains_key(id) {
                 continue;
@@ -593,13 +764,16 @@ fn run(
             let Some(src) = collection.source(*id) else {
                 continue;
             };
-            let feed = load_source(&mut comp, src, settings);
+            let fraction = capture_fraction(&items, *id);
+            let feed = load_source(&mut comp, src, settings, fraction);
             loaded.insert(
                 *id,
                 Loaded {
                     key: source_key(src),
                     feed,
                     last_count: 0,
+                    fraction,
+                    pending: None,
                 },
             );
         }
@@ -656,24 +830,63 @@ fn run(
         }
         drawn.retain(|id, _| loaded.contains_key(id));
 
+        // [APP-213]
         let elapsed = started.elapsed();
         let due = (elapsed.as_secs_f64() * f64::from(settings.fps)) as u64 + 1;
-        if sent < due {
-            let frame = match &fade {
-                Some(f) => comp.render_transition(
+        if open.is_empty() {
+            sent = due;
+        }
+        let sink_due = sent < due;
+        let preview_due =
+            previewing && last_preview.is_none_or(|t| t.elapsed() >= preview.interval());
+        if sink_due || preview_due {
+            let view = match &fade {
+                Some(f) => ProgramView::Transition {
+                    from: f.from,
+                    to: f.to,
+                    kind: f.kind,
+                    progress: f.start.elapsed().as_secs_f32() / f.duration.as_secs_f32().max(0.001),
+                },
+                None => ProgramView::Scene(root),
+            };
+            let small = preview_due.then(|| preview.size((settings.width, settings.height)));
+            let (planar, thumb) = comp
+                .program(
                     &collection,
-                    f.from,
-                    f.to,
-                    f.kind,
-                    f.start.elapsed().as_secs_f32() / f.duration.as_secs_f32().max(0.001),
+                    view,
                     elapsed.as_secs_f32(),
-                ),
-                None => comp.render(&collection, root, elapsed.as_secs_f32()),
+                    sink_due && nv12,
+                    small,
+                )
+                .map_err(|e| e.to_string())?;
+            if preview_due {
+                last_preview = Some(Instant::now());
+                if let Some(frame) = thumb {
+                    let _ = jpeg.try_send(frame);
+                }
             }
-            .map_err(|e| e.to_string())?;
+            let data = match planar {
+                Some(p) => Some(p.data),
+                None if sink_due => Some(
+                    match &fade {
+                        Some(f) => comp.render_transition(
+                            &collection,
+                            f.from,
+                            f.to,
+                            f.kind,
+                            f.start.elapsed().as_secs_f32() / f.duration.as_secs_f32().max(0.001),
+                            elapsed.as_secs_f32(),
+                        ),
+                        None => comp.render(&collection, root, elapsed.as_secs_f32()),
+                    }
+                    .map_err(|e| e.to_string())?
+                    .rgba,
+                ),
+                None => None,
+            };
             // [APP-190]
             match studio_scene {
-                Some(scene) if last_studio.elapsed() >= STUDIO_EVERY => {
+                Some(scene) if previewing && last_studio.elapsed() >= STUDIO_EVERY => {
                     last_studio = Instant::now();
                     studio_was_on = true;
                     if let Ok(small) =
@@ -683,7 +896,8 @@ fn run(
                         let _ = app.emit(STUDIO_CHANNEL, jpeg);
                     }
                 }
-                None if studio_was_on => {
+                Some(_) if previewing => {}
+                _ if studio_was_on => {
                     studio_was_on = false;
                     let _ = app.emit(STUDIO_CHANNEL, String::new());
                 }
@@ -702,18 +916,89 @@ fn run(
                 }
             }
             take_shots(&mut comp, &collection, shots, elapsed.as_secs_f32());
-            let copies = (due - sent).min(u64::from(settings.fps.max(1)) * u64::from(MAX_CATCH_UP));
-            for _ in 0..copies {
-                for s in &open {
-                    s.write(&frame.rgba);
+            if let Some(data) = data {
+                let copies =
+                    (due - sent).min(u64::from(settings.fps.max(1)) * u64::from(MAX_CATCH_UP));
+                for _ in 0..copies {
+                    for s in &open {
+                        s.write(&data);
+                    }
                 }
+                sent += copies;
             }
-            sent += copies;
         }
-        let next = frame_time.mul_f64((sent) as f64);
         let now = started.elapsed();
-        if next > now {
-            thread::sleep((next - now).min(frame_time));
+        let mut wait = frame_time;
+        if !open.is_empty() {
+            wait = frame_time.mul_f64(sent as f64).saturating_sub(now);
         }
+        if previewing {
+            let left = last_preview
+                .map(|t| preview.interval().saturating_sub(t.elapsed()))
+                .unwrap_or_default();
+            wait = wait.min(left);
+        }
+        if !wait.is_zero() {
+            thread::sleep(wait.min(frame_time));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(source: u32, width: f32, height: f32) -> lens_core::SceneItem {
+        lens_core::SceneItem {
+            id: source * 10,
+            source,
+            visible: true,
+            locked: false,
+            transform: lens_core::Transform {
+                width,
+                height,
+                ..lens_core::Transform::default()
+            },
+            blend: lens_core::BlendMode::Normal,
+            scale_filter: lens_core::ScaleFilter::Auto,
+            group: None,
+        }
+    }
+
+    #[test]
+    fn capture_a_la_taille_affichee() {
+        let items = vec![
+            item(1, 960.0, 540.0),
+            item(2, 400.0, 200.0),
+            item(1, 500.0, 900.0),
+        ];
+        assert_eq!(capture_fraction(&items, 1), 1.0);
+        assert_eq!(capture_fraction(&items[..1], 1), 0.5);
+        assert_eq!(capture_fraction(&items, 2), 0.25);
+        let mut cropped = item(3, 100.0, 100.0);
+        cropped.transform.crop_left = 10.0;
+        assert_eq!(capture_fraction(&[cropped], 3), 1.0);
+        let settings = ProgramSettings {
+            width: 1920,
+            height: 1080,
+            fps: 60,
+            ffmpeg: PathBuf::new(),
+            desktop_duplication: true,
+            ddagrab_changes_only: true,
+            display: String::new(),
+        };
+        assert_eq!(scaled(&settings, 0.25), (480, 270));
+        assert_eq!(scaled(&settings, 0.75), (1440, 810));
+    }
+
+    #[test]
+    fn taille_de_l_apercu() {
+        let flags = PreviewFlags::default();
+        flags.width.store(960, Ordering::Relaxed);
+        assert_eq!(flags.size((1920, 1080)), (960, 540));
+        flags.width.store(5000, Ordering::Relaxed);
+        assert_eq!(flags.size((1280, 720)), (1280, 720));
+        flags.fps.store(0, Ordering::Relaxed);
+        assert_eq!(flags.interval(), Duration::from_secs(1));
     }
 }
