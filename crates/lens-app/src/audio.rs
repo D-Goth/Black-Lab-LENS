@@ -348,7 +348,7 @@ pub fn spawn_meter(app: AppHandle) {
 }
 
 // [APP-55]
-fn view(app: &AppHandle) -> Result<AudioView, String> {
+pub(crate) fn view(app: &AppHandle) -> Result<AudioView, String> {
     let shared = app.state::<AppShared>();
     let state = shared
         .lock()
@@ -422,7 +422,7 @@ fn view(app: &AppHandle) -> Result<AudioView, String> {
     })
 }
 
-fn update(
+pub(crate) fn update(
     app: &AppHandle,
     id: &str,
     change: impl FnOnce(&mut lens_audio::ChannelStrip) -> Result<(), String>,
@@ -432,7 +432,9 @@ fn update(
         .map_err(|_| "état interne indisponible".to_owned())?
         .update_strip(id, change)?;
     refresh_routing(app);
-    view(app)
+    let audio = view(app)?;
+    crate::aura::audio_changed(app, &audio);
+    Ok(audio)
 }
 
 // [APP-56]
@@ -521,7 +523,9 @@ pub fn audio_add_input(
         .map_err(|_| "état interne indisponible".to_owned())?
         .add_audio_input(&name)?;
     sync(&app);
-    view(&app)
+    let audio = view(&app)?;
+    crate::aura::audio_changed(&app, &audio);
+    Ok(audio)
 }
 
 // [APP-180]
@@ -567,7 +571,9 @@ pub fn audio_add_system(
         .map_err(|_| "état interne indisponible".to_owned())?
         .add_audio_input(&id)?;
     sync(&app);
-    view(&app)
+    let audio = view(&app)?;
+    crate::aura::audio_changed(&app, &audio);
+    Ok(audio)
 }
 
 // [APP-179]
@@ -607,5 +613,7 @@ pub fn audio_remove_input(
         .map_err(|_| "état interne indisponible".to_owned())?
         .remove_audio_input(&id)?;
     sync(&app);
-    view(&app)
+    let audio = view(&app)?;
+    crate::aura::audio_changed(&app, &audio);
+    Ok(audio)
 }

@@ -429,3 +429,4 @@ details.panel > summary h2 { margin: 0; }
 .toast.gone { opacity: 0; }
 .glass-options { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
 .glass-options.disabled { opacity: 0.5; }
+.pill.on { background: rgba(80, 200, 140, 0.14); color: #7fe0ad; }

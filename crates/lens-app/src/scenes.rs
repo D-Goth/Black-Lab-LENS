@@ -132,16 +132,23 @@ pub fn scenes_state(shared: Shared<'_>) -> Result<SceneCollection, String> {
 
 // [APP-134]
 #[tauri::command]
-pub fn scenes_apply(
-    app: AppHandle,
-    shared: Shared<'_>,
-    op: SceneOp,
-) -> Result<SceneCollection, String> {
-    let collection = shared
-        .lock()
-        .map_err(|_| "état interne indisponible".to_owned())?
-        .apply_scene_op(op)?;
+pub fn scenes_apply(app: AppHandle, op: SceneOp) -> Result<SceneCollection, String> {
+    apply(&app, op)
+}
+
+// [APP-226]
+pub fn apply(app: &AppHandle, op: SceneOp) -> Result<SceneCollection, String> {
+    let (before, collection) = {
+        let state = app.state::<std::sync::Mutex<AppState>>();
+        let mut s = state
+            .lock()
+            .map_err(|_| "état interne indisponible".to_owned())?;
+        let before = s.scenes();
+        let after = s.apply_scene_op(op)?;
+        (before, after)
+    };
     let _ = app.emit("lens://scenes-changed", &collection);
+    crate::aura::scenes_changed(app, &before, &collection);
     Ok(collection)
 }
 
@@ -206,18 +213,24 @@ pub async fn scene_screenshot(app: AppHandle, scene: Option<u32>) -> Result<Stri
         let output = crate::output::config(&app)?;
         let dir = crate::output::output_dir(&app, &output)?;
         let path = dir.join(format!("LENS {name} {}.png", crate::output::utc_stamp()));
-        let rx = app
-            .state::<crate::program::SharedProgram>()
-            .lock()
-            .map_err(|_| "moteur indisponible".to_owned())?
-            .request_shot(id, path)?;
-        let saved = rx
-            .recv_timeout(std::time::Duration::from_secs(10))
-            .map_err(|_| "la capture n'a pas abouti".to_owned())??;
-        Ok(saved.display().to_string())
+        shoot(&app, id, path).map(|p| p.display().to_string())
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+pub fn shoot(
+    app: &AppHandle,
+    scene: u32,
+    path: std::path::PathBuf,
+) -> Result<std::path::PathBuf, String> {
+    let rx = app
+        .state::<crate::program::SharedProgram>()
+        .lock()
+        .map_err(|_| "moteur indisponible".to_owned())?
+        .request_shot(scene, path)?;
+    rx.recv_timeout(std::time::Duration::from_secs(10))
+        .map_err(|_| "la capture n'a pas abouti".to_owned())?
 }
 
 fn file_safe(name: &str) -> String {

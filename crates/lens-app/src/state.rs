@@ -301,6 +301,15 @@ impl AppState {
     }
 
     // [APP-65]
+    pub fn aura_config(&self) -> lens_core::AuraConfig {
+        self.config.aura
+    }
+
+    pub fn set_aura_config(&mut self, aura: lens_core::AuraConfig) -> Result<(), String> {
+        self.config.aura = aura.normalized();
+        self.save()
+    }
+
     pub fn output_config(&self) -> OutputConfig {
         self.config.output.clone().normalized()
     }

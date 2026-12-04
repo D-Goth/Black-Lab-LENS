@@ -25,7 +25,7 @@ Logiciel de production et de diffusion en direct, alternative à OBS, écrit ent
 | `lens-platforms` | Comptes Twitch, YouTube, Kick ; chat, statistiques, événements |
 | `lens-input` | Lecture de l'état clavier, souris, manettes (Input Display) |
 | `lens-modules` | Contrat des modules, catalogue, chargement à chaud |
-| `lens-aura` | Liaison avec BLAST Broadcaster |
+| `lens-aura` | Serveur Aura compatible obs-websocket 5 (BLAST, Streamer.bot…), voir `docs/AURA.md` |
 | `lens-app` | Application (Tauri) |
 
 ## Compiler et lancer

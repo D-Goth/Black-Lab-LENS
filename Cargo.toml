@@ -41,6 +41,7 @@ lens-audio = { path = "crates/lens-audio" }
 lens-output = { path = "crates/lens-output" }
 lens-render = { path = "crates/lens-render" }
 lens-input = { path = "crates/lens-input" }
+lens-aura = { path = "crates/lens-aura" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

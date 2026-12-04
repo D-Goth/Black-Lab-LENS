@@ -21,6 +21,7 @@ semver.workspace = true
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 lens-audio.workspace = true
+lens-aura.workspace = true
 lens-core.workspace = true
 lens-modules.workspace = true
 lens-output.workspace = true

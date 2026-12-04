@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audio;
+mod aura;
 mod base64;
 mod catalog;
 mod commands;
@@ -45,6 +46,9 @@ fn main() -> anyhow::Result<()> {
             app.manage(Mutex::new(program::Program::default()));
             app.manage(projector::Views::default());
             app.manage(sysmon::LastLoad::default());
+            app.manage(aura::Shared::default());
+            let aura_app = app.handle().clone();
+            std::thread::spawn(move || aura::sync(&aura_app));
             output::spawn_monitor(app.handle().clone());
             output::spawn_preview(app.handle().clone());
 
@@ -60,6 +64,11 @@ fn main() -> anyhow::Result<()> {
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
             commands::set_module_loaded,
+            aura::aura_state,
+            aura::aura_save,
+            aura::aura_set_password,
+            aura::aura_clear_password,
+            aura::aura_generate_password,
             commands::set_glass,
             commands::set_appearance,
             commands::pick_wallpaper,
