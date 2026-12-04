@@ -134,6 +134,64 @@ function initAppearance() {
   });
 }
 
+// [APP-236]
+let auraView = null;
+
+function renderAura(v) {
+  if (!v) return;
+  auraView = v;
+  document.getElementById("aura-enabled").checked = v.enabled;
+  const port = document.getElementById("aura-port");
+  if (document.activeElement !== port) port.value = String(v.port);
+  document.getElementById("aura-lan").checked = v.lan;
+  document.getElementById("aura-password-clear").hidden = !v.password;
+  const where = v.lan ? "l'adresse IP de ce PC" : "127.0.0.1";
+  let hint;
+  if (!v.loaded) hint = "Le module Aura Link est déchargé (Catalogue) : le serveur reste arrêté.";
+  else if (!v.enabled) hint = "Serveur arrêté.";
+  else if (v.running) hint = `En écoute sur ${v.address}. Dans BLAST : hôte ${where}, port ${v.port}${v.password ? ", avec le mot de passe" : ", sans mot de passe"}. ${v.clients} client(s) connecté(s).`;
+  else hint = "Serveur arrêté.";
+  document.getElementById("aura-hint").textContent = `${v.password ? "Mot de passe enregistré. " : "Pas de mot de passe. "}${hint}`;
+  const error = document.getElementById("aura-error");
+  error.hidden = !v.error;
+  error.textContent = v.error || "";
+  const pill = document.getElementById("aura-status");
+  pill.classList.toggle("on", v.running && v.clients > 0);
+  if (!v.loaded || !v.enabled) pill.textContent = "Aura · arrêté";
+  else if (!v.running) pill.textContent = "Aura · erreur";
+  else if (v.clients === 0) pill.textContent = "Aura · en attente";
+  else pill.textContent = `Aura · ${v.clients} connecté${v.clients > 1 ? "s" : ""}`;
+}
+
+async function saveAura() {
+  const port = Number(document.getElementById("aura-port").value);
+  renderAura(await call("aura_save", {
+    enabled: document.getElementById("aura-enabled").checked,
+    port: Number.isInteger(port) ? port : 4455,
+    lan: document.getElementById("aura-lan").checked,
+  }));
+}
+
+function initAura() {
+  for (const id of ["aura-enabled", "aura-lan", "aura-port"]) {
+    document.getElementById(id).addEventListener("change", saveAura);
+  }
+  const field = document.getElementById("aura-password");
+  document.getElementById("aura-generate").addEventListener("click", async () => {
+    const p = await call("aura_generate_password");
+    if (p) { field.type = "text"; field.value = p; field.select(); }
+  });
+  document.getElementById("aura-password-save").addEventListener("click", async () => {
+    const v = await call("aura_set_password", { password: field.value });
+    if (v) { field.value = ""; field.type = "password"; renderAura(v); }
+  });
+  document.getElementById("aura-password-clear").addEventListener("click", async () => {
+    renderAura(await call("aura_clear_password"));
+  });
+  window.__TAURI__.event.listen("lens://aura", (e) => renderAura(e.payload));
+  call("aura_state").then(renderAura);
+}
+
 function moduleLoaded(id) {
   return !!(ui.state && ui.state.modules.some((m) => m.id === id && m.loaded));
 }
@@ -1018,6 +1076,7 @@ async function main() {
   });
 
   initAppearance();
+  initAura();
   call("set_utc_offset", { minutes: -new Date().getTimezoneOffset() });
   renderStudioDemo();
   initPlatforms();

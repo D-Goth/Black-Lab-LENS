@@ -149,19 +149,19 @@ pub struct OutputView {
 // [APP-70]
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct OutputStatus {
-    streaming: bool,
-    connected: bool,
-    recording: bool,
-    previewing: bool,
-    uptime_s: u64,
-    record_uptime_s: u64,
-    fps: f32,
-    net_kbps: f32,
-    cong_pct: f32,
-    drop_pct: f32,
-    enc_pct: f32,
-    targets: Vec<TargetStatus>,
-    error: Option<String>,
+    pub(crate) streaming: bool,
+    pub(crate) connected: bool,
+    pub(crate) recording: bool,
+    pub(crate) previewing: bool,
+    pub(crate) uptime_s: u64,
+    pub(crate) record_uptime_s: u64,
+    pub(crate) fps: f32,
+    pub(crate) net_kbps: f32,
+    pub(crate) cong_pct: f32,
+    pub(crate) drop_pct: f32,
+    pub(crate) enc_pct: f32,
+    pub(crate) targets: Vec<TargetStatus>,
+    pub(crate) error: Option<String>,
 }
 
 // [APP-110]
@@ -453,6 +453,7 @@ pub fn spawn_monitor(app: AppHandle) {
                     status.previewing |= engine_preview;
                     (status, changed)
                 };
+                crate::aura::outputs_changed(&app, &status);
                 let _ = app.emit(STATUS_CHANNEL, status);
                 if changed {
                     notify(&app);

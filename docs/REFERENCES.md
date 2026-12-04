@@ -191,6 +191,10 @@ pub struct StripConfig { pub fader: u8, pub muted: bool, pub buses: u8, pub role
 
 ---
 
+### [COR-58] `AuraConfig`
+**Fichier** : `crates/lens-core/src/config.rs`
+Réglages du serveur Aura : activé ou non (non par défaut), port (4455 comme OBS, 1024 au minimum), ouvert au réseau local ou seulement à ce PC (par défaut).
+
 ## lens-audio (`AUD`)
 
 ### [AUD-01] `AudioError`
@@ -2020,6 +2024,66 @@ Même autorisation que la mise à jour : la recherche ne sert qu'à la remplir.
 
 ---
 
+## lens-aura (`AUR`)
+
+Serveur compatible **obs-websocket 5** : ce que BLAST Broadcaster, Streamer.bot, Touch Portal ou un Stream Deck savent déjà dire à OBS, ils peuvent le dire à LENS. Voir aussi `docs/AURA.md`.
+
+### [AUR-01] `intent`
+**Fichier** : `crates/lens-aura/src/protocol.rs`
+Familles d'événements du protocole (scènes, entrées, sorties…), une par bit. Un client choisit à l'identification celles qu'il veut recevoir ; sans choix, il reçoit tout sauf les événements très fréquents.
+
+### [AUR-02] `close`
+**Fichier** : `crates/lens-aura/src/protocol.rs`
+Codes de fermeture de la connexion définis par obs-websocket (mauvais mot de passe 4009, message illisible 4002, pas encore identifié 4007…).
+
+### [AUR-03] `Status`
+**Fichier** : `crates/lens-aura/src/protocol.rs`
+Codes de réponse à une requête : 100 réussite, 204 requête inconnue, 300 champ manquant, 500/501 sortie déjà lancée / pas lancée, 600 introuvable, 604 état incompatible, 702 échec.
+
+### [AUR-04] `base64`
+**Fichier** : `crates/lens-aura/src/protocol.rs`
+Encodage Base64 (RFC 4648) pour le défi d'authentification et les captures renvoyées en texte.
+
+### [AUR-05] `auth_response`
+**Fichier** : `crates/lens-aura/src/protocol.rs`
+Calcul imposé par obs-websocket : `base64(sha256(base64(sha256(mot_de_passe + sel)) + défi))`. Le serveur tire un sel et un défi aléatoires (32 octets) à chaque connexion, calcule la réponse attendue et la compare en temps constant (`same`) pour ne rien laisser deviner par la durée de la comparaison.
+```rust
+let secret = base64(&Sha256::digest(format!("{password}{salt}").as_bytes()));
+base64(&Sha256::digest(format!("{secret}{challenge}").as_bytes()))
+```
+
+### [AUR-06] `parse`
+**Fichier** : `crates/lens-aura/src/protocol.rs`
+Lit un message reçu : identification (op 1), ré-identification (op 3), requête (op 6) ou lot de requêtes (op 8, 64 au plus). Un message mal formé donne directement le code de fermeture à renvoyer.
+
+### [AUR-07] Messages envoyés
+**Fichier** : `crates/lens-aura/src/protocol.rs`
+`hello` (op 0, avec le défi s'il y a un mot de passe), `identified` (op 2), `response` (op 7), `batch_response` (op 9), `event` (op 5).
+
+### [AUR-08] `Host`
+**Fichier** : `crates/lens-aura/src/server.rs`
+Ce que le serveur demande à l'application : traiter une requête (`request`), donner la liste des requêtes connues, et être prévenue quand le nombre de clients change. La crate ne connaît rien de LENS : `lens-app` fournit l'hôte (`[APP-233]`).
+
+### [AUR-09] `AuraServer`
+**Fichier** : `crates/lens-aura/src/server.rs`
+Écoute TCP (8 clients au plus, messages de 1 Mo au plus), diffusion des événements à tous les clients identifiés, arrêt propre : `shutdown` attend que le port soit vraiment libéré avant de rendre la main, pour pouvoir redémarrer aussitôt sur le même port.
+
+### [AUR-10] Session d'un client
+**Fichier** : `crates/lens-aura/src/server.rs`
+Poignée de main WebSocket (10 s au plus), `Hello`, identification (10 s au plus) avec vérification du mot de passe, puis boucle : requêtes du client d'un côté, événements de LENS de l'autre. Un mauvais mot de passe est refusé après 1 s d'attente, ce qui rend l'essai de mots de passe à la chaîne très lent.
+
+### [AUR-11] Exécution d'une requête
+**Fichier** : `crates/lens-aura/src/server.rs`
+`GetVersion` est servi par la crate elle-même. Les autres partent vers l'hôte dans un fil à part (`spawn_blocking`) : une requête lente (lancer un stream) ne bloque ni les autres clients ni les événements.
+
+### [AUR-12] `Vault`
+**Fichier** : `crates/lens-aura/src/vault.rs`
+Mot de passe Aura dans le trousseau du système (`fr.black-lab.lens` / `aura-password`), jamais dans la configuration ni les journaux.
+
+### [AUR-13] `random_password`
+**Fichier** : `crates/lens-aura/src/vault.rs`
+Mot de passe de 20 à 24 lettres et chiffres tirés au hasard par le système, pour le bouton « Générer ».
+
 ## lens-app (`APP`)
 
 ### [APP-01] Point d'entrée Tauri
@@ -3162,6 +3226,56 @@ Chaque indicateur garde ses 60 dernières mesures (une par seconde) et les dessi
 ### [APP-225] Style des graphiques
 **Fichier** : `crates/lens-app/ui/style.css`
 Une colonne de barres par seconde, 22 px de haut, vert/jaune/rouge selon le niveau, comme dans la maquette d'origine.
+
+### [APP-226] `scenes::apply`
+**Fichier** : `crates/lens-app/src/scenes.rs`
+Un seul chemin pour modifier les scènes, que l'ordre vienne de l'interface ou d'Aura : applique l'opération, prévient l'interface (`lens://scenes-changed`) puis Aura (`[APP-230]`). `shoot` fait de même pour les captures d'une scène.
+
+### [APP-227] `AuraState`
+**Fichier** : `crates/lens-app/src/aura.rs`
+Serveur en cours, réglages avec lesquels il tourne, dernière erreur, nombre de clients, et dernières valeurs connues (sorties, pistes audio) pour ne prévenir les clients que de ce qui a changé.
+
+### [APP-228] `AuraView`
+**Fichier** : `crates/lens-app/src/aura.rs`
+Ce que l'interface affiche : activé, module chargé, port, réseau local, mot de passe présent (jamais le mot de passe), adresse d'écoute, clients, erreur.
+
+### [APP-229] `aura::sync`
+**Fichier** : `crates/lens-app/src/aura.rs`
+Démarre, redémarre ou arrête le serveur selon le module Aura Link (règle 1 : déchargé, rien ne tourne), les réglages et le mot de passe. Par défaut, écoute seulement sur `127.0.0.1`. Ouvrir au réseau local exige un mot de passe.
+
+### [APP-230] Événements de scènes
+**Fichier** : `crates/lens-app/src/aura.rs`
+Compare les scènes avant et après chaque opération : `SceneCreated`, `SceneRemoved`, `SceneNameChanged`, `SceneListChanged`, `CurrentProgramSceneChanged`, `CurrentPreviewSceneChanged`, `StudioModeStateChanged`, et pour les sources `InputCreated`, `InputRemoved`, `InputNameChanged`.
+
+### [APP-231] Événements audio
+**Fichier** : `crates/lens-app/src/aura.rs`
+Après chaque changement du mélangeur : `InputMuteStateChanged`, `InputVolumeChanged` (en gain linéaire et en dB), `InputCreated`, `InputRemoved`, `InputNameChanged`.
+
+### [APP-232] Événements de sortie
+**Fichier** : `crates/lens-app/src/aura.rs`
+Chaque seconde, avec l'état des sorties : `StreamStateChanged` et `RecordStateChanged` quand le stream ou l'enregistrement démarre ou s'arrête. Le dernier état sert aussi à `GetStreamStatus` et `GetRecordStatus`.
+
+### [APP-233] `LensHost`
+**Fichier** : `crates/lens-app/src/aura.rs`
+Traduction des requêtes obs-websocket vers LENS :
+- **Scènes** : liste (dans l'ordre d'OBS, du bas vers le haut), scène à l'antenne, aperçu et mode studio, transition studio.
+- **Sorties** : état, démarrage, arrêt et bascule du stream et de l'enregistrement.
+- **Entrées** : les pistes du mélangeur (muet, volume) et les sources des scènes (lecture des réglages ; modification du texte, de la taille et de la couleur des sources Texte : c'est le « Now Playing » de BLAST).
+- **Captures** : `SaveSourceScreenshot` (fichier) et `GetSourceScreenshot` (image en texte) pour une scène.
+- **Statistiques** : `GetStats` avec CPU, RAM, temps de rendu et images répétées.
+Ce que LENS ne sait pas faire (pause d'enregistrement, replay buffer) répond par une erreur claire au lieu de faire semblant.
+
+### [APP-234] Chemin d'une capture demandée par Aura
+**Fichier** : `crates/lens-app/src/aura.rs`
+Un client distant choisit où écrire l'image : chemin absolu, dossier existant, extension `.png`, `.jpg` ou `.jpeg` qui correspond au format demandé, et jamais un fichier existant. Impossible donc d'écraser un fichier ou d'écrire autre chose qu'une image.
+
+### [APP-235] Commandes Aura
+**Fichier** : `crates/lens-app/src/aura.rs`
+`aura_state`, `aura_save` (activé, port, réseau local), `aura_set_password` (8 caractères au moins), `aura_clear_password`, `aura_generate_password`. Changer le mot de passe redémarre le serveur : les clients connectés doivent se réidentifier.
+
+### [APP-236] Aura dans l'interface
+**Fichier** : `crates/lens-app/ui/app.js`
+Paramètres › Aura : activation, port, réseau local, mot de passe (Générer, Enregistrer, Supprimer) et une ligne qui dit quoi régler dans BLAST. En haut de l'écran, la pastille donne l'état : arrêté, en attente, ou nombre de clients connectés (en vert).
 
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`

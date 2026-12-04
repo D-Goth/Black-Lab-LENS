@@ -25,6 +25,37 @@ pub struct UserConfig {
     pub audio: AudioConfig,
     pub output: OutputConfig,
     pub scenes: crate::SceneCollection,
+    pub aura: AuraConfig,
+}
+
+// [COR-58]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AuraConfig {
+    pub enabled: bool,
+    pub port: u16,
+    pub lan: bool,
+}
+
+pub const AURA_PORT: u16 = 4455;
+
+impl Default for AuraConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            port: AURA_PORT,
+            lan: false,
+        }
+    }
+}
+
+impl AuraConfig {
+    pub fn normalized(mut self) -> Self {
+        if self.port < 1024 {
+            self.port = AURA_PORT;
+        }
+        self
+    }
 }
 
 // [COR-18]
@@ -231,6 +262,7 @@ impl Default for UserConfig {
             audio: AudioConfig::default(),
             output: OutputConfig::default(),
             scenes: crate::SceneCollection::default(),
+            aura: AuraConfig::default(),
         }
     }
 }
@@ -261,6 +293,7 @@ impl UserConfig {
         }
         config.version = CONFIG_VERSION;
         config.appearance = config.appearance.clamped();
+        config.aura = config.aura.normalized();
         Ok(config)
     }
 

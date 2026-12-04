@@ -4,9 +4,9 @@ mod scenes;
 mod text;
 
 pub use config::{
-    Appearance, AudioConfig, ConfigError, ModuleConfig, MonitorConfig, OutputConfig,
-    PlatformsConfig, StripConfig, TwitchConfig, UserConfig, WALLPAPER_EXTENSIONS, WALLPAPERS,
-    is_valid_client_id, is_wallpaper_file,
+    AURA_PORT, Appearance, AudioConfig, AuraConfig, ConfigError, ModuleConfig, MonitorConfig,
+    OutputConfig, PlatformsConfig, StripConfig, TwitchConfig, UserConfig, WALLPAPER_EXTENSIONS,
+    WALLPAPERS, is_valid_client_id, is_wallpaper_file,
 };
 pub use groups::{Group, GroupOp};
 pub use scenes::{

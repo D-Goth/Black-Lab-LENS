@@ -12,7 +12,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 | **v0.4 — Rendu et scènes** | Composition GPU, sources, aperçu/programme, mode studio, transitions | En cours |
 | **v0.5 — Diffusion et enregistrement** | Encodage matériel, RTMP/SRT, multi-diffusion, enregistrement, vraies métriques de la Status Bar | En cours (version de test) |
 | **v0.6 — Entrées et dessin** | Clavier/souris/manettes, Input Display, Surface de dessin, raccourcis globaux | À venir |
-| **v0.7 — Aura** | Liaison avec BLAST Broadcaster | À venir |
+| **v0.7 — Aura** | Liaison avec BLAST Broadcaster | En cours |
 | **v1.0 — Stabilisation** | Refactorisation, performances, modules restants, vérification de mise à jour, dévoilement | À venir |
 
 ## v0.1 — Fondations
@@ -76,6 +76,13 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] CPU / GPU (NVIDIA) / RAM dans la Status Bar (#25)
 - [x] Multi-diffusion : un seul encodage, plusieurs services (#26)
 - [x] Flux venant du rendu des scènes (v0.4)
+
+## v0.7 — Aura
+- [x] Serveur compatible obs-websocket 5 : BLAST (et Streamer.bot, Touch Portal, Stream Deck…) pilote scènes, stream, enregistrement, volumes, texte « Now Playing », captures
+- [x] Mot de passe dans le trousseau, local par défaut, réseau local seulement avec mot de passe
+- [ ] Côté BLAST : reconnaître LENS (`obsVersion` = `LENS`)
+- [ ] Son de BLAST vers LENS (piste « Aura » du mélangeur)
+- [ ] Pause d'enregistrement, replay buffer
 
 ## Performances (retours du premier live, 4 décembre)
 - [x] Aperçu calculé par le moteur, en petit, et coupable pendant le live
