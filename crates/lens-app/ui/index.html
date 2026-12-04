@@ -278,7 +278,13 @@
 </section>
 
 <footer class="panel statusbar">
-  <strong>Status Bar</strong>
+  <div class="sb-head">
+    <strong>Status Bar</strong>
+    <div class="sb-actions">
+      <button type="button" class="chip" id="sb-window" title="Durée affichée par les graphiques">60 s</button>
+      <button type="button" class="chip" id="sb-logs" title="Ouvrir le dossier des journaux de diffusion (CSV, une ligne par seconde)">Journaux</button>
+    </div>
+  </div>
   <div class="metrics" id="metrics"></div>
   <span class="mono muted" id="footer-modules"></span>
   <span class="mono muted" id="footer-version"></span>

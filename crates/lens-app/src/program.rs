@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -45,6 +45,16 @@ pub struct Program {
     shots: Arc<Mutex<Vec<Shot>>>,
     wanted: Arc<Mutex<Option<ProgramSettings>>>,
     preview: Arc<PreviewFlags>,
+    stats: Arc<EngineStats>,
+}
+
+// [APP-217]
+#[derive(Default)]
+pub struct EngineStats {
+    pub frames: AtomicU64,
+    pub render_us: AtomicU64,
+    pub repeated: AtomicU64,
+    pub fps: AtomicU32,
 }
 
 // [APP-211]
@@ -122,6 +132,14 @@ impl Program {
         self.start(app, settings);
     }
 
+    pub fn stats(&self) -> Arc<EngineStats> {
+        self.stats.clone()
+    }
+
+    pub fn running(&self) -> bool {
+        self.running.load(Ordering::SeqCst)
+    }
+
     pub fn previewing(&self) -> bool {
         self.preview.on.load(Ordering::SeqCst)
     }
@@ -161,6 +179,7 @@ impl Program {
         let shots = self.shots.clone();
         let wanted = self.wanted.clone();
         let preview = self.preview.clone();
+        let stats = self.stats.clone();
         let app = app.clone();
         let spawned = thread::Builder::new()
             .name("lens-program".to_owned())
@@ -170,7 +189,7 @@ impl Program {
                         let Some(settings) = wanted.lock().ok().and_then(|w| w.clone()) else {
                             break Ok(());
                         };
-                        match run(&app, &sinks, &settings, &shots, (&wanted, &preview)) {
+                        match run(&app, &sinks, &settings, &shots, (&wanted, &preview, &stats)) {
                             Ok(Exit::Restart) => continue,
                             Ok(Exit::Stop) => break Ok(()),
                             Err(e) => break Err(e),
@@ -643,8 +662,9 @@ fn run(
     sinks: &Mutex<Vec<FrameSink>>,
     settings: &ProgramSettings,
     shots: &Mutex<Vec<Shot>>,
-    (wanted, preview): (&Mutex<Option<ProgramSettings>>, &PreviewFlags),
+    (wanted, preview, stats): (&Mutex<Option<ProgramSettings>>, &PreviewFlags, &EngineStats),
 ) -> Result<Exit, String> {
+    stats.fps.store(settings.fps, Ordering::Relaxed);
     let mut comp = Compositor::new(Canvas {
         width: settings.width,
         height: settings.height,
@@ -850,6 +870,7 @@ fn run(
                 None => ProgramView::Scene(root),
             };
             let small = preview_due.then(|| preview.size((settings.width, settings.height)));
+            let render_start = Instant::now();
             let (planar, thumb) = comp
                 .program(
                     &collection,
@@ -859,6 +880,10 @@ fn run(
                     small,
                 )
                 .map_err(|e| e.to_string())?;
+            stats.frames.fetch_add(1, Ordering::Relaxed);
+            stats
+                .render_us
+                .fetch_add(render_start.elapsed().as_micros() as u64, Ordering::Relaxed);
             if preview_due {
                 last_preview = Some(Instant::now());
                 if let Some(frame) = thumb {
@@ -925,6 +950,9 @@ fn run(
                     }
                 }
                 sent += copies;
+                stats
+                    .repeated
+                    .fetch_add(copies.saturating_sub(1), Ordering::Relaxed);
             }
         }
         let now = started.elapsed();

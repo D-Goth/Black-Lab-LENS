@@ -400,6 +400,9 @@ pub fn spawn_monitor(app: AppHandle) {
                     continue;
                 };
                 let engine_preview = engine_previewing(&app);
+                let last_load = app
+                    .try_state::<crate::sysmon::LastLoad>()
+                    .and_then(|l| l.0.lock().ok().and_then(|l| l.clone()));
                 let (status, changed) = {
                     let Ok(mut m) = shared.lock() else {
                         continue;
@@ -441,7 +444,7 @@ pub fn spawn_monitor(app: AppHandle) {
                     }
 
                     if let (Some(j), Some(s)) = (m.journal.as_mut(), stream.as_ref()) {
-                        j.write(s);
+                        j.write(s, last_load.as_ref());
                     }
                     if m.stream.is_none() {
                         m.journal = None;

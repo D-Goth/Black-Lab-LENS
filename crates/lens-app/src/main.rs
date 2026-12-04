@@ -4,6 +4,7 @@ mod audio;
 mod base64;
 mod catalog;
 mod commands;
+mod gpumon;
 mod journal;
 mod output;
 mod overlay;
@@ -43,6 +44,7 @@ fn main() -> anyhow::Result<()> {
             app.manage(Mutex::new(output::OutputManager::default()));
             app.manage(Mutex::new(program::Program::default()));
             app.manage(projector::Views::default());
+            app.manage(sysmon::LastLoad::default());
             output::spawn_monitor(app.handle().clone());
             output::spawn_preview(app.handle().clone());
 

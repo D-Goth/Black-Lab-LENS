@@ -6,6 +6,8 @@ use std::time::Instant;
 
 use lens_output::{EncodeSettings, JobSnapshot};
 
+use crate::sysmon::SystemLoad;
+
 const KEEP: usize = 10;
 
 // [APP-123]
@@ -48,7 +50,7 @@ impl StreamJournal {
         .ok()?;
         writeln!(
             out,
-            "temps_s;ffmpeg_ips;ffmpeg_vitesse;images_perdues;destination;connecte;envoi_kbps;ts_video_s;ts_audio_s;paquets_ignores;reconnexions"
+            "temps_s;ffmpeg_ips;ffmpeg_vitesse;images_perdues;destination;connecte;envoi_kbps;ts_video_s;ts_audio_s;paquets_ignores;reconnexions;cpu_lens_pct;gpu_pct;vram_lens_mo;vram_carte_mo;ram_lens_mo;rendu_ms;images_repetees"
         )
         .ok()?;
         out.flush().ok()?;
@@ -60,8 +62,9 @@ impl StreamJournal {
     }
 
     // [APP-124]
-    pub fn write(&mut self, snap: &JobSnapshot) {
+    pub fn write(&mut self, snap: &JobSnapshot, load: Option<&SystemLoad>) {
         let elapsed = self.started.elapsed().as_secs_f64();
+        let system = system_columns(load);
         for t in &snap.targets {
             let previous = self
                 .last_sent
@@ -70,7 +73,7 @@ impl StreamJournal {
             let kbps = t.sent_bytes.saturating_sub(previous) as f64 * 8.0 / 1000.0;
             let _ = writeln!(
                 self.out,
-                "{elapsed:.1};{:.1};{:.3};{};{};{};{kbps:.0};{:.3};{:.3};{};{}",
+                "{elapsed:.1};{:.1};{:.3};{};{};{};{kbps:.0};{:.3};{:.3};{};{};{system}",
                 snap.fps,
                 snap.speed,
                 snap.drop_frames,
@@ -84,6 +87,24 @@ impl StreamJournal {
         }
         let _ = self.out.flush();
     }
+}
+
+// [APP-223]
+pub fn system_columns(load: Option<&SystemLoad>) -> String {
+    let Some(l) = load else {
+        return ";;;;;;".to_owned();
+    };
+    let opt = |v: Option<u64>| v.map(|v| v.to_string()).unwrap_or_default();
+    format!(
+        "{:.1};{};{};{};{};{};{}",
+        l.cpu_pct,
+        l.gpu.busy_pct.map(|v| v.to_string()).unwrap_or_default(),
+        opt(l.gpu.vram_lens_mb),
+        opt(l.gpu.vram_used_mb),
+        l.ram_mb,
+        l.render_ms.map(|v| format!("{v:.2}")).unwrap_or_default(),
+        l.repeated
+    )
 }
 
 fn prune(dir: &Path) {
