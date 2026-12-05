@@ -192,6 +192,97 @@ function initAura() {
   call("aura_state").then(renderAura);
 }
 
+// [APP-250]
+const upd = { info: null, app: null };
+
+function renderAbout(info) {
+  if (!info) return;
+  upd.app = info;
+  const kind = { nsis: "installateur Windows", msi: "installateur Windows", appimage: "AppImage", deb: "paquet .deb", rpm: "paquet .rpm" }[info.installer];
+  document.getElementById("about-version").textContent =
+    `Black-Lab LENS ${info.version} · ${kind ? `installé par ${kind}` : "compilé depuis les sources"} · licence CC BY-NC 4.0`;
+  document.getElementById("upd-auto").checked = info.check_on_start;
+}
+
+function renderUpdate(info) {
+  upd.info = info;
+  const box = document.getElementById("upd-box");
+  const state = document.getElementById("upd-state");
+  if (!info) { box.hidden = true; return; }
+  if (!info.latest) {
+    box.hidden = true;
+    state.textContent = "Aucune version publiée pour l'instant.";
+    return;
+  }
+  if (!info.newer) {
+    box.hidden = true;
+    state.textContent = `LENS est à jour (${info.current}).`;
+    return;
+  }
+  state.textContent = "";
+  box.hidden = false;
+  document.getElementById("upd-title").textContent = `${info.name} disponible (tu as la ${info.current})`;
+  document.getElementById("upd-notes").textContent = info.notes || "";
+  const install = document.getElementById("upd-install");
+  install.hidden = !info.installable;
+  document.getElementById("upd-progress").textContent = info.installable
+    ? ""
+    : "Copie compilée depuis les sources : mets-la à jour avec git pull puis cargo build.";
+}
+
+function showUpdateBanner(info) {
+  if (!info || !info.newer) return;
+  document.getElementById("update-banner-text").textContent = `LENS ${info.latest} est disponible.`;
+  document.getElementById("update-banner").hidden = false;
+}
+
+async function initUpdates() {
+  renderAbout(await call("app_info"));
+  document.getElementById("upd-auto").addEventListener("change", async (e) => {
+    renderAbout(await call("save_updates", { checkOnStart: e.target.checked, skip: null }));
+  });
+  document.getElementById("upd-check").addEventListener("click", async () => {
+    document.getElementById("upd-state").textContent = "Vérification…";
+    const info = await call("check_update", { automatic: false });
+    if (info) renderUpdate(info); else document.getElementById("upd-state").textContent = "";
+  });
+  const open = (url) => call("open_link", { url });
+  document.getElementById("upd-releases").addEventListener("click", () => upd.app && open(upd.app.releases));
+  document.getElementById("upd-page").addEventListener("click", () => upd.info && open(upd.info.url));
+  document.getElementById("upd-skip").addEventListener("click", async () => {
+    if (!upd.info) return;
+    renderAbout(await call("save_updates", { checkOnStart: null, skip: upd.info.latest }));
+    document.getElementById("upd-box").hidden = true;
+    document.getElementById("update-banner").hidden = true;
+  });
+  document.getElementById("upd-install").addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    document.getElementById("upd-progress").textContent = "Téléchargement…";
+    await call("install_update");
+    e.target.disabled = false;
+    document.getElementById("upd-progress").textContent = "";
+  });
+  window.__TAURI__.event.listen("lens://update-progress", (e) => {
+    const [done, total] = e.payload;
+    const mo = (b) => (b / 1048576).toFixed(1).replace(".", ",");
+    document.getElementById("upd-progress").textContent = total
+      ? `Téléchargement : ${mo(done)} / ${mo(total)} Mo`
+      : `Téléchargement : ${mo(done)} Mo`;
+  });
+  document.getElementById("update-banner-open").addEventListener("click", () => {
+    document.getElementById("update-banner").hidden = true;
+    document.querySelector('[data-view="parametres"]')?.click();
+    document.getElementById("about-panel").scrollIntoView({ behavior: "smooth" });
+  });
+  document.getElementById("update-banner-close").addEventListener("click", () => {
+    document.getElementById("update-banner").hidden = true;
+  });
+  if (upd.app && upd.app.check_on_start) {
+    const info = await call("check_update", { automatic: true });
+    if (info) { renderUpdate(info); showUpdateBanner(info); }
+  }
+}
+
 function moduleLoaded(id) {
   return !!(ui.state && ui.state.modules.some((m) => m.id === id && m.loaded));
 }
@@ -1103,6 +1194,7 @@ async function main() {
 
   initAppearance();
   initAura();
+  initUpdates();
   call("set_utc_offset", { minutes: -new Date().getTimezoneOffset() });
   renderStudioDemo();
   initPlatforms();

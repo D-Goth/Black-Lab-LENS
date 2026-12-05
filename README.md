@@ -47,6 +47,10 @@ Logiciel de production et de diffusion en direct, alternative à OBS, écrit ent
 | `lens-aura` | Serveur Aura compatible obs-websocket 5 (BLAST, Streamer.bot…), voir `docs/AURA.md` |
 | `lens-app` | Application (Tauri) |
 
+## Installer
+
+Quand une version est publiée : télécharger l'installateur Windows, l'AppImage ou le paquet .deb dans **Releases**. LENS se met ensuite à jour tout seul (Paramètres › À propos et mises à jour). Publier une version : [`docs/PUBLICATION.md`](docs/PUBLICATION.md).
+
 ## Compiler et lancer
 
 Prérequis Linux (Kubuntu / Ubuntu 24.04) :
