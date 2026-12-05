@@ -80,7 +80,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 ## v0.6 — Entrées et dessin
 - [x] Input Display sous Windows (voir v0.4)
 - [x] Raccourcis globaux : scène, micro, stream, enregistrement, replay, transition, mode studio, aperçu, capture (Windows et X11 ; pas sous Wayland)
-- [ ] Surface de dessin
+- [x] Surface de dessin : stylo, surligneur, ligne, flèche, rectangle, texte, gomme, annuler, tout effacer ; visible dans le stream, l'enregistrement et le replay
 - [ ] Input Display sous Linux (passe Linux)
 
 ## v0.7 — Aura

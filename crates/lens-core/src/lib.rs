@@ -1,4 +1,5 @@
 mod config;
+mod drawing;
 mod groups;
 mod scenes;
 mod text;
@@ -8,6 +9,10 @@ pub use config::{
     MonitorConfig, OutputConfig, PlatformsConfig, REPLAY_SECONDS, StripConfig, TwitchConfig,
     UpdatesConfig, UserConfig, WALLPAPER_EXTENSIONS, WALLPAPERS, clean_hotkeys, is_valid_client_id,
     is_wallpaper_file,
+};
+pub use drawing::{
+    DRAW_MAX_POINTS, DRAW_MAX_STROKES, DRAW_MAX_TEXT, DrawError, DrawTool, Drawing, Stroke,
+    distance_to_segment,
 };
 pub use groups::{Group, GroupOp};
 pub use scenes::{

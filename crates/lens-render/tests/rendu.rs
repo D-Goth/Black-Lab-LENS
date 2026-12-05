@@ -373,3 +373,34 @@ fn sortie_nv12_et_apercu_reduit() {
         .unwrap();
     assert!(none.is_none() && only.is_none());
 }
+
+#[test]
+fn dessin_par_dessus_le_programme() {
+    let Some(mut c) = compositor() else { return };
+    let (w, h, blue) = color_image("#0000ff").unwrap();
+    c.upload(1, w, h, &blue).unwrap();
+    let scene = Scene {
+        id: 1,
+        name: "A".into(),
+        items: vec![item(10, 1, Transform::default(), BlendMode::Normal)],
+        filters: vec![],
+        groups: vec![],
+    };
+    let all = coll(vec![scene], vec![source(1, "#0000ff", vec![])]);
+    let strokes = vec![lens_core::Stroke {
+        id: 1,
+        tool: lens_core::DrawTool::Line,
+        color: [255, 0, 0],
+        width: 64.0,
+        points: vec![[0.0, 540.0], [960.0, 540.0]],
+        text: String::new(),
+    }];
+    let layer = lens_render::render_drawing(64, 32, &strokes);
+    c.set_overlay(Some(&layer)).unwrap();
+    let frame = c.render(&all, 1, 0.0).unwrap();
+    assert_eq!(&px(&frame.rgba, 64, 10, 17)[..3], &[255, 0, 0]);
+    assert_eq!(&px(&frame.rgba, 64, 50, 17)[..3], &[0, 0, 255]);
+    c.set_overlay(None).unwrap();
+    let frame = c.render(&all, 1, 0.0).unwrap();
+    assert_eq!(&px(&frame.rgba, 64, 10, 17)[..3], &[0, 0, 255]);
+}

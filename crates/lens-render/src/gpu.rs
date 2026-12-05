@@ -45,6 +45,7 @@ pub struct Compositor {
     uniforms: Vec<wgpu::Buffer>,
     next_uniform: usize,
     readout: Readout,
+    overlay: bool,
 }
 
 struct YuvPlane {
@@ -284,6 +285,7 @@ impl Compositor {
             uniforms: Vec::new(),
             next_uniform: 0,
             readout,
+            overlay: false,
         })
     }
 
@@ -662,7 +664,7 @@ impl Compositor {
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
         draws: &[(BlendMode, wgpu::BindGroup)],
-        clear: wgpu::Color,
+        clear: Option<wgpu::Color>,
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("compose"),
@@ -671,7 +673,7 @@ impl Compositor {
                 resolve_target: None,
                 depth_slice: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(clear),
+                    load: clear.map_or(wgpu::LoadOp::Load, wgpu::LoadOp::Clear),
                     store: wgpu::StoreOp::Store,
                 },
             })],
@@ -706,7 +708,7 @@ impl Compositor {
             let Some(view) = self.textures.get(&source).map(|t| t.view.clone()) else {
                 continue;
             };
-            self.pass(encoder, &view, &draws, wgpu::Color::TRANSPARENT);
+            self.pass(encoder, &view, &draws, Some(wgpu::Color::TRANSPARENT));
         }
     }
 
@@ -751,7 +753,7 @@ impl Compositor {
         }
         self.ensure_scene_target(layer);
         if let Some(view) = self.textures.get(&layer).map(|t| t.view.clone()) {
-            self.pass(encoder, &view, &draws, wgpu::Color::TRANSPARENT);
+            self.pass(encoder, &view, &draws, Some(wgpu::Color::TRANSPARENT));
         }
         let whole = Scene {
             id: 0,
@@ -816,6 +818,52 @@ impl Compositor {
         self.readout.read(&self.device, nv12, preview.is_some())
     }
 
+    // [RND-47]
+    pub fn set_overlay(&mut self, image: Option<&crate::Canvas2D>) -> Result<(), RenderError> {
+        match image {
+            Some(c) => {
+                self.upload(LAYER_DRAWING, c.width, c.height, &c.rgba)?;
+                self.overlay = true;
+            }
+            None => {
+                self.overlay = false;
+                self.textures.remove(&LAYER_DRAWING);
+            }
+        }
+        Ok(())
+    }
+
+    // [RND-48]
+    fn overlay_pass(&mut self, encoder: &mut wgpu::CommandEncoder, time: f32) {
+        if !self.overlay || !self.textures.contains_key(&LAYER_DRAWING) {
+            return;
+        }
+        let whole = Scene {
+            id: 0,
+            name: String::new(),
+            items: vec![SceneItem {
+                id: 0,
+                source: LAYER_DRAWING,
+                visible: true,
+                locked: false,
+                transform: Transform::default(),
+                blend: BlendMode::Normal,
+                scale_filter: lens_core::ScaleFilter::Auto,
+                group: None,
+            }],
+            filters: Vec::new(),
+            groups: Vec::new(),
+        };
+        let source = Source {
+            id: LAYER_DRAWING,
+            name: String::new(),
+            kind: lens_core::SourceKind::Scene { scene: 0 },
+            filters: Vec::new(),
+        };
+        let draws = self.draws(&whole, &[source], None, time);
+        self.pass(encoder, &self.target.view, &draws, None);
+    }
+
     fn compose(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -827,7 +875,7 @@ impl Compositor {
             ProgramView::Scene(root) => {
                 self.nested(encoder, scenes, root, time);
                 let draws = self.root_draws(encoder, scenes, root, LAYER_ROOT, time);
-                self.pass(encoder, &self.target.view, &draws, wgpu::Color::BLACK);
+                self.pass(encoder, &self.target.view, &draws, Some(wgpu::Color::BLACK));
             }
             ProgramView::Transition {
                 from,
@@ -836,6 +884,7 @@ impl Compositor {
                 progress,
             } => self.compose_transition(encoder, scenes, (from, to), kind, progress, time),
         }
+        self.overlay_pass(encoder, time);
     }
 
     // [RND-34]
@@ -852,7 +901,7 @@ impl Compositor {
         self.nested(&mut encoder, scenes, root, time);
         let draws = self.root_draws(&mut encoder, scenes, root, LAYER_PREVIEW, time);
         if let Some(small) = &self.small {
-            self.pass(&mut encoder, &small.view, &draws, wgpu::Color::BLACK);
+            self.pass(&mut encoder, &small.view, &draws, Some(wgpu::Color::BLACK));
         }
         self.finish(encoder, true)
     }
@@ -889,7 +938,7 @@ impl Compositor {
                 .map(|scene| self.draws(scene, &scenes.sources, Some(scenes), time))
                 .unwrap_or_default();
             if let Some(view) = self.textures.get(&layer).map(|t| t.view.clone()) {
-                self.pass(encoder, &view, &draws, wgpu::Color::TRANSPARENT);
+                self.pass(encoder, &view, &draws, Some(wgpu::Color::TRANSPARENT));
             }
         }
         let layers = transition_layers(kind, progress);
@@ -939,7 +988,7 @@ impl Compositor {
             groups: Vec::new(),
         };
         let draws = self.draws(&mix, &sources, None, time);
-        self.pass(encoder, &self.target.view, &draws, wgpu::Color::BLACK);
+        self.pass(encoder, &self.target.view, &draws, Some(wgpu::Color::BLACK));
     }
 }
 
@@ -950,6 +999,7 @@ const LAYER_FROM: u32 = u32::MAX - 1;
 const LAYER_TO: u32 = u32::MAX - 2;
 const LAYER_ROOT: u32 = u32::MAX - 3;
 const LAYER_PREVIEW: u32 = u32::MAX - 4;
+const LAYER_DRAWING: u32 = u32::MAX - 5;
 const LAYER_FIRST: u32 = u32::MAX - 15;
 
 // [RND-36]

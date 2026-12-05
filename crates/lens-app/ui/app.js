@@ -205,6 +205,7 @@ const HK_FIXED = [
   ["studio", "Mode studio oui / non"],
   ["preview", "Aperçu oui / non"],
   ["screenshot", "Capture d'écran du programme"],
+  ["draw-clear", "Effacer le dessin"],
 ];
 
 function hkActions() {
@@ -581,20 +582,11 @@ async function toggleModule(id, loaded) {
   ui.busy.delete(id);
   if (state) applyState(state); else renderCatalogue();
   if (id === "multi-diffusion" && out.view) renderOutput(await call("output_state"));
+  if (id === "surface-dessin") { const d = await call("drawing_state"); if (d) drawSet(d); }
 }
 
 // [APP-24]
 function renderStudioDemo() {
-  const tools = ["Stylo", "Surligneur", "Ligne", "Flèche", "Rectangle", "Texte", "Gomme"];
-  const bar = document.getElementById("draw-tools");
-  const buttons = tools.map((label, i) => el("button", {
-    type: "button",
-    class: i === 0 ? "active" : "",
-    text: label,
-    onclick: (e) => { for (const b of buttons) b.classList.remove("active"); e.currentTarget.classList.add("active"); },
-  }));
-  bar.append(...buttons);
-
   document.getElementById("stats").replaceChildren(
     ...[["twitch", "Twitch"], ["youtube", "YouTube"], ["kick", "Kick"]].map(([key, label]) => el("div", { class: "stat", id: `stat-${key}` }, [
       el("div", { class: "label", text: label }),
