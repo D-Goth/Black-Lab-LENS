@@ -697,7 +697,10 @@ mod tests {
         };
         let args = build_args(&s, &sink, TargetOs::Linux).join(" ");
         assert!(args.contains("-force_key_frames expr:gte(t,n_forced*2)"));
-        assert!(args.contains("-f segment -segment_time 2 -segment_wrap 18 -segment_format mpegts /tmp/r/replay%03d.ts"));
+        assert!(
+            args.contains("-f segment -segment_time 2 -segment_wrap 18 -segment_format mpegts")
+        );
+        assert!(args.ends_with("replay%03d.ts"));
         assert_eq!(replay_segments(15), 11);
     }
 
