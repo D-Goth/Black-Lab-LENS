@@ -26,7 +26,62 @@ pub struct UserConfig {
     pub output: OutputConfig,
     pub scenes: crate::SceneCollection,
     pub aura: AuraConfig,
+    pub hotkeys: Vec<Hotkey>,
     pub updates: UpdatesConfig,
+}
+
+// [COR-61]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hotkey {
+    pub action: String,
+    pub keys: String,
+}
+
+pub const HOTKEYS_MAX: usize = 128;
+
+const HOTKEY_ACTIONS: &[&str] = &[
+    "stream",
+    "record",
+    "replay",
+    "replay-save",
+    "transition",
+    "studio",
+    "preview",
+    "screenshot",
+];
+
+impl Hotkey {
+    pub fn valid(&self) -> bool {
+        let action_ok = match self.action.split_once(':') {
+            None => HOTKEY_ACTIONS.contains(&self.action.as_str()),
+            Some(("scene", id)) => id.parse::<u32>().is_ok(),
+            Some(("mute", id)) => {
+                !id.is_empty()
+                    && id.len() <= 64
+                    && id
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "-_:".contains(c))
+            }
+            _ => false,
+        };
+        action_ok
+            && !self.keys.is_empty()
+            && self.keys.len() <= 64
+            && self
+                .keys
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '+')
+    }
+}
+
+pub fn clean_hotkeys(list: Vec<Hotkey>) -> Vec<Hotkey> {
+    let mut out: Vec<Hotkey> = Vec::new();
+    for h in list.into_iter().filter(Hotkey::valid) {
+        if out.len() < HOTKEYS_MAX && !out.iter().any(|o| o.keys.eq_ignore_ascii_case(&h.keys)) {
+            out.push(h);
+        }
+    }
+    out
 }
 
 // [COR-60]
@@ -289,6 +344,7 @@ impl Default for UserConfig {
             output: OutputConfig::default(),
             scenes: crate::SceneCollection::default(),
             aura: AuraConfig::default(),
+            hotkeys: Vec::new(),
             updates: UpdatesConfig::default(),
         }
     }
@@ -321,6 +377,7 @@ impl UserConfig {
         config.version = CONFIG_VERSION;
         config.appearance = config.appearance.clamped();
         config.aura = config.aura.normalized();
+        config.hotkeys = clean_hotkeys(std::mem::take(&mut config.hotkeys));
         if config.updates.skipped.as_ref().is_some_and(|v| {
             v.len() > 32
                 || !v
@@ -426,5 +483,27 @@ mod tests {
         let c = UserConfig::from_json(r##"{"version":1,"appearance":{"glass":false,"accent":"#ff0000","wallpaper":"nebuleuse"}}"##).unwrap();
         assert!(!c.appearance.glass);
         assert_eq!(c.appearance.blur, 22.0);
+    }
+
+    #[test]
+    fn raccourcis_controles() {
+        let h = |a: &str, k: &str| Hotkey {
+            action: a.into(),
+            keys: k.into(),
+        };
+        assert!(h("stream", "Control+Shift+F9").valid());
+        assert!(h("scene:12", "F13").valid());
+        assert!(h("mute:input:default", "Alt+KeyM").valid());
+        assert!(!h("scene:x", "F1").valid());
+        assert!(!h("rm -rf", "F1").valid());
+        assert!(!h("stream", "").valid());
+        assert!(!h("stream", "Ctrl+<").valid());
+        let list = clean_hotkeys(vec![
+            h("stream", "F9"),
+            h("record", "f9"),
+            h("inconnu", "F1"),
+            h("record", "F10"),
+        ]);
+        assert_eq!(list, vec![h("stream", "F9"), h("record", "F10")]);
     }
 }

@@ -199,6 +199,12 @@ Réglages du serveur Aura : activé ou non (non par défaut), port (4455 comme O
 **Fichier** : `crates/lens-core/src/config.rs`
 Durées de replay proposées : 15 s, 30 s, 1, 2, 3 ou 5 minutes (30 s par défaut). Une valeur inconnue dans la configuration revient à 30 s.
 
+### [COR-61] `Hotkey`
+**Fichier** : `crates/lens-core/src/config.rs`
+Un raccourci global : une action et une combinaison de touches au format du greffon Tauri (`Control+Shift+KeyF`). Les actions fixes sont `stream`, `record`, `replay`, `replay-save`, `transition`, `studio`, `preview`, `screenshot` ; s'y ajoutent `scene:<id>` et `mute:<piste>`. `clean_hotkeys` retire les entrées invalides, les combinaisons en double (sans tenir compte de la casse) et coupe à 128 raccourcis.
+```rust
+pub struct Hotkey { pub action: String, pub keys: String }
+```
 ### [COR-60] `UpdatesConfig`
 **Fichier** : `crates/lens-core/src/config.rs`
 Vérifier les mises à jour au démarrage (oui par défaut) et version ignorée. Une version ignorée mal formée dans la configuration est oubliée.
@@ -3328,6 +3334,7 @@ Enregistre les dernières secondes dans le dossier d'enregistrement (`LENS Repla
 ### [APP-242] Catalogue qui tient dans la fenêtre
 **Fichier** : `crates/lens-app/ui/style.css`
 Le panneau en verre du Catalogue prend la hauteur de la fenêtre, quelle qu'elle soit ; seule la grille des modules défile à l'intérieur. Avant, le panneau se tassait et les dernières tuiles débordaient en dessous quand la fenêtre était petite. Dans les Paramètres, les panneaux gardent leur hauteur et c'est la page qui défile. Le mélangeur défile aussi en hauteur quand il manque de place.
+
 ### [APP-243] Dépôt et version
 **Fichier** : `crates/lens-app/src/update.rs`
 `REPO` (où sont publiées les versions) et `CURRENT` (version compilée, prise dans `Cargo.toml`).
@@ -3364,6 +3371,39 @@ Panneau des Paramètres (version, vérification au démarrage, notes de version,
 **Fichier** : `crates/lens-app/ui/style.css`
 Encadré de la nouvelle version (notes défilantes) et bandeau d'annonce.
 
+### [APP-252] `Hotkeys`
+**Fichier** : `crates/lens-app/src/hotkeys.rs`
+État des raccourcis : la liste active et les erreurs d'enregistrement (combinaison déjà prise par une autre application, touche inconnue).
+
+### [APP-253] `apply`
+**Fichier** : `crates/lens-app/src/hotkeys.rs`
+Désenregistre tout, puis enregistre chaque raccourci de la configuration auprès du système. Une combinaison refusée est notée dans les erreurs sans bloquer les autres.
+```rust
+for hk in &list { if let Err(e) = gs.register(hk.keys.as_str()) { errors.push(...) } }
+```
+
+### [APP-254] `on_shortcut`
+**Fichier** : `crates/lens-app/src/hotkeys.rs`
+Appelé par le greffon à chaque appui. Seul l'appui compte (pas le relâchement) ; l'action est lancée dans une tâche à part pour ne pas bloquer le système.
+
+### [APP-255] `run`
+**Fichier** : `crates/lens-app/src/hotkeys.rs`
+Exécute l'action côté Rust, même si la fenêtre n'a pas le focus : scène (vers l'aperçu en mode studio, sinon directe), coupure d'une piste, stream, enregistrement, replay, sauvegarde du replay, transition, mode studio, aperçu, capture de la scène. Le résultat part dans l'évènement `lens://hotkey` pour une notification.
+
+### [APP-256] `hotkeys_state` / `hotkeys_save`
+**Fichier** : `crates/lens-app/src/hotkeys.rs`
+Lecture et enregistrement des raccourcis depuis les Paramètres. La liste est nettoyée (`clean_hotkeys`), sauvée dans la configuration, puis réappliquée. `hotkeys_state` signale aussi une session Wayland, où les raccourcis globaux ne sont pas pris en charge.
+
+### [APP-257] Panneau Raccourcis
+**Fichier** : `crates/lens-app/ui/app.js`
+Une ligne par raccourci : action (actions fixes, chaque scène, chaque piste du mélangeur), case « Touches » qui capte la combinaison appuyée, bouton Supprimer. Les listes de scènes et de pistes se mettent à jour quand elles changent.
+```js
+return [...mods, e.code].join("+");
+```
+
+### [APP-258] Style des raccourcis
+**Fichier** : `crates/lens-app/ui/style.css`
+Grille action / touches / suppression, en verre comme les autres panneaux.
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`
 Calque transparent posé sur l'image du Programme. Les positions sont converties de l'écran vers le canevas logique 1920 × 1080 : la disposition est la même quelle que soit la taille de la fenêtre ou de la sortie. Un clic sélectionne la source la plus haute sous le curseur (la même que dans la liste Sources) ; clic sur le vide = aucune sélection.

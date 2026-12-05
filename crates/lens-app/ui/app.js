@@ -192,6 +192,128 @@ function initAura() {
   call("aura_state").then(renderAura);
 }
 
+// [APP-257]
+const hk = { list: [], scenes: [], strips: [] };
+
+const HK_FIXED = [
+  ["stream", "Commencer / arrêter le stream"],
+  ["record", "Commencer / arrêter l'enregistrement"],
+  ["replay", "Lancer / arrêter le replay"],
+  ["replay-save", "Sauver le replay"],
+  ["transition", "Transition (mode studio)"],
+  ["studio", "Mode studio oui / non"],
+  ["preview", "Aperçu oui / non"],
+  ["screenshot", "Capture d'écran du programme"],
+];
+
+function hkActions() {
+  return [
+    ...HK_FIXED,
+    ...hk.scenes.map((s) => [`scene:${s.id}`, `Scène : ${s.name}`]),
+    ...hk.strips.map((s) => [`mute:${s.id}`, `Couper / rétablir : ${s.name}`]),
+  ];
+}
+
+function keyLabel(keys) {
+  return keys
+    .replace(/Control/g, "Ctrl")
+    .replace(/Key([A-Z])/g, "$1")
+    .replace(/Digit(\d)/g, "$1")
+    .replace(/Numpad(\w+)/g, "Pavé $1")
+    .replace(/Arrow(\w+)/g, (_, d) => ({ Up: "↑", Down: "↓", Left: "←", Right: "→" }[d] || d));
+}
+
+function captureKeys(e) {
+  const ignore = ["Control", "Shift", "Alt", "Meta", "OS"];
+  if (ignore.some((k) => e.key === k || e.code.startsWith(k))) return null;
+  const mods = [];
+  if (e.ctrlKey) mods.push("Control");
+  if (e.altKey) mods.push("Alt");
+  if (e.shiftKey) mods.push("Shift");
+  if (e.metaKey) mods.push("Super");
+  if (!/^[A-Za-z0-9]+$/.test(e.code)) return null;
+  return [...mods, e.code].join("+");
+}
+
+function renderHotkeys() {
+  const box = document.getElementById("hotkeys");
+  const actions = hkActions();
+  box.replaceChildren(...hk.list.map((h, i) => {
+    const select = document.createElement("select");
+    for (const [value, label] of actions) select.append(new Option(label, value, false, value === h.action));
+    if (!actions.some(([v]) => v === h.action)) select.append(new Option(`(introuvable) ${h.action}`, h.action, false, true));
+    select.addEventListener("change", () => { h.action = select.value; });
+    const keys = document.createElement("input");
+    keys.readOnly = true;
+    keys.placeholder = "Clique puis appuie…";
+    keys.value = h.keys ? keyLabel(h.keys) : "";
+    keys.className = "hk-keys mono";
+    keys.addEventListener("keydown", (e) => {
+      e.preventDefault();
+      const combo = captureKeys(e);
+      if (combo) { h.keys = combo; keys.value = keyLabel(combo); }
+    });
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "btn ghost";
+    del.textContent = "Supprimer";
+    del.addEventListener("click", () => { hk.list.splice(i, 1); renderHotkeys(); });
+    const row = document.createElement("div");
+    row.className = "hk-row";
+    row.append(select, keys, del);
+    return row;
+  }));
+  if (!hk.list.length) {
+    const p = document.createElement("p");
+    p.className = "muted small";
+    p.textContent = "Aucun raccourci pour l'instant.";
+    box.append(p);
+  }
+}
+
+function renderHotkeyView(v) {
+  if (!v) return;
+  hk.list = v.hotkeys.map((h) => ({ ...h }));
+  renderHotkeys();
+  const errors = document.getElementById("hk-errors");
+  const lines = [...v.errors];
+  if (v.wayland) lines.unshift("Session Wayland : les raccourcis globaux ne marchent que dans les applications X11 et dans LENS. Une session X11 ou le portail GlobalShortcuts de KDE est nécessaire pour qu'ils marchent partout.");
+  errors.hidden = !lines.length;
+  errors.textContent = lines.join(" · ");
+}
+
+async function refreshHotkeySources() {
+  const scenes = await call("scenes_state");
+  const audio = await call("audio_state");
+  hk.scenes = scenes ? scenes.scenes.map((s) => ({ id: s.id, name: s.name })) : [];
+  hk.strips = audio ? audio.strips.map((s) => ({ id: s.id, name: s.name })) : [];
+  renderHotkeys();
+}
+
+async function initHotkeys() {
+  await refreshHotkeySources();
+  renderHotkeyView(await call("hotkeys_state"));
+  document.getElementById("hk-add").addEventListener("click", () => {
+    hk.list.push({ action: "stream", keys: "" });
+    renderHotkeys();
+  });
+  document.getElementById("hk-save").addEventListener("click", async () => {
+    const ready = hk.list.filter((h) => h.keys);
+    const v = await call("hotkeys_save", { hotkeys: ready });
+    if (v) {
+      renderHotkeyView(v);
+      document.getElementById("hk-state").textContent = `${v.hotkeys.length} raccourci(s) actif(s)`;
+    }
+  });
+  const ev = window.__TAURI__.event;
+  ev.listen("lens://scenes-changed", refreshHotkeySources);
+  ev.listen("lens://audio-changed", refreshHotkeySources);
+  ev.listen("lens://hotkey", (e) => {
+    const { ok, message } = e.payload;
+    if (typeof toast === "function" && message) toast(ok ? message : `Raccourci : ${message}`);
+  });
+}
+
 // [APP-250]
 const upd = { info: null, app: null };
 
@@ -1194,6 +1316,7 @@ async function main() {
 
   initAppearance();
   initAura();
+  initHotkeys();
   initUpdates();
   call("set_utc_offset", { minutes: -new Date().getTimezoneOffset() });
   renderStudioDemo();

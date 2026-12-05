@@ -174,6 +174,17 @@
       </div>
       <p class="banner" id="readonly" hidden>Ta configuration a été créée par une version plus récente de LENS. Elle est laissée intacte et rien n'est sauvegardé pendant cette session.</p>
     </section>
+    <section class="panel" id="hotkeys-panel">
+      <h1>Raccourcis</h1>
+      <p class="muted">Des touches qui marchent partout, même quand tu es dans ton jeu : changer de scène, lancer le stream, sauver le replay, couper un micro… Clique dans la case « Touches », puis appuie sur la combinaison voulue.</p>
+      <div class="hotkeys" id="hotkeys"></div>
+      <div class="inline">
+        <button type="button" class="btn" id="hk-add">Ajouter un raccourci</button>
+        <button type="button" class="btn primary" id="hk-save">Enregistrer les raccourcis</button>
+        <span class="muted small" id="hk-state"></span>
+      </div>
+      <p class="banner" id="hk-errors" hidden></p>
+    </section>
     <section class="panel" id="aura-panel">
       <h1>Aura</h1>
       <p class="muted">Laisse BLAST Broadcaster (ou tout outil compatible obs-websocket 5 : Streamer.bot, Touch Portal, Stream Deck…) piloter LENS : scènes, stream, enregistrement, volumes, texte « Now Playing », captures. Le mot de passe est rangé dans le trousseau du système.</p>

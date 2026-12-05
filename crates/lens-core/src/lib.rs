@@ -4,9 +4,10 @@ mod scenes;
 mod text;
 
 pub use config::{
-    AURA_PORT, Appearance, AudioConfig, AuraConfig, ConfigError, ModuleConfig, MonitorConfig,
-    OutputConfig, PlatformsConfig, REPLAY_SECONDS, StripConfig, TwitchConfig, UpdatesConfig,
-    UserConfig, WALLPAPER_EXTENSIONS, WALLPAPERS, is_valid_client_id, is_wallpaper_file,
+    AURA_PORT, Appearance, AudioConfig, AuraConfig, ConfigError, HOTKEYS_MAX, Hotkey, ModuleConfig,
+    MonitorConfig, OutputConfig, PlatformsConfig, REPLAY_SECONDS, StripConfig, TwitchConfig,
+    UpdatesConfig, UserConfig, WALLPAPER_EXTENSIONS, WALLPAPERS, clean_hotkeys, is_valid_client_id,
+    is_wallpaper_file,
 };
 pub use groups::{Group, GroupOp};
 pub use scenes::{

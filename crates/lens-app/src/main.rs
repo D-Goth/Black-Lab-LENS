@@ -6,6 +6,7 @@ mod base64;
 mod catalog;
 mod commands;
 mod gpumon;
+mod hotkeys;
 mod journal;
 mod output;
 mod overlay;
@@ -33,6 +34,11 @@ fn main() -> anyhow::Result<()> {
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(hotkeys::on_shortcut)
+                .build(),
+        )
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let config_path = app.path().app_config_dir()?.join("config.json");
@@ -49,6 +55,8 @@ fn main() -> anyhow::Result<()> {
             app.manage(projector::Views::default());
             app.manage(sysmon::LastLoad::default());
             app.manage(aura::Shared::default());
+            app.manage(hotkeys::Hotkeys::default());
+            hotkeys::apply(app.handle());
             let aura_app = app.handle().clone();
             std::thread::spawn(move || aura::sync(&aura_app));
             output::spawn_monitor(app.handle().clone());
@@ -66,6 +74,8 @@ fn main() -> anyhow::Result<()> {
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
             commands::set_module_loaded,
+            hotkeys::hotkeys_state,
+            hotkeys::hotkeys_save,
             update::app_info,
             update::check_update,
             update::save_updates,
