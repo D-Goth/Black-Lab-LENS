@@ -17,6 +17,7 @@ mod projector;
 mod scenes;
 mod state;
 mod sysmon;
+mod update;
 
 use std::sync::Mutex;
 
@@ -38,6 +39,7 @@ fn main() -> anyhow::Result<()> {
                 .with_handler(hotkeys::on_shortcut)
                 .build(),
         )
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let config_path = app.path().app_config_dir()?.join("config.json");
             app.manage(Mutex::new(AppState::init(Some(config_path))));
@@ -74,6 +76,11 @@ fn main() -> anyhow::Result<()> {
             commands::set_module_loaded,
             hotkeys::hotkeys_state,
             hotkeys::hotkeys_save,
+            update::app_info,
+            update::check_update,
+            update::save_updates,
+            update::install_update,
+            update::open_link,
             aura::aura_state,
             aura::aura_save,
             aura::aura_set_password,

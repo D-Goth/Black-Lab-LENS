@@ -310,6 +310,15 @@ impl AppState {
         self.save()
     }
 
+    pub fn updates_config(&self) -> lens_core::UpdatesConfig {
+        self.config.updates.clone()
+    }
+
+    pub fn set_updates_config(&mut self, updates: lens_core::UpdatesConfig) -> Result<(), String> {
+        self.config.updates = updates;
+        self.save()
+    }
+
     pub fn aura_config(&self) -> lens_core::AuraConfig {
         self.config.aura
     }

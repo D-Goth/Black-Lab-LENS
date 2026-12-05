@@ -205,6 +205,9 @@ Un raccourci global : une action et une combinaison de touches au format du gref
 ```rust
 pub struct Hotkey { pub action: String, pub keys: String }
 ```
+### [COR-60] `UpdatesConfig`
+**Fichier** : `crates/lens-core/src/config.rs`
+Vérifier les mises à jour au démarrage (oui par défaut) et version ignorée. Une version ignorée mal formée dans la configuration est oubliée.
 
 ## lens-audio (`AUD`)
 
@@ -3332,6 +3335,42 @@ Enregistre les dernières secondes dans le dossier d'enregistrement (`LENS Repla
 **Fichier** : `crates/lens-app/ui/style.css`
 Le panneau en verre du Catalogue prend la hauteur de la fenêtre, quelle qu'elle soit ; seule la grille des modules défile à l'intérieur. Avant, le panneau se tassait et les dernières tuiles débordaient en dessous quand la fenêtre était petite. Dans les Paramètres, les panneaux gardent leur hauteur et c'est la page qui défile. Le mélangeur défile aussi en hauteur quand il manque de place.
 
+### [APP-243] Dépôt et version
+**Fichier** : `crates/lens-app/src/update.rs`
+`REPO` (où sont publiées les versions) et `CURRENT` (version compilée, prise dans `Cargo.toml`).
+
+### [APP-244] `is_newer`
+**Fichier** : `crates/lens-app/src/update.rs`
+Compare deux versions avec la crate `semver` : `0.2.0` > `0.1.9`, une version finale > sa préversion (`0.1.0` > `0.1.0-rc.1`), un tag qui n'est pas une version n'est jamais « plus récent ».
+
+### [APP-245] `installer`
+**Fichier** : `crates/lens-app/src/update.rs`
+Comment cette copie de LENS a été installée (installateur Windows, AppImage, .deb…), d'après Tauri. Sans installateur (compilée depuis les sources), la mise à jour automatique est désactivée.
+
+### [APP-246] `check`
+**Fichier** : `crates/lens-app/src/update.rs`
+Demande la dernière version publiée à GitHub (10 s au plus). Les brouillons et préversions sont ignorés ; un dépôt sans version (ou privé) répond « aucune version ».
+
+### [APP-247] Commandes d'information
+**Fichier** : `crates/lens-app/src/update.rs`
+`app_info` (version, type d'installation, réglages), `check_update` (une vérification automatique ne remonte rien si c'est à jour, ignoré ou injoignable), `save_updates`.
+
+### [APP-248] `install_update`
+**Fichier** : `crates/lens-app/src/update.rs`
+Télécharge la mise à jour avec `tauri-plugin-updater`, qui **vérifie la signature** avec la clé publique de `tauri.conf.json`, installe puis relance LENS. Refusée pendant un stream, un enregistrement ou un replay (vérifié avant et après le téléchargement). La progression part vers l'interface (`lens://update-progress`).
+
+### [APP-249] `open_link`
+**Fichier** : `crates/lens-app/src/update.rs`
+Ouvre une page du dépôt dans le navigateur ; tout autre lien est refusé.
+
+### [APP-250] À propos et mises à jour
+**Fichier** : `crates/lens-app/ui/app.js`
+Panneau des Paramètres (version, vérification au démarrage, notes de version, installer, ignorer) et bandeau en haut de l'écran quand une nouvelle version est trouvée au démarrage.
+
+### [APP-251] Style des mises à jour
+**Fichier** : `crates/lens-app/ui/style.css`
+Encadré de la nouvelle version (notes défilantes) et bandeau d'annonce.
+
 ### [APP-252] `Hotkeys`
 **Fichier** : `crates/lens-app/src/hotkeys.rs`
 État des raccourcis : la liste active et les erreurs d'enregistrement (combinaison déjà prise par une autre application, touche inconnue).
@@ -3365,7 +3404,6 @@ return [...mods, e.code].join("+");
 ### [APP-258] Style des raccourcis
 **Fichier** : `crates/lens-app/ui/style.css`
 Grille action / touches / suppression, en verre comme les autres panneaux.
-
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`
 Calque transparent posé sur l'image du Programme. Les positions sont converties de l'écran vers le canevas logique 1920 × 1080 : la disposition est la même quelle que soit la taille de la fenêtre ou de la sortie. Un clic sélectionne la source la plus haute sous le curseur (la même que dans la liste Sources) ; clic sur le vide = aucune sélection.

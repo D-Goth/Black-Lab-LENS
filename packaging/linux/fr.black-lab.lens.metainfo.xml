@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>fr.black-lab.lens</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>CC-BY-NC-4.0</project_license>
+  <name>Black-Lab LENS</name>
+  <summary>Studio de diffusion en direct</summary>
+  <summary xml:lang="en">Live streaming studio</summary>
+  <developer id="fr.black-lab">
+    <name>Loïc HERAUDEAU (D-Goth)</name>
+  </developer>
+  <description>
+    <p>Black-Lab LENS (Live Encoding &amp; Network Studio) est un studio de diffusion en direct, alternative à OBS, au rendu entièrement fait par la carte graphique.</p>
+    <ul>
+      <li>Scènes, sources, filtres, mode studio, transitions, projecteurs et multiview</li>
+      <li>Mélangeur multi-bus avec vumètres et LUFS</li>
+      <li>Diffusion multi-plateformes (Twitch, YouTube, Kick), enregistrement multipiste, replay</li>
+      <li>Chat unifié, Gamebar, Input Display, surface de dessin</li>
+      <li>Pilotable par BLAST Broadcaster et tout outil compatible obs-websocket 5</li>
+    </ul>
+    <p xml:lang="en">Black-Lab LENS is a GPU-rendered live streaming studio: scenes, mixer, multi-platform streaming, recording and replay, remote control through the obs-websocket 5 protocol.</p>
+  </description>
+  <launchable type="desktop-id">Black-Lab LENS.desktop</launchable>
+  <icon type="stock">lens</icon>
+  <url type="homepage">https://github.com/D-Goth/Black-Lab-LENS</url>
+  <url type="bugtracker">https://github.com/D-Goth/Black-Lab-LENS/issues</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Video</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+</component>
