@@ -32,6 +32,11 @@
 </header>
 
 <p class="banner" id="banner" hidden></p>
+<div class="update-banner" id="update-banner" hidden>
+  <span id="update-banner-text"></span>
+  <button type="button" class="btn primary" id="update-banner-open">Voir</button>
+  <button type="button" class="btn ghost" id="update-banner-close" aria-label="Fermer">×</button>
+</div>
 
 <section class="view" id="view-studio">
   <div class="studio">
@@ -310,6 +315,29 @@
           </div>
         </article>
       </div>
+    </section>
+    <section class="panel" id="about-panel">
+      <h1>À propos et mises à jour</h1>
+      <p class="muted" id="about-version"></p>
+      <div class="form-grid">
+        <label for="upd-auto">Au démarrage</label>
+        <label class="check"><input type="checkbox" id="upd-auto"> Vérifier s'il existe une nouvelle version</label>
+      </div>
+      <div class="inline">
+        <button type="button" class="btn" id="upd-check">Vérifier maintenant</button>
+        <button type="button" class="btn ghost" id="upd-releases">Toutes les versions</button>
+      </div>
+      <div class="update-box" id="upd-box" hidden>
+        <strong id="upd-title"></strong>
+        <pre class="update-notes" id="upd-notes"></pre>
+        <div class="inline">
+          <button type="button" class="btn primary" id="upd-install">Installer et redémarrer</button>
+          <button type="button" class="btn" id="upd-page">Voir sur GitHub</button>
+          <button type="button" class="btn ghost" id="upd-skip">Ignorer cette version</button>
+          <span class="muted small" id="upd-progress"></span>
+        </div>
+      </div>
+      <p class="muted small" id="upd-state"></p>
     </section>
   </div>
 </section>
