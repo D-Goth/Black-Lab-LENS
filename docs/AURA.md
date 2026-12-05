@@ -25,7 +25,7 @@ Si OBS tourne en même temps sur le même PC avec son serveur WebSocket, change 
 | Général | `GetVersion`, `GetStats` |
 | Scènes | `GetSceneList`, `GetCurrentProgramScene`, `SetCurrentProgramScene`, `GetCurrentPreviewScene`, `SetCurrentPreviewScene`, `GetStudioModeEnabled`, `SetStudioModeEnabled`, `TriggerStudioModeTransition` |
 | Stream | `GetStreamStatus`, `StartStream`, `StopStream`, `ToggleStream` |
-| Enregistrement | `GetRecordStatus`, `StartRecord`, `StopRecord`, `ToggleRecord` |
+| Enregistrement | `GetRecordStatus`, `StartRecord`, `StopRecord`, `ToggleRecord`, `PauseRecord`, `ResumeRecord`, `ToggleRecordPause` |
 | Entrées | `GetInputList`, `GetInputMute`, `SetInputMute`, `ToggleInputMute`, `GetInputVolume`, `SetInputVolume`, `GetInputSettings`, `SetInputSettings` (sources Texte : `text`, `size`, `color`) |
 | Captures | `SaveSourceScreenshot`, `GetSourceScreenshot` (pour une **scène**) |
 | Replay | `GetReplayBufferStatus`, `StartReplayBuffer`, `StopReplayBuffer`, `ToggleReplayBuffer`, `SaveReplayBuffer`, `GetLastReplayBufferReplay` |

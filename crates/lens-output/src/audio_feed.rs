@@ -7,6 +7,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::OutputError;
+use crate::pause::PauseClock;
 
 pub const MIXER_CHANNELS: usize = 8;
 pub const MIXER_RATE: u64 = 48_000;
@@ -62,7 +63,11 @@ pub struct AudioFeed {
 }
 
 impl AudioFeed {
-    pub fn start(mut pull: AudioPull, channels: Vec<usize>) -> Result<Self, OutputError> {
+    pub fn start(
+        mut pull: AudioPull,
+        channels: Vec<usize>,
+        pause: Arc<PauseClock>,
+    ) -> Result<Self, OutputError> {
         let listener =
             TcpListener::bind("127.0.0.1:0").map_err(|e| OutputError::Network(e.to_string()))?;
         listener
@@ -103,8 +108,16 @@ impl AudioFeed {
                     samples.clear();
                     bytes.clear();
                     pull(&mut samples);
+                    // [OUT-78]
+                    if pause.is_paused() {
+                        continue;
+                    }
+                    let now = Instant::now();
+                    let active = now
+                        .saturating_duration_since(started)
+                        .saturating_sub(pause.paused_for(now));
                     let incoming = (samples.len() / MIXER_CHANNELS) as u64;
-                    let due = (started.elapsed().as_secs_f64() * MIXER_RATE as f64) as u64;
+                    let due = (active.as_secs_f64() * MIXER_RATE as f64) as u64;
                     let (keep, pad) = pacing(sent, due, incoming);
                     if keep {
                         select_channels(&samples, &channels, &mut bytes);
@@ -171,6 +184,7 @@ mod tests {
         let mut feed = AudioFeed::start(
             Box::new(|out: &mut Vec<f32>| out.extend([0.5f32; MIXER_CHANNELS * 48])),
             vec![0, 1],
+            Arc::default(),
         )
         .unwrap();
         let addr = feed.url().trim_start_matches("tcp://").to_owned();

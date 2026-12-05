@@ -154,6 +154,8 @@ pub struct OutputView {
     streaming: bool,
     previewing: bool,
     recording: bool,
+    record_paused: bool,
+    record_pausable: bool,
     replaying: bool,
     replay_seconds: Vec<u32>,
     error: Option<String>,
@@ -169,6 +171,7 @@ pub struct OutputStatus {
     pub(crate) previewing: bool,
     pub(crate) uptime_s: u64,
     pub(crate) record_uptime_s: u64,
+    pub(crate) record_paused: bool,
     pub(crate) fps: f32,
     pub(crate) net_kbps: f32,
     pub(crate) cong_pct: f32,
@@ -264,6 +267,8 @@ fn view(app: &AppHandle) -> Result<OutputView, String> {
         detected: m.detected,
         streaming: m.stream.is_some(),
         recording: m.record.is_some(),
+        record_paused: m.record.as_ref().is_some_and(OutputJob::is_paused),
+        record_pausable: m.record.as_ref().is_some_and(OutputJob::can_pause),
         replaying: m.replay.is_some(),
         replay_seconds: lens_core::REPLAY_SECONDS.to_vec(),
         previewing: m.preview.is_some() || engine_preview,
@@ -499,6 +504,7 @@ fn compute_status(
         recording: m.record.is_some(),
         replaying: m.replay.is_some(),
         record_uptime_s: record.map(|r| r.uptime_s).unwrap_or(0),
+        record_paused: record.is_some_and(|r| r.paused),
         error: m.last_error.clone(),
         ..OutputStatus::default()
     };
@@ -889,6 +895,33 @@ pub async fn output_stop_record(app: AppHandle) -> Result<OutputView, String> {
     }
     notify(&app);
     view(&app)
+}
+
+// [APP-259]
+#[tauri::command]
+pub async fn output_pause_record(app: AppHandle, paused: bool) -> Result<OutputView, String> {
+    let changed = {
+        let shared = app.state::<Shared>();
+        let m = shared
+            .lock()
+            .map_err(|_| "diffusion indisponible".to_owned())?;
+        let job = m
+            .record
+            .as_ref()
+            .ok_or_else(|| "aucun enregistrement en cours".to_owned())?;
+        job.set_paused(paused).map_err(|e| e.to_string())?
+    };
+    if changed {
+        notify(&app);
+        crate::aura::record_paused(&app, paused);
+    }
+    view(&app)
+}
+
+pub(crate) fn record_paused(app: &AppHandle) -> Option<bool> {
+    let shared = app.try_state::<Shared>()?;
+    let m = shared.lock().ok()?;
+    m.record.as_ref().map(OutputJob::is_paused)
 }
 
 // [APP-126]

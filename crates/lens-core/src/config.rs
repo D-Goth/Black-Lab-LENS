@@ -41,6 +41,7 @@ pub const HOTKEYS_MAX: usize = 128;
 const HOTKEY_ACTIONS: &[&str] = &[
     "stream",
     "record",
+    "record-pause",
     "replay",
     "replay-save",
     "transition",

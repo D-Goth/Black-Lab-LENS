@@ -165,6 +165,18 @@ async fn run(app: &AppHandle, action: &str) -> Result<String, String> {
             "record" => crate::output::output_start_record(app.clone())
                 .await
                 .map(|_| "Enregistrement lancé".to_owned()),
+            "record-pause" => match crate::output::record_paused(app) {
+                Some(paused) => crate::output::output_pause_record(app.clone(), !paused)
+                    .await
+                    .map(|_| {
+                        if paused {
+                            "Enregistrement repris".to_owned()
+                        } else {
+                            "Enregistrement en pause".to_owned()
+                        }
+                    }),
+                None => Err("aucun enregistrement en cours".to_owned()),
+            },
             "replay" if replay => crate::output::output_stop_replay(app.clone())
                 .await
                 .map(|_| "Replay arrêté".to_owned()),

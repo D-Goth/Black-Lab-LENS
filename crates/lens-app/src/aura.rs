@@ -364,6 +364,21 @@ pub fn outputs_changed(app: &AppHandle, status: &OutputStatus) {
 }
 
 // [APP-240]
+// [APP-260]
+pub fn record_paused(app: &AppHandle, paused: bool) {
+    let state = if paused {
+        "OBS_WEBSOCKET_OUTPUT_PAUSED"
+    } else {
+        "OBS_WEBSOCKET_OUTPUT_RESUMED"
+    };
+    emit(
+        app,
+        "RecordStateChanged",
+        intent::OUTPUTS,
+        json!({"outputActive": true, "outputState": state, "outputPath": Value::Null}),
+    );
+}
+
 pub fn replay_changed(app: &AppHandle, active: bool) {
     emit(
         app,
@@ -475,6 +490,9 @@ const REQUESTS: &[&str] = &[
     "StartRecord",
     "StopRecord",
     "ToggleRecord",
+    "ToggleRecordPause",
+    "PauseRecord",
+    "ResumeRecord",
     "GetInputList",
     "GetInputMute",
     "SetInputMute",
@@ -606,7 +624,7 @@ impl Host for LensHost {
                 let ms = s.as_ref().map(|s| s.record_uptime_s * 1000).unwrap_or(0);
                 Ok(json!({
                     "outputActive": s.as_ref().is_some_and(|s| s.recording),
-                    "outputPaused": false,
+                    "outputPaused": s.as_ref().is_some_and(|s| s.record_paused),
                     "outputTimecode": timecode(ms),
                     "outputDuration": ms,
                     "outputBytes": 0,
@@ -644,10 +662,37 @@ impl Host for LensHost {
                     Value::Null
                 })
             }
-            "ToggleRecordPause" | "PauseRecord" | "ResumeRecord" => Err(fail(
-                Status::RequestProcessingFailed,
-                "LENS ne sait pas encore mettre un enregistrement en pause",
-            )),
+            "ToggleRecordPause" | "PauseRecord" | "ResumeRecord" => {
+                let Some(paused) = crate::output::record_paused(app) else {
+                    return Err(fail(
+                        Status::OutputNotRunning,
+                        "aucun enregistrement en cours",
+                    ));
+                };
+                let want = match kind {
+                    "PauseRecord" if paused => {
+                        return Err(fail(
+                            Status::OutputPaused,
+                            "l'enregistrement est déjà en pause",
+                        ));
+                    }
+                    "ResumeRecord" if !paused => {
+                        return Err(fail(
+                            Status::OutputNotPaused,
+                            "l'enregistrement n'est pas en pause",
+                        ));
+                    }
+                    "PauseRecord" => true,
+                    "ResumeRecord" => false,
+                    _ => !paused,
+                };
+                tauri::async_runtime::block_on(crate::output::output_pause_record(
+                    app.clone(),
+                    want,
+                ))
+                .map_err(|e| fail(Status::RequestProcessingFailed, e))?;
+                Ok(Value::Null)
+            }
             "GetReplayBufferStatus" => Ok(json!({"outputActive": replaying(app)})),
             "StartReplayBuffer" | "StopReplayBuffer" | "ToggleReplayBuffer" => {
                 let on = replaying(app);

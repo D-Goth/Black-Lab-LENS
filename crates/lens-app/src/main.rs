@@ -124,6 +124,7 @@ fn main() -> anyhow::Result<()> {
             overlay::set_utc_offset,
             output::output_stop_stream,
             output::output_start_record,
+            output::output_pause_record,
             output::output_stop_record,
             output::output_start_replay,
             output::output_stop_replay,

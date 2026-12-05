@@ -201,7 +201,7 @@ Durées de replay proposées : 15 s, 30 s, 1, 2, 3 ou 5 minutes (30 s par défau
 
 ### [COR-61] `Hotkey`
 **Fichier** : `crates/lens-core/src/config.rs`
-Un raccourci global : une action et une combinaison de touches au format du greffon Tauri (`Control+Shift+KeyF`). Les actions fixes sont `stream`, `record`, `replay`, `replay-save`, `transition`, `studio`, `preview`, `screenshot` ; s'y ajoutent `scene:<id>` et `mute:<piste>`. `clean_hotkeys` retire les entrées invalides, les combinaisons en double (sans tenir compte de la casse) et coupe à 128 raccourcis.
+Un raccourci global : une action et une combinaison de touches au format du greffon Tauri (`Control+Shift+KeyF`). Les actions fixes sont `stream`, `record`, `record-pause`, `replay`, `replay-save`, `transition`, `studio`, `preview`, `screenshot` ; s'y ajoutent `scene:<id>` et `mute:<piste>`. `clean_hotkeys` retire les entrées invalides, les combinaisons en double (sans tenir compte de la casse) et coupe à 128 raccourcis.
 ```rust
 pub struct Hotkey { pub action: String, pub keys: String }
 ```
@@ -1337,6 +1337,43 @@ Choisit les morceaux les plus récents (par date de modification) qui couvrent l
 ### [OUT-74] `save_replay`
 **Fichier** : `crates/lens-output/src/replay.rs`
 Assemble ces morceaux sans réencoder (`-f concat … -c copy`) en un fichier MKV : la sauvegarde prend une fraction de seconde et ne coûte presque rien au processeur.
+
+### [OUT-75] `PauseClock`
+**Fichier** : `crates/lens-output/src/pause.rs`
+Horloge de pause d'une sortie : un drapeau lu sans verrou à chaque image (`is_paused`) et le cumul du temps passé en pause.
+```rust
+pub struct PauseClock { paused: AtomicBool, state: Mutex<PauseState> }
+```
+
+### [OUT-76] `PauseClock::set`
+**Fichier** : `crates/lens-output/src/pause.rs`
+Met en pause ou reprend. Renvoie `false` si rien ne change (pause demandée alors qu'on est déjà en pause) : l'appelant n'envoie alors pas de notification en double.
+
+### [OUT-77] `PauseClock::paused_for`
+**Fichier** : `crates/lens-output/src/pause.rs`
+Temps total passé en pause, pause en cours comprise. Sert à la durée affichée (« REC 00:01:12 » ne compte pas les pauses) et au rythme du son.
+
+### [OUT-78] Son en pause
+**Fichier** : `crates/lens-output/src/audio_feed.rs`
+Pendant la pause, le son du mélangeur est lu puis jeté : rien n'est envoyé à FFmpeg. Le rythme est calculé sur le temps actif (temps écoulé moins `paused_for`), sinon LENS comblerait la pause avec du silence à la reprise.
+```rust
+let active = now.saturating_duration_since(started).saturating_sub(pause.paused_for(now));
+```
+
+### [OUT-79] Image en pause
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+`FrameSink::write` n'envoie pas l'image pendant la pause mais répond « ouvert » : le moteur continue pour les autres sorties (le stream ne s'arrête pas). Comme FFmpeg date les images brutes à leur numéro, le fichier reprend sans trou ni image figée.
+
+### [OUT-80] `can_pause`
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+La pause n'est possible qu'avec l'image des scènes et le son du mélangeur : ce sont les deux entrées que LENS envoie lui-même à FFmpeg. Les autres (capture directe, bip, micro DirectShow) sont lues en temps réel par FFmpeg et se décaleraient.
+```rust
+settings.video == VideoSource::Scene && matches!(settings.audio, AudioSource::Mixer(_))
+```
+
+### [OUT-81] `OutputJob::set_paused`
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+Pause d'un enregistrement. Refusée (avec la raison) si la sortie ne peut pas être mise en pause ; seul `start_record` rend une sortie pausable.
 
 ## lens-input (`INP`)
 
@@ -3365,6 +3402,18 @@ return [...mods, e.code].join("+");
 ### [APP-258] Style des raccourcis
 **Fichier** : `crates/lens-app/ui/style.css`
 Grille action / touches / suppression, en verre comme les autres panneaux.
+
+### [APP-259] `output_pause_record`
+**Fichier** : `crates/lens-app/src/output.rs`
+Met l'enregistrement en pause ou le reprend (bouton Pause, raccourci `record-pause`, Aura). Le stream et le replay continuent. Prévient l'interface et les clients Aura seulement si l'état change.
+
+### [APP-260] `aura::record_paused`
+**Fichier** : `crates/lens-app/src/aura.rs`
+Évènement `RecordStateChanged` avec `OBS_WEBSOCKET_OUTPUT_PAUSED` ou `OBS_WEBSOCKET_OUTPUT_RESUMED`, comme OBS. Les requêtes `PauseRecord`, `ResumeRecord` et `ToggleRecordPause` sont acceptées ; `GetRecordStatus` renvoie le vrai `outputPaused`.
+
+### [APP-261] Bouton Pause
+**Fichier** : `crates/lens-app/ui/app.js`
+Visible pendant l'enregistrement, devient « Reprendre » en pause ; la pastille affiche « REC en pause ». Grisé (avec la raison en info-bulle) quand la pause n'est pas possible.
 
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`

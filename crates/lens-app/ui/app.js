@@ -198,6 +198,7 @@ const hk = { list: [], scenes: [], strips: [] };
 const HK_FIXED = [
   ["stream", "Commencer / arrêter le stream"],
   ["record", "Commencer / arrêter l'enregistrement"],
+  ["record-pause", "Pause / reprise de l'enregistrement"],
   ["replay", "Lancer / arrêter le replay"],
   ["replay-save", "Sauver le replay"],
   ["transition", "Transition (mode studio)"],
@@ -945,6 +946,12 @@ function renderOutput(v) {
     ? `FFmpeg ${v.ffmpeg.version} trouvé · ${v.encoders.length} encodeur(s) utilisable(s)${v.ffmpeg.desktop_duplication ? " · capture d'écran par la carte graphique" : ""}`
     : v.detected ? "FFmpeg introuvable : installe-le ou indique son chemin." : "Détection…";
   setLiveButtons(v.streaming, v.recording);
+  if (v.recording) setRecordPaused(!!v.record_paused);
+  const pauseBtn = document.getElementById("btn-rec-pause");
+  pauseBtn.disabled = v.recording && !v.record_pausable;
+  pauseBtn.title = pauseBtn.disabled
+    ? "Pause possible seulement avec l'image des scènes et le son du mélangeur"
+    : "Met l'enregistrement en pause : le stream continue";
   if (v.error) showBanner(v.error);
 }
 
@@ -1012,10 +1019,20 @@ function setReplay(on) {
   document.getElementById("btn-replay-save").hidden = !on;
 }
 
+// [APP-261]
+function setRecordPaused(paused) {
+  out.recordPaused = paused;
+  const btn = document.getElementById("btn-rec-pause");
+  btn.textContent = paused ? "Reprendre" : "Pause";
+  btn.classList.toggle("on", paused);
+}
+
 // [APP-87]
 function setLiveButtons(streaming, recording) {
   out.streaming = streaming;
   out.recording = recording;
+  document.getElementById("btn-rec-pause").hidden = !recording;
+  if (!recording) setRecordPaused(false);
   const stream = document.getElementById("btn-stream");
   stream.textContent = streaming ? "Arrêter le stream" : "Commencer le stream";
   stream.className = streaming ? "btn danger" : "btn primary";
@@ -1078,7 +1095,8 @@ function onOutputStatus(s) {
   if (s.streaming && targets.length > 1) {
     for (const t of targets) parts.push(`${t.label} ${t.connected ? "✓" : t.reconnects > 0 ? "reconnexion…" : "…"}`);
   }
-  if (s.recording) parts.push(`REC ${formatUptime(s.record_uptime_s)}`);
+  if (!!s.record_paused !== !!out.recordPaused) setRecordPaused(!!s.record_paused);
+  if (s.recording) parts.push(`${s.record_paused ? "REC en pause" : "REC"} ${formatUptime(s.record_uptime_s)}`);
   pill.textContent = parts.join(" · ");
   const live = s.streaming || s.recording;
   const pct = (v, bad) => (v > 0 ? Math.max(0.15, Math.min(1, v / bad)) : 0);
@@ -1192,6 +1210,13 @@ async function initOutput() {
     recBtn.disabled = true;
     await run(out.recording ? "output_stop_record" : "output_start_record");
     recBtn.disabled = false;
+  });
+  const pauseBtn = document.getElementById("btn-rec-pause");
+  pauseBtn.addEventListener("click", async () => {
+    pauseBtn.disabled = true;
+    const v = await call("output_pause_record", { paused: !out.recordPaused });
+    pauseBtn.disabled = false;
+    if (v) setRecordPaused(!!v.record_paused);
   });
   const replayBtn = document.getElementById("btn-replay");
   replayBtn.addEventListener("click", async () => {
