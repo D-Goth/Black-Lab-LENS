@@ -26,6 +26,8 @@
   <span class="pill on-air live-timer" id="live-pill" hidden></span>
   <button type="button" class="btn primary" id="btn-stream">Commencer le stream</button>
   <button type="button" class="btn" id="btn-rec">Enregistrer</button>
+  <button type="button" class="btn" id="btn-replay" title="Garde en mémoire les dernières secondes du programme">Replay</button>
+  <button type="button" class="btn primary" id="btn-replay-save" title="Enregistre les dernières secondes dans le dossier d'enregistrement" hidden>Sauver le replay</button>
 </header>
 
 <p class="banner" id="banner" hidden></p>
@@ -219,6 +221,8 @@
         <select id="out-preview-width"></select>
         <label for="out-preview-fps">Aperçu (images par seconde)</label>
         <select id="out-preview-fps"></select>
+        <label for="out-replay">Durée du replay</label>
+        <select id="out-replay"></select>
         <label for="out-encoder">Encodeur</label>
         <select id="out-encoder"></select>
         <label for="out-vkbps">Débit vidéo (kb/s)</label>

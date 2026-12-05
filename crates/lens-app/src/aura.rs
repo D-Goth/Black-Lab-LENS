@@ -25,6 +25,7 @@ pub struct AuraState {
     outputs: Option<(bool, bool)>,
     status: Option<OutputStatus>,
     audio: Vec<(String, String, u8, bool)>,
+    last_replay: Option<String>,
 }
 
 pub type Shared = Mutex<AuraState>;
@@ -362,6 +363,26 @@ pub fn outputs_changed(app: &AppHandle, status: &OutputStatus) {
     }
 }
 
+// [APP-240]
+pub fn replay_changed(app: &AppHandle, active: bool) {
+    emit(
+        app,
+        "ReplayBufferStateChanged",
+        intent::OUTPUTS,
+        json!({"outputActive": active, "outputState": state_name(active)}),
+    );
+}
+
+pub fn replay_saved(app: &AppHandle, path: &str) {
+    with(app, |s| s.last_replay = Some(path.to_owned()));
+    emit(
+        app,
+        "ReplayBufferSaved",
+        intent::OUTPUTS,
+        json!({"savedReplayPath": path}),
+    );
+}
+
 pub fn clients_changed(app: &AppHandle, count: usize) {
     with(app, |s| s.clients = count);
     notify(app);
@@ -464,6 +485,12 @@ const REQUESTS: &[&str] = &[
     "SetInputSettings",
     "SaveSourceScreenshot",
     "GetSourceScreenshot",
+    "GetReplayBufferStatus",
+    "StartReplayBuffer",
+    "StopReplayBuffer",
+    "ToggleReplayBuffer",
+    "SaveReplayBuffer",
+    "GetLastReplayBufferReplay",
 ];
 
 impl Host for LensHost {
@@ -549,7 +576,7 @@ impl Host for LensHost {
                 }))
             }
             "StartStream" | "StopStream" | "ToggleStream" => {
-                let on = last_status(app).is_some_and(|s| s.streaming);
+                let on = crate::output::live_state(app).0;
                 let start = match kind {
                     "StartStream" if on => {
                         return Err(fail(Status::OutputRunning, "le stream est déjà lancé"));
@@ -586,7 +613,7 @@ impl Host for LensHost {
                 }))
             }
             "StartRecord" | "StopRecord" | "ToggleRecord" => {
-                let on = last_status(app).is_some_and(|s| s.recording);
+                let on = crate::output::live_state(app).1;
                 let start = match kind {
                     "StartRecord" if on => {
                         return Err(fail(
@@ -621,14 +648,46 @@ impl Host for LensHost {
                 Status::RequestProcessingFailed,
                 "LENS ne sait pas encore mettre un enregistrement en pause",
             )),
-            "SaveReplayBuffer"
-            | "GetReplayBufferStatus"
-            | "StartReplayBuffer"
-            | "StopReplayBuffer"
-            | "ToggleReplayBuffer" => Err(fail(
-                Status::InvalidResourceState,
-                "LENS n'a pas encore de replay buffer",
-            )),
+            "GetReplayBufferStatus" => Ok(json!({"outputActive": replaying(app)})),
+            "StartReplayBuffer" | "StopReplayBuffer" | "ToggleReplayBuffer" => {
+                let on = replaying(app);
+                let start = match kind {
+                    "StartReplayBuffer" if on => {
+                        return Err(fail(Status::OutputRunning, "le replay est déjà lancé"));
+                    }
+                    "StopReplayBuffer" if !on => {
+                        return Err(fail(Status::OutputNotRunning, "le replay n'est pas lancé"));
+                    }
+                    "StartReplayBuffer" => true,
+                    "StopReplayBuffer" => false,
+                    _ => !on,
+                };
+                let app = app.clone();
+                let result = if start {
+                    tauri::async_runtime::block_on(crate::output::output_start_replay(app))
+                } else {
+                    tauri::async_runtime::block_on(crate::output::output_stop_replay(app))
+                };
+                result.map_err(|e| fail(Status::RequestProcessingFailed, e))?;
+                Ok(if kind == "ToggleReplayBuffer" {
+                    json!({"outputActive": start})
+                } else {
+                    Value::Null
+                })
+            }
+            "SaveReplayBuffer" => {
+                if !replaying(app) {
+                    return Err(fail(Status::OutputNotRunning, "le replay n'est pas lancé"));
+                }
+                tauri::async_runtime::block_on(crate::output::output_save_replay(app.clone()))
+                    .map_err(|e| fail(Status::RequestProcessingFailed, e))?;
+                Ok(Value::Null)
+            }
+            "GetLastReplayBufferReplay" => {
+                let path = with(app, |s| s.last_replay.clone()).flatten();
+                path.map(|p| json!({"savedReplayPath": p}))
+                    .ok_or_else(|| fail(Status::ResourceNotFound, "aucun replay enregistré"))
+            }
             "GetInputList" => input_list(app, data["inputKind"].as_str()),
             "GetInputMute" => {
                 let strip = find_strip(app, data)?;
@@ -929,6 +988,10 @@ fn input_list(app: &AppHandle, only: Option<&str>) -> Result<Value, Failure> {
         inputs.retain(|i| i["inputKind"] == k);
     }
     Ok(json!({"inputs": inputs}))
+}
+
+fn replaying(app: &AppHandle) -> bool {
+    crate::output::live_state(app).2
 }
 
 fn last_status(app: &AppHandle) -> Option<OutputStatus> {

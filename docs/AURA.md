@@ -28,12 +28,13 @@ Si OBS tourne en même temps sur le même PC avec son serveur WebSocket, change 
 | Enregistrement | `GetRecordStatus`, `StartRecord`, `StopRecord`, `ToggleRecord` |
 | Entrées | `GetInputList`, `GetInputMute`, `SetInputMute`, `ToggleInputMute`, `GetInputVolume`, `SetInputVolume`, `GetInputSettings`, `SetInputSettings` (sources Texte : `text`, `size`, `color`) |
 | Captures | `SaveSourceScreenshot`, `GetSourceScreenshot` (pour une **scène**) |
+| Replay | `GetReplayBufferStatus`, `StartReplayBuffer`, `StopReplayBuffer`, `ToggleReplayBuffer`, `SaveReplayBuffer`, `GetLastReplayBufferReplay` |
 
 Les lots de requêtes (op 8) sont acceptés.
 
-Événements envoyés : `CurrentProgramSceneChanged`, `CurrentPreviewSceneChanged`, `SceneListChanged`, `SceneCreated`, `SceneRemoved`, `SceneNameChanged`, `StudioModeStateChanged`, `StreamStateChanged`, `RecordStateChanged`, `InputMuteStateChanged`, `InputVolumeChanged`, `InputCreated`, `InputRemoved`, `InputNameChanged`.
+Événements envoyés : `CurrentProgramSceneChanged`, `CurrentPreviewSceneChanged`, `SceneListChanged`, `SceneCreated`, `SceneRemoved`, `SceneNameChanged`, `StudioModeStateChanged`, `StreamStateChanged`, `RecordStateChanged`, `InputMuteStateChanged`, `InputVolumeChanged`, `InputCreated`, `InputRemoved`, `InputNameChanged`, `ReplayBufferStateChanged`, `ReplayBufferSaved`.
 
-Pas encore disponible (réponse d'erreur explicite) : pause d'enregistrement, replay buffer.
+Pas encore disponible (réponse d'erreur explicite) : pause d'enregistrement.
 
 ## Correspondances avec OBS
 - **Entrées audio** = pistes du mélangeur. `inputUuid` = identifiant de la piste. Type : `wasapi_input_capture` / `wasapi_output_capture` sous Windows, `pulse_input_capture` / `pulse_output_capture` sous Linux, pour que les outils qui filtrent les entrées audio d'OBS (comme BLAST) les reconnaissent.

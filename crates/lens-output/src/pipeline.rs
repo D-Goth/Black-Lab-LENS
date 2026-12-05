@@ -130,7 +130,7 @@ fn audio_feed(settings: &EncodeSettings, sink: &Sink) -> Option<AudioFeed> {
     };
     let channels = match sink {
         Sink::File(_) => vec![2, 3, 4, 5, 6, 7],
-        Sink::Pipe => vec![0, 1],
+        Sink::Pipe | Sink::Segments { .. } => vec![0, 1],
         Sink::PreviewOnly => return None,
     };
     AudioFeed::start((mixer.0)(), channels).ok()
@@ -285,8 +285,30 @@ impl OutputJob {
         settings: &EncodeSettings,
         path: &Path,
     ) -> Result<Self, OutputError> {
-        let (mut child, shared, (preview, audio)) =
-            Self::spawn(ffmpeg, settings, &Sink::File(path.to_path_buf()))?;
+        Self::start_file(ffmpeg, settings, &Sink::File(path.to_path_buf()))
+    }
+
+    // [OUT-72]
+    pub fn start_replay(
+        ffmpeg: &Path,
+        settings: &EncodeSettings,
+        dir: &Path,
+        seconds: u32,
+    ) -> Result<Self, OutputError> {
+        std::fs::create_dir_all(dir).map_err(|e| OutputError::Ffmpeg(e.to_string()))?;
+        let sink = Sink::Segments {
+            dir: dir.to_path_buf(),
+            keep: crate::ffmpeg::replay_segments(seconds),
+        };
+        Self::start_file(ffmpeg, settings, &sink)
+    }
+
+    fn start_file(
+        ffmpeg: &Path,
+        settings: &EncodeSettings,
+        sink: &Sink,
+    ) -> Result<Self, OutputError> {
+        let (mut child, shared, (preview, audio)) = Self::spawn(ffmpeg, settings, sink)?;
         let stdin = child.stdin.take();
         let mut threads: Vec<JoinHandle<()>> = Self::stderr_thread(&mut child, shared.clone())
             .into_iter()

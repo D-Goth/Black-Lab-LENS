@@ -120,6 +120,14 @@ pub enum Sink {
     Pipe,
     File(PathBuf),
     PreviewOnly,
+    Segments { dir: PathBuf, keep: u32 },
+}
+
+// [OUT-71]
+pub const REPLAY_SEGMENT_S: u32 = 2;
+
+pub fn replay_segments(seconds: u32) -> u32 {
+    seconds.div_ceil(REPLAY_SEGMENT_S) + 3
 }
 
 // [OUT-52]
@@ -408,6 +416,27 @@ pub fn build_args(s: &EncodeSettings, sink: &Sink, os: TargetOs) -> Vec<String> 
             a.push(path.to_string_lossy().into_owned());
         }
         Sink::PreviewOnly => {}
+        Sink::Segments { dir, keep } => {
+            let every = format!("expr:gte(t,n_forced*{REPLAY_SEGMENT_S})");
+            let time = REPLAY_SEGMENT_S.to_string();
+            let wrap = keep.to_string();
+            push(
+                &mut a,
+                &[
+                    "-force_key_frames",
+                    &every,
+                    "-f",
+                    "segment",
+                    "-segment_time",
+                    &time,
+                    "-segment_wrap",
+                    &wrap,
+                    "-segment_format",
+                    "mpegts",
+                ],
+            );
+            a.push(dir.join("replay%03d.ts").to_string_lossy().into_owned());
+        }
     }
     if let Some(url) = &s.preview {
         push_preview(&mut a, url, s.preview_fps, s.preview_width);
@@ -657,6 +686,22 @@ mod tests {
             audio_url: None,
             nv12: false,
         }
+    }
+
+    #[test]
+    fn replay_en_morceaux() {
+        let s = settings();
+        let sink = Sink::Segments {
+            dir: PathBuf::from("/tmp/r"),
+            keep: replay_segments(30),
+        };
+        let args = build_args(&s, &sink, TargetOs::Linux).join(" ");
+        assert!(args.contains("-force_key_frames expr:gte(t,n_forced*2)"));
+        assert!(
+            args.contains("-f segment -segment_time 2 -segment_wrap 18 -segment_format mpegts")
+        );
+        assert!(args.ends_with("replay%03d.ts"));
+        assert_eq!(replay_segments(15), 11);
     }
 
     #[test]

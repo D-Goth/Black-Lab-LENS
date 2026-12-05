@@ -810,6 +810,8 @@ function renderOutput(v) {
   fillSelect("out-fps", [[30, "30"], [60, "60"]], s.fps);
   fillSelect("out-preview-width", [[640, "Économe (640 px)"], [960, "Standard (960 px)"], [1280, "Nette (1280 px)"]], s.preview_width);
   fillSelect("out-preview-fps", [[10, "10 (économe)"], [30, "30"], [60, "60 (plus gourmand)"]], s.preview_fps);
+  fillSelect("out-replay", v.replay_seconds.map((n) => [n, n < 60 ? `${n} secondes` : `${n / 60} minute${n > 60 ? "s" : ""}`]), s.replay_seconds);
+  setReplay(!!v.replaying);
   fillSelect("out-encoder", [["auto", "Automatique (meilleur disponible)"], ...v.encoders.map((e) => [e.key, e.label])],
     v.encoders.some((e) => e.key === s.encoder) ? s.encoder : "auto");
   document.getElementById("out-vkbps").value = s.video_kbps;
@@ -868,6 +870,7 @@ function readOutputForm() {
     record_dir: document.getElementById("out-recdir").value.trim(),
     ffmpeg_path: document.getElementById("out-ffmpeg").value.trim(),
     twitch_bandwidth_test: document.getElementById("out-bwtest").checked,
+    replay_seconds: Number(document.getElementById("out-replay").value),
   };
 }
 
@@ -876,6 +879,15 @@ function formatUptime(s) {
   const m = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
   const sec = String(s % 60).padStart(2, "0");
   return `${h}:${m}:${sec}`;
+}
+
+// [APP-241]
+function setReplay(on) {
+  out.replaying = on;
+  const btn = document.getElementById("btn-replay");
+  btn.textContent = on ? "Arrêter le replay" : "Replay";
+  btn.className = on ? "btn danger" : "btn";
+  document.getElementById("btn-replay-save").hidden = !on;
 }
 
 // [APP-87]
@@ -934,6 +946,7 @@ function onPreviewFrame(url) {
 
 function onOutputStatus(s) {
   setPreview(!!s.previewing);
+  if (!!s.replaying !== !!out.replaying) setReplay(!!s.replaying);
   if (s.streaming !== out.streaming || s.recording !== out.recording) setLiveButtons(s.streaming, s.recording);
   const pill = document.getElementById("live-pill");
   pill.hidden = !(s.streaming || s.recording);
@@ -1057,6 +1070,19 @@ async function initOutput() {
     recBtn.disabled = true;
     await run(out.recording ? "output_stop_record" : "output_start_record");
     recBtn.disabled = false;
+  });
+  const replayBtn = document.getElementById("btn-replay");
+  replayBtn.addEventListener("click", async () => {
+    replayBtn.disabled = true;
+    await run(out.replaying ? "output_stop_replay" : "output_start_replay");
+    replayBtn.disabled = false;
+  });
+  const saveBtn = document.getElementById("btn-replay-save");
+  saveBtn.addEventListener("click", async () => {
+    saveBtn.disabled = true;
+    const path = await call("output_save_replay");
+    saveBtn.disabled = false;
+    if (path && typeof toast === "function") toast(`Replay enregistré : ${path}`);
   });
   renderOutput(await call("output_state"));
 }
