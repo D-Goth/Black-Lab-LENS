@@ -206,6 +206,41 @@ Un raccourci global : une action et une combinaison de touches au format du gref
 pub struct Hotkey { pub action: String, pub keys: String }
 ```
 
+### [COR-62] `DrawTool`
+**Fichier** : `crates/lens-core/src/drawing.rs`
+Outils de la Surface de dessin : stylo, surligneur, ligne, flèche, rectangle, texte. La gomme n'est pas un tracé : elle retire des tracés (`[COR-69]`).
+
+### [COR-63] `Stroke`
+**Fichier** : `crates/lens-core/src/drawing.rs`
+Un tracé, en coordonnées du canevas logique 1920 × 1080 : il garde sa place quelle que soit la taille de la fenêtre ou de la sortie.
+```rust
+pub struct Stroke { pub id: u32, pub tool: DrawTool, pub color: [u8; 3], pub width: f32, pub points: Vec<[f32; 2]>, pub text: String }
+```
+
+### [COR-64] `Stroke::check`
+**Fichier** : `crates/lens-core/src/drawing.rs`
+Contrôle d'un tracé reçu de l'interface : nombre de points (4096 au plus), épaisseur de 1 à 64, coordonnées finies et ramenées près du canevas. Ligne, flèche et rectangle ne gardent que le premier et le dernier point. Le texte est nettoyé (espaces, caractères de contrôle) et limité à 200 caractères.
+
+### [COR-65] `Stroke::segments`
+**Fichier** : `crates/lens-core/src/drawing.rs`
+Découpe un tracé en segments : quatre côtés pour le rectangle, la tige et les deux branches de la pointe pour la flèche. Le même découpage sert au dessin et à la gomme.
+
+### [COR-66] `Stroke::text_size`
+**Fichier** : `crates/lens-core/src/drawing.rs`
+Taille du texte selon l'épaisseur choisie (six fois l'épaisseur, entre 18 et 160).
+
+### [COR-67] `distance_to_segment`
+**Fichier** : `crates/lens-core/src/drawing.rs`
+Distance d'un point à un segment : sert à tracer les traits avec un bord lisse et à savoir ce que touche la gomme.
+
+### [COR-68] `Drawing`
+**Fichier** : `crates/lens-core/src/drawing.rs`
+Les tracés en cours et un numéro de version qui change à chaque modification : le moteur ne redessine la couche que quand ce numéro change. Au-delà de 400 tracés, le plus ancien disparaît. Le dessin n'est pas sauvegardé : il vit le temps de la session.
+
+### [COR-69] `Drawing::erase_at`
+**Fichier** : `crates/lens-core/src/drawing.rs`
+Gomme : retire tous les tracés touchés autour d'un point (le rayon s'ajoute à la demi-épaisseur du trait ; pour un texte, sa boîte).
+
 ## lens-audio (`AUD`)
 
 ### [AUD-01] `AudioError`
@@ -811,6 +846,25 @@ self.readout.encode((&self.device, &self.queue), &mut encoder, &self.target.view
 self.submit(encoder);
 self.readout.read(&self.device, nv12, preview.is_some())
 ```
+
+### [RND-45] `render_drawing`
+**Fichier** : `crates/lens-render/src/sketch.rs`
+Dessine les tracés sur une image transparente à la taille de sortie. Le surligneur est trois fois plus large et à 40 % d'opacité ; le texte a une ombre légère pour rester lisible sur un fond clair.
+
+### [RND-46] `stroke_segments`
+**Fichier** : `crates/lens-render/src/sketch.rs`
+Un trait est d'abord calculé dans un masque (la couverture la plus forte gagne), puis posé en une fois. Sans ça, les segments qui se chevauchent au sein d'un même trait s'additionneraient et le surligneur ferait des taches plus foncées à chaque virage.
+```rust
+if cov > mask[i] { mask[i] = cov; }
+```
+
+### [RND-47] `Compositor::set_overlay`
+**Fichier** : `crates/lens-render/src/gpu.rs`
+Envoie la couche de dessin à la carte graphique (ou la retire avec `None`). Elle est rangée parmi les textures réservées, que le ménage des sources ne touche pas.
+
+### [RND-48] `overlay_pass`
+**Fichier** : `crates/lens-render/src/gpu.rs`
+Pose la couche de dessin par-dessus le programme, après la scène ou la transition, sans effacer ce qui est dessous (`LoadOp::Load`). Le dessin reste donc en place pendant un changement de scène, et il est dans le stream, l'enregistrement et le replay.
 
 ### [RND-30] `InputLook`
 **Fichier** : `crates/lens-render/src/input.rs`
@@ -3414,6 +3468,50 @@ Met l'enregistrement en pause ou le reprend (bouton Pause, raccourci `record-pau
 ### [APP-261] Bouton Pause
 **Fichier** : `crates/lens-app/ui/app.js`
 Visible pendant l'enregistrement, devient « Reprendre » en pause ; la pastille affiche « REC en pause ». Grisé (avec la raison en info-bulle) quand la pause n'est pas possible.
+
+### [APP-262] `DrawingState`
+**Fichier** : `crates/lens-app/src/drawing.rs`
+Le dessin de la session (`[COR-68]`), partagé entre l'interface et le moteur.
+
+### [APP-263] `change`
+**Fichier** : `crates/lens-app/src/drawing.rs`
+Toute modification passe par ici : refusée si le module Surface de dessin est déchargé ; prévient l'interface (`lens://drawing`) seulement si quelque chose a changé.
+
+### [APP-264] `snapshot`
+**Fichier** : `crates/lens-app/src/drawing.rs`
+Lu par le moteur à chaque image : ne renvoie les tracés que si la version a changé depuis la dernière fois. Module déchargé : version 0, donc couche retirée.
+
+### [APP-265] `drawing::sync`
+**Fichier** : `crates/lens-app/src/drawing.rs`
+Au déchargement du module, le dessin est effacé : un module déchargé ne garde rien.
+
+### [APP-266] Commandes du dessin
+**Fichier** : `crates/lens-app/src/drawing.rs`
+`drawing_state`, `drawing_add`, `drawing_undo`, `drawing_clear`, `drawing_erase`. La position de la gomme est vérifiée (nombres finis) avant d'arriver au cœur.
+
+### [APP-267] Couche de dessin dans le moteur
+**Fichier** : `crates/lens-app/src/program.rs`
+Quand le dessin change, le moteur le redessine à la taille de sortie et l'envoie à la carte graphique ; sans tracé, la couche est retirée et ne coûte rien.
+```rust
+let layer = (!strokes.is_empty()).then(|| lens_render::render_drawing(settings.width, settings.height, &strokes));
+let _ = comp.set_overlay(layer.as_ref());
+```
+
+### [APP-268] Surface de dessin (interface)
+**Fichier** : `crates/lens-app/ui/drawing.js`
+Barre d'outils sous le Programme : Déplacer (retour à l'édition des sources), Stylo, Surligneur, Ligne, Flèche, Rectangle, Texte, Gomme, couleur, épaisseur, Annuler, Tout effacer. Un calque transparent posé sur le Programme capte la souris seulement quand un outil de dessin est choisi.
+
+### [APP-269] `drawSegments`
+**Fichier** : `crates/lens-app/ui/drawing.js`
+Même découpage que `[COR-65]`, pour afficher le trait pendant qu'on le trace, avant qu'il parte au moteur. Une fois lâché, c'est l'image du programme qui le montre ; si l'aperçu est coupé, l'interface dessine elle-même les tracés pour qu'on voie toujours ce qu'on fait.
+
+### [APP-270] `drawSelect`
+**Fichier** : `crates/lens-app/ui/drawing.js`
+Change d'outil. Le texte s'écrit dans une petite case posée à l'endroit du clic (Entrée valide, Échap annule). La gomme efface pendant le glissé, au plus une demande toutes les 60 ms, plus une au lâcher.
+
+### [APP-271] Style de la Surface de dessin
+**Fichier** : `crates/lens-app/ui/style.css`
+La barre passe à la ligne quand la fenêtre est étroite (une barre de défilement par-dessus les boutons empêchait de cliquer). Grisée quand le module est déchargé.
 
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`

@@ -687,6 +687,7 @@ fn run(
     let nv12 = settings.width.is_multiple_of(2) && settings.height.is_multiple_of(2);
     let jpeg = spawn_jpeg(app.clone());
     let mut last_preview: Option<Instant> = None;
+    let mut drawing_version: u64 = 0;
 
     loop {
         if wanted.lock().ok().and_then(|w| w.clone()).as_ref() != Some(settings) {
@@ -708,6 +709,13 @@ fn run(
                 collection = c;
             }
             last_reload = Instant::now();
+        }
+        // [APP-267]
+        if let Some((version, strokes)) = crate::drawing::snapshot(app, drawing_version) {
+            drawing_version = version;
+            let layer = (!strokes.is_empty())
+                .then(|| lens_render::render_drawing(settings.width, settings.height, &strokes));
+            let _ = comp.set_overlay(layer.as_ref());
         }
         let root = collection.active;
         if root != shown {

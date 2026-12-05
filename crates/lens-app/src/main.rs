@@ -5,6 +5,7 @@ mod aura;
 mod base64;
 mod catalog;
 mod commands;
+mod drawing;
 mod gpumon;
 mod hotkeys;
 mod journal;
@@ -50,6 +51,7 @@ fn main() -> anyhow::Result<()> {
 
             app.manage(Mutex::new(output::OutputManager::default()));
             app.manage(Mutex::new(program::Program::default()));
+            app.manage(drawing::DrawingState::default());
             app.manage(projector::Views::default());
             app.manage(sysmon::LastLoad::default());
             app.manage(aura::Shared::default());
@@ -125,6 +127,11 @@ fn main() -> anyhow::Result<()> {
             output::output_stop_stream,
             output::output_start_record,
             output::output_pause_record,
+            drawing::drawing_state,
+            drawing::drawing_add,
+            drawing::drawing_undo,
+            drawing::drawing_clear,
+            drawing::drawing_erase,
             output::output_stop_record,
             output::output_start_replay,
             output::output_stop_replay,

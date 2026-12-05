@@ -4,6 +4,7 @@ mod input;
 mod overlay;
 mod params;
 mod readout;
+mod sketch;
 mod sources;
 
 pub use draw::{Canvas2D, measure, system_font, wrap};
@@ -14,6 +15,7 @@ pub use overlay::{
 };
 pub use params::{Canvas, item_uniform, uv_rect};
 pub use readout::Planar;
+pub use sketch::render_drawing;
 pub use sources::{color_image, decode_image, parse_hex_color};
 
 use thiserror::Error;

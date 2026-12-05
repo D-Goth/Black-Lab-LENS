@@ -66,7 +66,7 @@ impl Canvas2D {
         }
     }
 
-    fn blend(&mut self, x: i32, y: i32, color: [u8; 4], coverage: f32) {
+    pub(crate) fn blend(&mut self, x: i32, y: i32, color: [u8; 4], coverage: f32) {
         if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
             return;
         }
