@@ -195,6 +195,10 @@ pub struct StripConfig { pub fader: u8, pub muted: bool, pub buses: u8, pub role
 **Fichier** : `crates/lens-core/src/config.rs`
 Réglages du serveur Aura : activé ou non (non par défaut), port (4455 comme OBS, 1024 au minimum), ouvert au réseau local ou seulement à ce PC (par défaut).
 
+### [COR-59] `REPLAY_SECONDS`
+**Fichier** : `crates/lens-core/src/config.rs`
+Durées de replay proposées : 15 s, 30 s, 1, 2, 3 ou 5 minutes (30 s par défaut). Une valeur inconnue dans la configuration revient à 30 s.
+
 ## lens-audio (`AUD`)
 
 ### [AUD-01] `AudioError`
@@ -1306,6 +1310,26 @@ Quand la source vidéo est la scène, FFmpeg reçoit des images NV12 déjà conv
 ### [OUT-70] `filter_has_option`
 **Fichier** : `crates/lens-output/src/ffmpeg.rs`
 Lit l'aide d'un filtre (`ffmpeg -h filter=ddagrab`) pour savoir si une option existe. Sert à n'activer `dup_frames=0` que si le FFmpeg installé la connaît ; sinon la capture reste comme avant.
+
+### [OUT-71] Replay en morceaux
+**Fichier** : `crates/lens-output/src/ffmpeg.rs`
+Le replay est un encodage de plus, écrit en morceaux MPEG-TS de 2 s dans un dossier temporaire. FFmpeg réécrit les plus anciens en boucle (`-segment_wrap`), en gardant la durée choisie plus 3 morceaux de marge. Une image clé est forcée toutes les 2 s pour que chaque morceau commence proprement. Le son est le mélange du stream (B1).
+```rust
+"-force_key_frames", "expr:gte(t,n_forced*2)",
+"-f", "segment", "-segment_time", "2", "-segment_wrap", &wrap,
+```
+
+### [OUT-72] `OutputJob::start_replay`
+**Fichier** : `crates/lens-output/src/pipeline.rs`
+Lance le replay comme un enregistrement (`start_file`, commun avec `start_record`), vers les morceaux au lieu d'un fichier MKV.
+
+### [OUT-73] `replay_parts`
+**Fichier** : `crates/lens-output/src/replay.rs`
+Choisit les morceaux les plus récents (par date de modification) qui couvrent la durée demandée, plus le morceau en cours d'écriture ; les morceaux vides sont ignorés.
+
+### [OUT-74] `save_replay`
+**Fichier** : `crates/lens-output/src/replay.rs`
+Assemble ces morceaux sans réencoder (`-f concat … -c copy`) en un fichier MKV : la sauvegarde prend une fraction de seconde et ne coûte presque rien au processeur.
 
 ## lens-input (`INP`)
 
@@ -3276,6 +3300,26 @@ Un client distant choisit où écrire l'image : chemin absolu, dossier existant,
 ### [APP-236] Aura dans l'interface
 **Fichier** : `crates/lens-app/ui/app.js`
 Paramètres › Aura : activation, port, réseau local, mot de passe (Générer, Enregistrer, Supprimer) et une ligne qui dit quoi régler dans BLAST. En haut de l'écran, la pastille donne l'état : arrêté, en attente, ou nombre de clients connectés (en vert).
+
+### [APP-237] `Replay`
+**Fichier** : `crates/lens-app/src/output.rs`
+Le replay en cours : son encodage, son dossier temporaire (`lens-replay-<processus>`) et sa durée. Si FFmpeg s'arrête tout seul, le replay est arrêté et son dossier vidé, comme pour un enregistrement.
+
+### [APP-238] Démarrer et arrêter le replay
+**Fichier** : `crates/lens-app/src/output.rs`
+`output_start_replay` prend les mêmes réglages que l'enregistrement et reçoit les images du moteur comme les autres sorties ; `output_stop_replay` l'arrête et efface ses morceaux. Les deux préviennent Aura (`ReplayBufferStateChanged`).
+
+### [APP-239] `output_save_replay`
+**Fichier** : `crates/lens-app/src/output.rs`
+Enregistre les dernières secondes dans le dossier d'enregistrement (`LENS Replay <date> UTC.mkv`), renvoie le chemin, prévient l'interface et Aura (`ReplayBufferSaved`). `live_state` donne l'état réel des sorties (stream, enregistrement, replay) sans attendre la mesure de chaque seconde.
+
+### [APP-240] Événements du replay
+**Fichier** : `crates/lens-app/src/aura.rs`
+`ReplayBufferStateChanged` et `ReplayBufferSaved`. Aura comprend aussi `GetReplayBufferStatus`, `StartReplayBuffer`, `StopReplayBuffer`, `ToggleReplayBuffer`, `SaveReplayBuffer` et `GetLastReplayBufferReplay`.
+
+### [APP-241] Boutons du replay
+**Fichier** : `crates/lens-app/ui/app.js`
+**Replay** en haut à droite lance ou arrête le replay ; tant qu'il tourne, **Sauver le replay** apparaît et affiche le chemin du fichier une fois enregistré. La durée se règle dans Paramètres › Diffusion.
 
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`

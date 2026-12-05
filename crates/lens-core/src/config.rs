@@ -79,7 +79,11 @@ pub struct OutputConfig {
     pub twitch_bandwidth_test: bool,
     pub servers: BTreeMap<String, String>,
     pub targets: Vec<String>,
+    pub replay_seconds: u32,
 }
+
+// [COR-59]
+pub const REPLAY_SECONDS: [u32; 6] = [15, 30, 60, 120, 180, 300];
 
 impl OutputConfig {
     // [COR-19]
@@ -94,6 +98,9 @@ impl OutputConfig {
         }
         self.servers.retain(|_, v| !v.trim().is_empty());
         self.video_source = "scene".to_owned();
+        if !REPLAY_SECONDS.contains(&self.replay_seconds) {
+            self.replay_seconds = 30;
+        }
         self
     }
 }
@@ -118,6 +125,7 @@ impl Default for OutputConfig {
             twitch_bandwidth_test: false,
             servers: BTreeMap::new(),
             targets: Vec::new(),
+            replay_seconds: 30,
         }
     }
 }

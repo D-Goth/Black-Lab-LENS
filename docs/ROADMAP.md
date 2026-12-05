@@ -82,7 +82,8 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] Mot de passe dans le trousseau, local par défaut, réseau local seulement avec mot de passe
 - [ ] Côté BLAST : reconnaître LENS (`obsVersion` = `LENS`)
 - [ ] Son de BLAST vers LENS (piste « Aura » du mélangeur)
-- [ ] Pause d'enregistrement, replay buffer
+- [x] Replay buffer (15 s à 5 min, sauvegarde sans réencodage, pilotable par Aura)
+- [ ] Pause d'enregistrement
 
 ## Performances (retours du premier live, 4 décembre)
 - [x] Aperçu calculé par le moteur, en petit, et coupable pendant le live

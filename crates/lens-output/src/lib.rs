@@ -5,6 +5,7 @@ mod flv;
 mod hub;
 mod pipeline;
 mod preview;
+mod replay;
 mod rtmp;
 mod service;
 mod vault;
@@ -21,6 +22,7 @@ pub use ffmpeg::{
 pub use flv::{FlvReader, FlvTag};
 pub use hub::{Subscription, TagHub};
 pub use pipeline::{FrameSink, JobSnapshot, OutputJob, StreamTarget, TargetSnapshot};
+pub use replay::{replay_parts, save_replay};
 pub use rtmp::{NetStats, RtmpTarget, parse_target, publish_loop};
 pub use service::{Service, mask_key, validate_server_url, validate_stream_key};
 pub use vault::StreamKeyVault;

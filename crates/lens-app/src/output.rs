@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -28,6 +28,7 @@ const AUDIO_KBPS: [u32; 6] = [96, 128, 160, 192, 256, 320];
 pub struct OutputManager {
     stream: Option<OutputJob>,
     record: Option<OutputJob>,
+    replay: Option<Replay>,
     preview: Option<OutputJob>,
     ffmpeg: Option<FfmpegInfo>,
     encoders: Vec<Encoder>,
@@ -35,6 +36,13 @@ pub struct OutputManager {
     last_error: Option<String>,
     counters: HashMap<String, (u64, u64)>,
     journal: Option<crate::journal::StreamJournal>,
+}
+
+// [APP-237]
+struct Replay {
+    job: OutputJob,
+    dir: PathBuf,
+    seconds: u32,
 }
 
 // [APP-68]
@@ -67,6 +75,9 @@ pub fn validate_config(c: &OutputConfig) -> Result<(), String> {
     }
     if !matches!(c.preview_width, 640 | 960 | 1280) {
         return Err("qualité d'aperçu invalide".to_owned());
+    }
+    if !lens_core::REPLAY_SECONDS.contains(&c.replay_seconds) {
+        return Err("durée de replay invalide".to_owned());
     }
     if !matches!(c.preview_fps, 10 | 30 | 60) {
         return Err("cadence d'aperçu invalide".to_owned());
@@ -143,6 +154,8 @@ pub struct OutputView {
     streaming: bool,
     previewing: bool,
     recording: bool,
+    replaying: bool,
+    replay_seconds: Vec<u32>,
     error: Option<String>,
 }
 
@@ -152,6 +165,7 @@ pub struct OutputStatus {
     pub(crate) streaming: bool,
     pub(crate) connected: bool,
     pub(crate) recording: bool,
+    pub(crate) replaying: bool,
     pub(crate) previewing: bool,
     pub(crate) uptime_s: u64,
     pub(crate) record_uptime_s: u64,
@@ -250,6 +264,8 @@ fn view(app: &AppHandle) -> Result<OutputView, String> {
         detected: m.detected,
         streaming: m.stream.is_some(),
         recording: m.record.is_some(),
+        replaying: m.replay.is_some(),
+        replay_seconds: lens_core::REPLAY_SECONDS.to_vec(),
         previewing: m.preview.is_some() || engine_preview,
         error: m.last_error.clone(),
         settings,
@@ -443,6 +459,14 @@ pub fn spawn_monitor(app: AppHandle) {
                         changed = true;
                     }
 
+                    let replay_dead = m.replay.as_ref().is_some_and(|r| !r.job.snapshot().running);
+                    if replay_dead && let Some(r) = m.replay.take() {
+                        m.last_error = r.job.snapshot().error.or(m.last_error.take());
+                        r.job.stop();
+                        clear_replay_dir(&r.dir);
+                        changed = true;
+                    }
+
                     if let (Some(j), Some(s)) = (m.journal.as_mut(), stream.as_ref()) {
                         j.write(s, last_load.as_ref());
                     }
@@ -473,6 +497,7 @@ fn compute_status(
         previewing: m.preview.is_some(),
         streaming: m.stream.is_some(),
         recording: m.record.is_some(),
+        replaying: m.replay.is_some(),
         record_uptime_s: record.map(|r| r.uptime_s).unwrap_or(0),
         error: m.last_error.clone(),
         ..OutputStatus::default()
@@ -723,6 +748,129 @@ pub async fn output_start_record(app: AppHandle) -> Result<OutputView, String> {
     .map_err(|e| e.to_string())??;
     notify(&app);
     view(&app)
+}
+
+// [APP-238]
+#[tauri::command]
+pub async fn output_start_replay(app: AppHandle) -> Result<OutputView, String> {
+    let c = config(&app)?;
+    validate_config(&c)?;
+    let dir = std::env::temp_dir().join(format!("lens-replay-{}", std::process::id()));
+    let job_app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        ensure_detected(&job_app, &c.ffmpeg_path);
+        let shared = job_app.state::<Shared>();
+        let mut m = shared
+            .lock()
+            .map_err(|_| "diffusion indisponible".to_owned())?;
+        if m.replay.is_some() {
+            return Ok(());
+        }
+        let ffmpeg = m
+            .ffmpeg
+            .clone()
+            .ok_or_else(|| lens_output::OutputError::FfmpegMissing.to_string())?;
+        let mut settings = encode_settings(&c, &m.encoders, Some(&ffmpeg));
+        if c.audio_source == "mic"
+            && let Some(mixer) = crate::audio::mixer_audio(&job_app)
+        {
+            settings.audio = AudioSource::Mixer(mixer);
+        }
+        if let Some(p) = m.preview.take() {
+            p.stop();
+        }
+        clear_replay_dir(&dir);
+        let mut job = OutputJob::start_replay(&ffmpeg.path, &settings, &dir, c.replay_seconds)
+            .map_err(|e| e.to_string())?;
+        feed_program(&job_app, &mut job, &settings, &ffmpeg);
+        m.replay = Some(Replay {
+            job,
+            dir,
+            seconds: c.replay_seconds,
+        });
+        m.last_error = None;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    notify(&app);
+    crate::aura::replay_changed(&app, true);
+    view(&app)
+}
+
+#[tauri::command]
+pub async fn output_stop_replay(app: AppHandle) -> Result<OutputView, String> {
+    let replay = app
+        .state::<Shared>()
+        .lock()
+        .map_err(|_| "diffusion indisponible".to_owned())?
+        .replay
+        .take();
+    if let Some(r) = replay {
+        tauri::async_runtime::spawn_blocking(move || {
+            r.job.stop();
+            clear_replay_dir(&r.dir);
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        crate::aura::replay_changed(&app, false);
+    }
+    notify(&app);
+    view(&app)
+}
+
+// [APP-239]
+#[tauri::command]
+pub async fn output_save_replay(app: AppHandle) -> Result<String, String> {
+    let c = config(&app)?;
+    let out_dir = output_dir(&app, &c)?;
+    let (ffmpeg, dir, seconds) = {
+        let shared = app.state::<Shared>();
+        let m = shared
+            .lock()
+            .map_err(|_| "diffusion indisponible".to_owned())?;
+        let r = m.replay.as_ref().ok_or("le replay n'est pas lancé")?;
+        let ffmpeg = m
+            .ffmpeg
+            .as_ref()
+            .ok_or_else(|| lens_output::OutputError::FfmpegMissing.to_string())?
+            .path
+            .clone();
+        (ffmpeg, r.dir.clone(), r.seconds)
+    };
+    let out = out_dir.join(format!("LENS Replay {}.mkv", utc_stamp()));
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        lens_output::save_replay(&ffmpeg, &dir, seconds, &out)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    let path = saved.display().to_string();
+    crate::aura::replay_saved(&app, &path);
+    let _ = app.emit("lens://replay-saved", &path);
+    Ok(path)
+}
+
+pub(crate) fn live_state(app: &AppHandle) -> (bool, bool, bool) {
+    app.try_state::<Shared>()
+        .and_then(|m| {
+            m.lock()
+                .ok()
+                .map(|m| (m.stream.is_some(), m.record.is_some(), m.replay.is_some()))
+        })
+        .unwrap_or_default()
+}
+
+fn clear_replay_dir(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with("replay") && name.ends_with(".ts") {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 // [APP-85]
