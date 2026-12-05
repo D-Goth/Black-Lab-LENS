@@ -26,6 +26,24 @@ pub struct UserConfig {
     pub output: OutputConfig,
     pub scenes: crate::SceneCollection,
     pub aura: AuraConfig,
+    pub updates: UpdatesConfig,
+}
+
+// [COR-60]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UpdatesConfig {
+    pub check_on_start: bool,
+    pub skipped: Option<String>,
+}
+
+impl Default for UpdatesConfig {
+    fn default() -> Self {
+        Self {
+            check_on_start: true,
+            skipped: None,
+        }
+    }
 }
 
 // [COR-58]
@@ -271,6 +289,7 @@ impl Default for UserConfig {
             output: OutputConfig::default(),
             scenes: crate::SceneCollection::default(),
             aura: AuraConfig::default(),
+            updates: UpdatesConfig::default(),
         }
     }
 }
@@ -302,6 +321,14 @@ impl UserConfig {
         config.version = CONFIG_VERSION;
         config.appearance = config.appearance.clamped();
         config.aura = config.aura.normalized();
+        if config.updates.skipped.as_ref().is_some_and(|v| {
+            v.len() > 32
+                || !v
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || ".-+".contains(c))
+        }) {
+            config.updates.skipped = None;
+        }
         Ok(config)
     }
 

@@ -5,8 +5,8 @@ mod text;
 
 pub use config::{
     AURA_PORT, Appearance, AudioConfig, AuraConfig, ConfigError, ModuleConfig, MonitorConfig,
-    OutputConfig, PlatformsConfig, REPLAY_SECONDS, StripConfig, TwitchConfig, UserConfig,
-    WALLPAPER_EXTENSIONS, WALLPAPERS, is_valid_client_id, is_wallpaper_file,
+    OutputConfig, PlatformsConfig, REPLAY_SECONDS, StripConfig, TwitchConfig, UpdatesConfig,
+    UserConfig, WALLPAPER_EXTENSIONS, WALLPAPERS, is_valid_client_id, is_wallpaper_file,
 };
 pub use groups::{Group, GroupOp};
 pub use scenes::{
