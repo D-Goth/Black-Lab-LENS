@@ -689,6 +689,18 @@ mod tests {
     }
 
     #[test]
+    fn pause_seulement_scene_et_melangeur() {
+        let mut s = settings();
+        assert!(!crate::can_pause(&s));
+        s.video = VideoSource::Scene;
+        assert!(!crate::can_pause(&s));
+        s.audio = AudioSource::Mixer(crate::MixerAudio(std::sync::Arc::new(|| {
+            Box::new(|_: &mut Vec<f32>| {})
+        })));
+        assert!(crate::can_pause(&s));
+    }
+
+    #[test]
     fn replay_en_morceaux() {
         let s = settings();
         let sink = Sink::Segments {

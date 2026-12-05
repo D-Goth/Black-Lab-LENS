@@ -42,6 +42,8 @@ pub enum Status {
     InvalidRequestField = 400,
     OutputRunning = 500,
     OutputNotRunning = 501,
+    OutputPaused = 502,
+    OutputNotPaused = 503,
     ResourceNotFound = 600,
     InvalidResourceState = 604,
     RequestProcessingFailed = 702,

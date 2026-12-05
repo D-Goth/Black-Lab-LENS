@@ -14,6 +14,7 @@ use crate::audio_feed::AudioFeed;
 use crate::ffmpeg::{AudioSource, EncodeSettings, FfProgress, Sink, TargetOs, build_args, command};
 use crate::flv::FlvReader;
 use crate::hub::TagHub;
+use crate::pause::PauseClock;
 use crate::preview::PreviewServer;
 use crate::rtmp::{NetStats, RtmpTarget, publish_loop, stream_metadata};
 
@@ -69,6 +70,7 @@ pub struct TargetSnapshot {
 pub struct JobSnapshot {
     pub running: bool,
     pub uptime_s: u64,
+    pub paused: bool,
     pub fps: f32,
     pub encoder_kbps: f32,
     pub drop_frames: u64,
@@ -81,10 +83,14 @@ pub struct JobSnapshot {
 // [OUT-32]
 // [OUT-54]
 #[derive(Clone)]
-pub struct FrameSink(Arc<Mutex<Option<ChildStdin>>>);
+pub struct FrameSink(Arc<Mutex<Option<ChildStdin>>>, Arc<PauseClock>);
 
 impl FrameSink {
     pub fn write(&self, frame: &[u8]) -> bool {
+        // [OUT-79]
+        if self.1.is_paused() {
+            return self.is_open();
+        }
         let Ok(mut guard) = self.0.lock() else {
             return false;
         };
@@ -109,7 +115,7 @@ impl FrameSink {
     }
 }
 
-type Servers = (Option<PreviewServer>, Option<AudioFeed>);
+type Servers = (Option<PreviewServer>, Option<AudioFeed>, Arc<PauseClock>);
 
 pub struct OutputJob {
     child: Arc<Mutex<Child>>,
@@ -121,10 +127,22 @@ pub struct OutputJob {
     threads: Vec<JoinHandle<()>>,
     preview: Option<PreviewServer>,
     audio: Option<AudioFeed>,
+    pause: Arc<PauseClock>,
+    pausable: bool,
+}
+
+// [OUT-80]
+pub fn can_pause(settings: &EncodeSettings) -> bool {
+    settings.video == crate::ffmpeg::VideoSource::Scene
+        && matches!(settings.audio, AudioSource::Mixer(_))
 }
 
 // [OUT-64]
-fn audio_feed(settings: &EncodeSettings, sink: &Sink) -> Option<AudioFeed> {
+fn audio_feed(
+    settings: &EncodeSettings,
+    sink: &Sink,
+    pause: &Arc<PauseClock>,
+) -> Option<AudioFeed> {
     let AudioSource::Mixer(mixer) = &settings.audio else {
         return None;
     };
@@ -133,7 +151,7 @@ fn audio_feed(settings: &EncodeSettings, sink: &Sink) -> Option<AudioFeed> {
         Sink::Pipe | Sink::Segments { .. } => vec![0, 1],
         Sink::PreviewOnly => return None,
     };
-    AudioFeed::start((mixer.0)(), channels).ok()
+    AudioFeed::start((mixer.0)(), channels, pause.clone()).ok()
 }
 
 impl OutputJob {
@@ -147,7 +165,8 @@ impl OutputJob {
         } else {
             PreviewServer::start().ok()
         };
-        let audio = audio_feed(settings, sink);
+        let pause = Arc::new(PauseClock::default());
+        let audio = audio_feed(settings, sink, &pause);
         let mut settings = settings.clone();
         settings.preview = preview.as_ref().map(|p| p.url().to_owned());
         settings.audio_url = audio.as_ref().map(|a| a.url().to_owned());
@@ -166,7 +185,7 @@ impl OutputJob {
                 std::io::ErrorKind::NotFound => OutputError::FfmpegMissing,
                 _ => OutputError::Ffmpeg(e.to_string()),
             })?;
-        Ok((child, Arc::new(Shared::default()), (preview, audio)))
+        Ok((child, Arc::new(Shared::default()), (preview, audio, pause)))
     }
 
     fn stderr_thread(child: &mut Child, shared: Arc<Shared>) -> Option<JoinHandle<()>> {
@@ -223,7 +242,8 @@ impl OutputJob {
                 "aucun service de diffusion choisi".to_owned(),
             ));
         }
-        let (mut child, shared, (preview, audio)) = Self::spawn(ffmpeg, settings, &Sink::Pipe)?;
+        let (mut child, shared, (preview, audio, pause)) =
+            Self::spawn(ffmpeg, settings, &Sink::Pipe)?;
         let stdout = child
             .stdout
             .take()
@@ -276,6 +296,8 @@ impl OutputJob {
             threads,
             preview,
             audio,
+            pause,
+            pausable: false,
         })
     }
 
@@ -285,7 +307,28 @@ impl OutputJob {
         settings: &EncodeSettings,
         path: &Path,
     ) -> Result<Self, OutputError> {
-        Self::start_file(ffmpeg, settings, &Sink::File(path.to_path_buf()))
+        let mut job = Self::start_file(ffmpeg, settings, &Sink::File(path.to_path_buf()))?;
+        job.pausable = can_pause(settings);
+        Ok(job)
+    }
+
+    // [OUT-81]
+    pub fn set_paused(&self, on: bool) -> Result<bool, OutputError> {
+        if !self.pausable {
+            return Err(OutputError::Ffmpeg(
+                "pause possible seulement avec l'image des scènes et le son du mélangeur"
+                    .to_owned(),
+            ));
+        }
+        Ok(self.pause.set(on, Instant::now()))
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.pause.is_paused()
+    }
+
+    pub fn can_pause(&self) -> bool {
+        self.pausable
     }
 
     // [OUT-72]
@@ -308,7 +351,7 @@ impl OutputJob {
         settings: &EncodeSettings,
         sink: &Sink,
     ) -> Result<Self, OutputError> {
-        let (mut child, shared, (preview, audio)) = Self::spawn(ffmpeg, settings, sink)?;
+        let (mut child, shared, (preview, audio, pause)) = Self::spawn(ffmpeg, settings, sink)?;
         let stdin = child.stdin.take();
         let mut threads: Vec<JoinHandle<()>> = Self::stderr_thread(&mut child, shared.clone())
             .into_iter()
@@ -328,12 +371,14 @@ impl OutputJob {
             threads,
             preview,
             audio,
+            pause,
+            pausable: false,
         })
     }
 
     // [OUT-53]
     pub fn start_preview(ffmpeg: &Path, settings: &EncodeSettings) -> Result<Self, OutputError> {
-        let (mut child, shared, (preview, audio)) =
+        let (mut child, shared, (preview, audio, pause)) =
             Self::spawn(ffmpeg, settings, &Sink::PreviewOnly)?;
         if preview.is_none() {
             let _ = child.kill();
@@ -358,6 +403,8 @@ impl OutputJob {
             threads,
             preview,
             audio,
+            pause,
+            pausable: false,
         })
     }
 
@@ -379,7 +426,12 @@ impl OutputJob {
             .unwrap_or_default();
         JobSnapshot {
             running: !self.is_finished(),
-            uptime_s: self.started.elapsed().as_secs(),
+            uptime_s: self
+                .started
+                .elapsed()
+                .saturating_sub(self.pause.paused_for(Instant::now()))
+                .as_secs(),
+            paused: self.pause.is_paused(),
             fps: p.fps,
             encoder_kbps: p.bitrate_kbps,
             drop_frames: p.drop_frames,
@@ -409,7 +461,10 @@ impl OutputJob {
     pub fn frame_sink(&mut self) -> Option<FrameSink> {
         if self.frames.is_none() {
             let stdin = self.stdin.take()?;
-            self.frames = Some(FrameSink(Arc::new(Mutex::new(Some(stdin)))));
+            self.frames = Some(FrameSink(
+                Arc::new(Mutex::new(Some(stdin))),
+                self.pause.clone(),
+            ));
         }
         self.frames.clone()
     }

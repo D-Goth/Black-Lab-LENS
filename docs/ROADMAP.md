@@ -89,7 +89,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [ ] Côté BLAST : reconnaître LENS (`obsVersion` = `LENS`)
 - [ ] Son de BLAST vers LENS (piste « Aura » du mélangeur)
 - [x] Replay buffer (15 s à 5 min, sauvegarde sans réencodage, pilotable par Aura)
-- [ ] Pause d'enregistrement
+- [x] Pause d'enregistrement (bouton, raccourci, Aura ; le stream continue)
 
 ## Installation et mises à jour
 - [x] Installateur Windows (raccourcis menu Démarrer et bureau), AppImage et .deb, construits et signés par GitHub Actions au push d'un tag (`docs/PUBLICATION.md`)
