@@ -91,6 +91,11 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] Replay buffer (15 s à 5 min, sauvegarde sans réencodage, pilotable par Aura)
 - [x] Pause d'enregistrement (bouton, raccourci, Aura ; le stream continue)
 
+## Installation et mises à jour
+- [x] Installateur Windows (raccourcis menu Démarrer et bureau), AppImage et .deb, construits et signés par GitHub Actions au push d'un tag (`docs/PUBLICATION.md`)
+- [x] Vérification de nouvelle version au démarrage, bandeau, notes de version, installation signée en un clic (refusée en direct)
+- [ ] Ajouter les secrets de signature au dépôt, rendre les versions publiques, publier la première version
+
 ## Performances (retours du premier live, 4 décembre)
 - [x] Aperçu calculé par le moteur, en petit, et coupable pendant le live
 - [x] Image du programme convertie en NV12 sur la carte graphique (plus de conversion FFmpeg sur le processeur)
