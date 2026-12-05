@@ -980,7 +980,7 @@ fn program_settings(
     }
 }
 
-fn engine_previewing(app: &AppHandle) -> bool {
+pub(crate) fn engine_previewing(app: &AppHandle) -> bool {
     app.try_state::<crate::program::SharedProgram>()
         .and_then(|p| p.lock().ok().map(|p| p.previewing()))
         .unwrap_or(false)

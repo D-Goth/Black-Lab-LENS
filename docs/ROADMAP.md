@@ -11,7 +11,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 | **v0.3 — Audio** | Mélangeur multi-bus, entrées réelles et virtuelles, vumètres, LUFS | En cours |
 | **v0.4 — Rendu et scènes** | Composition GPU, sources, aperçu/programme, mode studio, transitions | En cours |
 | **v0.5 — Diffusion et enregistrement** | Encodage matériel, RTMP/SRT, multi-diffusion, enregistrement, vraies métriques de la Status Bar | En cours (version de test) |
-| **v0.6 — Entrées et dessin** | Clavier/souris/manettes, Input Display, Surface de dessin, raccourcis globaux | À venir |
+| **v0.6 — Entrées et dessin** | Clavier/souris/manettes, Input Display, Surface de dessin, raccourcis globaux | En cours |
 | **v0.7 — Aura** | Liaison avec BLAST Broadcaster | En cours |
 | **v1.0 — Stabilisation** | Refactorisation, performances, modules restants, vérification de mise à jour, dévoilement | À venir |
 
@@ -76,6 +76,12 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] CPU / GPU (NVIDIA) / RAM dans la Status Bar (#25)
 - [x] Multi-diffusion : un seul encodage, plusieurs services (#26)
 - [x] Flux venant du rendu des scènes (v0.4)
+
+## v0.6 — Entrées et dessin
+- [x] Input Display sous Windows (voir v0.4)
+- [x] Raccourcis globaux : scène, micro, stream, enregistrement, replay, transition, mode studio, aperçu, capture (Windows et X11 ; pas sous Wayland)
+- [ ] Surface de dessin
+- [ ] Input Display sous Linux (passe Linux)
 
 ## v0.7 — Aura
 - [x] Serveur compatible obs-websocket 5 : BLAST (et Streamer.bot, Touch Portal, Stream Deck…) pilote scènes, stream, enregistrement, volumes, texte « Now Playing », captures

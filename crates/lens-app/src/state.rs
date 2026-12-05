@@ -301,6 +301,15 @@ impl AppState {
     }
 
     // [APP-65]
+    pub fn hotkeys(&self) -> Vec<lens_core::Hotkey> {
+        self.config.hotkeys.clone()
+    }
+
+    pub fn set_hotkeys(&mut self, hotkeys: Vec<lens_core::Hotkey>) -> Result<(), String> {
+        self.config.hotkeys = hotkeys;
+        self.save()
+    }
+
     pub fn aura_config(&self) -> lens_core::AuraConfig {
         self.config.aura
     }

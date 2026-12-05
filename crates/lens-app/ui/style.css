@@ -434,3 +434,9 @@ details.panel > summary h2 { margin: 0; }
 .glass-options { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
 .glass-options.disabled { opacity: 0.5; }
 .pill.on { background: rgba(80, 200, 140, 0.14); color: #7fe0ad; }
+/* [APP-258] */
+.hotkeys { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 12px; }
+.hk-row { display: grid; grid-template-columns: minmax(180px, 360px) minmax(140px, 220px) auto; gap: 8px; align-items: center; }
+.hk-row select, .hk-keys { background: var(--field); color: var(--text); border: 1px solid var(--field-border); border-radius: 10px; padding: 8px 10px; font-family: inherit; min-width: 0; }
+.hk-keys { cursor: pointer; }
+.hk-keys:focus { outline: 2px solid var(--accent); }
