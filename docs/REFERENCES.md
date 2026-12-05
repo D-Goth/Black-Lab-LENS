@@ -201,7 +201,7 @@ Durées de replay proposées : 15 s, 30 s, 1, 2, 3 ou 5 minutes (30 s par défau
 
 ### [COR-61] `Hotkey`
 **Fichier** : `crates/lens-core/src/config.rs`
-Un raccourci global : une action et une combinaison de touches au format du greffon Tauri (`Control+Shift+KeyF`). Les actions fixes sont `stream`, `record`, `record-pause`, `replay`, `replay-save`, `transition`, `studio`, `preview`, `screenshot` ; s'y ajoutent `scene:<id>` et `mute:<piste>`. `clean_hotkeys` retire les entrées invalides, les combinaisons en double (sans tenir compte de la casse) et coupe à 128 raccourcis.
+Un raccourci global : une action et une combinaison de touches au format du greffon Tauri (`Control+Shift+KeyF`). Les actions fixes sont `stream`, `record`, `record-pause`, `replay`, `replay-save`, `transition`, `studio`, `preview`, `screenshot`, `draw-clear` ; s'y ajoutent `scene:<id>` et `mute:<piste>`. `clean_hotkeys` retire les entrées invalides, les combinaisons en double (sans tenir compte de la casse) et coupe à 128 raccourcis.
 ```rust
 pub struct Hotkey { pub action: String, pub keys: String }
 ```
@@ -3522,7 +3522,7 @@ Lu par le moteur à chaque image : ne renvoie les tracés que si la version a ch
 
 ### [APP-265] `drawing::sync`
 **Fichier** : `crates/lens-app/src/drawing.rs`
-Au déchargement du module, le dessin est effacé : un module déchargé ne garde rien.
+Au déchargement du module, le dessin est effacé : un module déchargé ne garde rien. `clear_from_hotkey` efface le dessin depuis le raccourci `draw-clear`.
 
 ### [APP-266] Commandes du dessin
 **Fichier** : `crates/lens-app/src/drawing.rs`

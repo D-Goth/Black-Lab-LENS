@@ -165,6 +165,7 @@ async fn run(app: &AppHandle, action: &str) -> Result<String, String> {
             "record" => crate::output::output_start_record(app.clone())
                 .await
                 .map(|_| "Enregistrement lancé".to_owned()),
+            "draw-clear" => crate::drawing::clear_from_hotkey(app),
             "record-pause" => match crate::output::record_paused(app) {
                 Some(paused) => crate::output::output_pause_record(app.clone(), !paused)
                     .await

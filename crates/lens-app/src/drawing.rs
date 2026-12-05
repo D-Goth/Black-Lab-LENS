@@ -139,3 +139,10 @@ pub fn drawing_erase(
     }
     change(&app, &state, |d| Ok(d.erase_at([x, y], radius)))
 }
+
+pub fn clear_from_hotkey(app: &AppHandle) -> Result<String, String> {
+    let state = app
+        .try_state::<DrawingState>()
+        .ok_or_else(|| "dessin indisponible".to_owned())?;
+    change(app, &state, |d| Ok(d.clear())).map(|_| "Dessin effacé".to_owned())
+}

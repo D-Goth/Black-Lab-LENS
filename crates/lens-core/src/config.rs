@@ -49,6 +49,7 @@ const HOTKEY_ACTIONS: &[&str] = &[
     "studio",
     "preview",
     "screenshot",
+    "draw-clear",
 ];
 
 impl Hotkey {

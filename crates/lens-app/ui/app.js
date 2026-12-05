@@ -205,6 +205,7 @@ const HK_FIXED = [
   ["studio", "Mode studio oui / non"],
   ["preview", "Aperçu oui / non"],
   ["screenshot", "Capture d'écran du programme"],
+  ["draw-clear", "Effacer le dessin"],
 ];
 
 function hkActions() {
