@@ -4,7 +4,26 @@
 
 Logiciel de production et de diffusion en direct, alternative à OBS, écrit entièrement en Rust (interface Tauri). Objectif : la puissance d'OBS sans sa consommation CPU/GPU/RAM, des modules intégrés toujours à jour, et une liaison native avec [BLAST Broadcaster](https://github.com/D-Goth/BLAST-Broadcaster) via **Aura**.
 
-> Statut : version de test. Scènes, compositeur GPU, mode studio et transitions, projecteurs et multiview, groupes de sources, captures d'écran, mélangeur, diffusion et enregistrement fonctionnent ; on finit et on teste d'abord sous **Windows**, puis une passe dédiée à Linux (voir la feuille de route).
+> Statut : version de test, utilisée en live sur Twitch. On finit et on teste d'abord sous **Windows**, puis une passe dédiée à Linux (voir la feuille de route).
+
+![Studio : aperçu et programme en mode studio, sources, mélangeur et Status Bar](docs/images/studio.png)
+
+## Ce que LENS sait faire
+
+- **Scènes et sources** : capture d'écran (Desktop Duplication sous Windows, portail Wayland sous Linux), fenêtre, webcam, vidéo, image, couleur, texte, scène imbriquée, groupes, recadrage, filtres (correction des couleurs, incrustation, netteté, défilement, glitch, bandes…), édition directe dans le Programme avec repères d'alignement.
+- **Production** : mode studio (aperçu + programme), transitions (coupe, fondu, noir, glissement), projecteurs en fenêtre ou plein écran, multiview, captures d'écran d'une scène.
+- **Moteur 100 % GPU** (wgpu) : composition, filtres et conversion NV12 pour l'encodeur faits par la carte graphique ; captures à la taille où elles sont affichées.
+- **Audio** : mélangeur multi-bus (A1/A2 écoute, B1 stream, B2 enregistrement), son du PC et d'une application, vumètres et LUFS, piste micro séparée.
+- **Diffusion et enregistrement** : FFmpeg (NVENC, AMF, QSV, VA-API ou x264), multi-diffusion Twitch / YouTube / Kick, enregistrement MKV multipiste, journal de diffusion seconde par seconde.
+- **Plateformes** : comptes connectés une fois, chat unifié, statistiques, événements.
+- **Overlays intégrés** : Gamebar, chat à l'écran, Input Display (clavier, souris, manettes Xbox / PlayStation / Switch), surface de dessin.
+- **Aura** : serveur compatible obs-websocket 5 — BLAST Broadcaster, Streamer.bot, Touch Portal ou un Stream Deck pilotent LENS comme ils pilotent OBS.
+- **Status Bar** : CPU, GPU, mémoire vidéo, RAM, temps de rendu, pertes d'images, débit et congestion, avec historique sur 30 ou 60 secondes.
+- **Apparence** : verre dépoli désactivable, fonds fournis ou image personnelle, réglages du flou, de l'opacité et de l'assombrissement.
+
+| Catalogue des modules | Paramètres |
+|---|---|
+| ![Catalogue : chaque module se charge ou se décharge d'un clic](docs/images/catalogue.png) | ![Paramètres : apparence et serveur Aura](docs/images/parametres.png) |
 
 ## Principes
 
@@ -60,6 +79,8 @@ Le code ne contient pas de commentaires explicatifs : chaque bloc important port
 - Feuille de route et jalons : [`docs/ROADMAP.md`](docs/ROADMAP.md)
 - Connecter Twitch : [`docs/TWITCH.md`](docs/TWITCH.md)
 - Diffuser (version de test) : [`docs/DIFFUSION.md`](docs/DIFFUSION.md)
+- Piloter LENS depuis BLAST ou un autre outil : [`docs/AURA.md`](docs/AURA.md)
+- Filtres : [`docs/FILTRES.md`](docs/FILTRES.md)
 - Codes de référence du code source : [`docs/REFERENCES.md`](docs/REFERENCES.md)
 
 ## Licence
