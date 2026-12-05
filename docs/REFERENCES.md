@@ -3321,6 +3321,10 @@ Enregistre les dernières secondes dans le dossier d'enregistrement (`LENS Repla
 **Fichier** : `crates/lens-app/ui/app.js`
 **Replay** en haut à droite lance ou arrête le replay ; tant qu'il tourne, **Sauver le replay** apparaît et affiche le chemin du fichier une fois enregistré. La durée se règle dans Paramètres › Diffusion.
 
+### [APP-242] Catalogue qui tient dans la fenêtre
+**Fichier** : `crates/lens-app/ui/style.css`
+Le panneau en verre du Catalogue prend la hauteur de la fenêtre, quelle qu'elle soit ; seule la grille des modules défile à l'intérieur. Avant, le panneau se tassait et les dernières tuiles débordaient en dessous quand la fenêtre était petite. Dans les Paramètres, les panneaux gardent leur hauteur et c'est la page qui défile. Le mélangeur défile aussi en hauteur quand il manque de place.
+
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`
 Calque transparent posé sur l'image du Programme. Les positions sont converties de l'écran vers le canevas logique 1920 × 1080 : la disposition est la même quelle que soit la taille de la fenêtre ou de la sortie. Un clic sélectionne la source la plus haute sous le curseur (la même que dans la liste Sources) ; clic sur le vide = aucune sélection.
