@@ -178,7 +178,7 @@ p { margin: 0; }
 .toolbar button.active { background: var(--accent); }
 
 .mixer-panel { flex: 0 0 var(--mixer-h); display: flex; flex-direction: column; }
-.mixer { flex: 1; min-height: 0; display: flex; gap: 10px; overflow-x: auto; overflow-y: hidden; }
+.mixer { flex: 1; min-height: 0; display: flex; gap: 10px; overflow: auto; }
 .strip { flex: 0 0 96px; display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.07); min-height: 0; }
 .strip strong { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .strip .kind { font-size: 10px; white-space: nowrap; }
@@ -248,8 +248,12 @@ p { margin: 0; }
 .metric .bad { color: #ff6b6b; }
 .metric .good { color: #7fe0ad; }
 
-#view-catalogue, #view-parametres { overflow: auto; }
-.catalogue { display: flex; flex-direction: column; gap: 16px; padding: 20px; }
+/* [APP-242] */
+#view-parametres { overflow: auto; }
+#view-parametres > .panel { flex-shrink: 0; }
+#view-catalogue { overflow: hidden; }
+.catalogue { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 20px; overflow: hidden; }
+.catalogue > .grid { flex: 1; min-height: 0; overflow: auto; align-content: start; padding-right: 4px; }
 .cat-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .search input { width: min(260px, 60vw); background: var(--field); color: var(--text); border: 1px solid var(--field-border); border-radius: 10px; padding: 10px 12px; font-family: inherit; }
 .filters { display: flex; flex-wrap: wrap; gap: 6px; }
