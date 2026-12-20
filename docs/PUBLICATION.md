@@ -25,13 +25,14 @@ LENS interroge GitHub **sans identifiant** : sur un dépôt privé, il ne voit a
 
 ## Publier
 
-1. Monte la version dans `Cargo.toml` (`[workspace.package] version = "0.2.0"`) et fusionne dans `main`.
-2. Crée le tag et pousse-le :
+1. Ajoute une section `## 0.8.0 — date` en tête de `CHANGELOG.md` : elle devient le texte de la version publiée.
+2. Monte la version dans `Cargo.toml` (`[workspace.package] version = "0.8.0"`) et fusionne dans `main`.
+3. Crée le tag et pousse-le :
    ```sh
-   git tag v0.2.0
-   git push origin v0.2.0
+   git tag v0.8.0
+   git push origin v0.8.0
    ```
-3. L'action **Publication** vérifie que le tag correspond à la version, construit Windows puis Linux, signe, et publie la version avec ses notes.
+4. L'action **Publication** vérifie que le tag correspond à la version, construit Windows puis Linux, signe, et publie la version avec ses notes.
 
 ## FFmpeg
 

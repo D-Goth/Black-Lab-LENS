@@ -49,13 +49,22 @@ jobs:
             echo "Ajoute TAURI_SIGNING_PRIVATE_KEY et TAURI_SIGNING_PRIVATE_KEY_PASSWORD dans les secrets du dépôt (voir docs/PUBLICATION.md)."
             exit 1
           fi
+      - name: Notes de version (CHANGELOG.md)
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '/^## /{p = index($0, "## " v " ") == 1; next} p' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "Ajoute une section « ## $version — date » dans CHANGELOG.md"
+            exit 1
+          fi
       - id: release
         if: steps.published.outputs.skip != 'true'
         uses: softprops/action-gh-release@v2
         with:
           name: Black-Lab LENS ${{ github.ref_name }}
           draft: true
-          generate_release_notes: true
+          body_path: notes.md
 
   build:
     needs: prepare

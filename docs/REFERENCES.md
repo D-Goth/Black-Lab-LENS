@@ -1384,7 +1384,7 @@ ddagrab=output_idx=0:framerate=60:draw_mouse=1,hwdownload,format=bgra
 
 ### [OUT-48] Métadonnées du flux
 **Fichier** : `crates/lens-output/src/rtmp.rs`
-Envoyées au serveur juste après l'acceptation de la publication (message `onMetaData`, comme OBS) : définition, images/s, codecs (7 = H.264, 10 = AAC), débits, et le nom du logiciel. Twitch Inspector l'affiche dans la colonne « Streaming Tool » : `Black-Lab LENS 0.1.0`, la version venant de `Cargo.toml`.
+Envoyées au serveur juste après l'acceptation de la publication (message `onMetaData`, comme OBS) : définition, images/s, codecs (7 = H.264, 10 = AAC), débits, et le nom du logiciel. Twitch Inspector l'affiche dans la colonne « Streaming Tool » : `Black-Lab LENS 0.7.0`, la version venant de `Cargo.toml`.
 ```rust
 meta.encoder = (!software.is_empty()).then(|| software.to_owned());
 ```
