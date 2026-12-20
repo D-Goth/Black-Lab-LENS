@@ -583,6 +583,7 @@ async function toggleModule(id, loaded) {
   if (state) applyState(state); else renderCatalogue();
   if (id === "multi-diffusion" && out.view) renderOutput(await call("output_state"));
   if (id === "surface-dessin") { const d = await call("drawing_state"); if (d) drawSet(d); }
+  if (id === "moniteur-visuel") renderMixer(await call("audio_state"));
 }
 
 // [APP-24]
@@ -869,11 +870,16 @@ function renderMixer(v) {
     if (free.length) options.push(el("optgroup", { label: "Micros et entrées" }, free.map((d) => el("option", { value: d, text: d }))));
     const system = [];
     if (!used.has("systeme:bureau")) system.push(el("option", { value: "@desktop", text: "Son du PC (tout)" }));
+    // [APP-274]
+    if (!v.strips.some((s) => /:blast[- ]broadcaster(\.exe)?$/i.test(s.id))) {
+      system.push(el("option", { value: "@blast", text: "BLAST Broadcaster (antenne)" }));
+    }
     system.push(el("option", { value: "@app", text: "Une application…" }));
     options.push(el("optgroup", { label: "Son du PC" }, system));
     const select = el("select", { "aria-label": "Ajouter une entrée audio" }, options);
     const add = async () => {
       if (select.value === "@desktop") renderMixer(await call("audio_add_system", { exe: null }));
+      else if (select.value === "@blast") renderMixer(await call("audio_add_blast"));
       else if (select.value === "@app") openAppPicker();
       else renderMixer(await call("audio_add_input", { name: select.value }));
     };
@@ -884,6 +890,8 @@ function renderMixer(v) {
     ]));
   }
   children.push(masterBlock(v));
+  const scopeEl = typeof scopeBlock === "function" ? scopeBlock() : null;
+  if (scopeEl) children.push(scopeEl);
   if (v.errors.length) {
     children.push(el("p", { class: "muted audio-error", text: v.errors.join(" · ") }));
   }

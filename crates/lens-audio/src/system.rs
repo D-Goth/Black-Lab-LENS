@@ -90,6 +90,23 @@ pub fn running_apps() -> Vec<RunningApp> {
     apps
 }
 
+// [AUD-55]
+pub const BLAST_EXE: &str = if cfg!(windows) {
+    "BLAST Broadcaster.exe"
+} else {
+    "blast-broadcaster"
+};
+
+pub fn blast_exe(running: &[RunningApp]) -> String {
+    running
+        .iter()
+        .find(|a| {
+            let n = display_name(&a.exe).to_ascii_lowercase();
+            n == "blast-broadcaster" || n == "blast broadcaster"
+        })
+        .map_or_else(|| BLAST_EXE.to_owned(), |a| a.exe.clone())
+}
+
 trait PcmReader {
     fn read(&mut self, out: &mut [f32]) -> Result<usize, String>;
 }
@@ -640,6 +657,21 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blast_trouve_ou_par_defaut() {
+        let app = |exe: &str| RunningApp {
+            exe: exe.to_owned(),
+            name: exe.to_owned(),
+        };
+        assert_eq!(blast_exe(&[app("firefox")]), BLAST_EXE);
+        assert_eq!(
+            blast_exe(&[app("firefox"), app("BLAST Broadcaster.EXE")]),
+            "BLAST Broadcaster.EXE"
+        );
+        assert_eq!(blast_exe(&[app("blast-broadcaster")]), "blast-broadcaster");
+        assert_eq!(blast_exe(&[app("blaster")]), BLAST_EXE);
+    }
 
     #[test]
     fn identifiants_et_noms() {

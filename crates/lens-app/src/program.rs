@@ -670,6 +670,8 @@ fn run(
         height: settings.height,
     })
     .map_err(|e| e.to_string())?;
+    // [APP-272]
+    comp.set_pipelined(true);
     let started = Instant::now();
     let frame_time = Duration::from_secs_f64(1.0 / f64::from(settings.fps.max(1)));
     let mut loaded: HashMap<u32, Loaded> = HashMap::new();
@@ -900,7 +902,7 @@ fn run(
             }
             let data = match planar {
                 Some(p) => Some(p.data),
-                None if sink_due => Some(
+                None if sink_due && !nv12 => Some(
                     match &fade {
                         Some(f) => comp.render_transition(
                             &collection,

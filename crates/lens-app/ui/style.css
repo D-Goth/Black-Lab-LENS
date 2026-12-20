@@ -349,6 +349,17 @@ details.panel > summary h2 { margin: 0; }
 .strip .kind.role.real { color: var(--ok); }
 .strip .kind.role:hover { text-decoration: underline; }
 .strip.master { flex-basis: 170px; gap: 6px; }
+/* [APP-279] */
+.strip.scope { flex: 0 0 auto; gap: 6px; }
+.strip.scope .inline { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.strip.scope select { background: var(--field); color: var(--text); border: 1px solid var(--field-border); border-radius: 8px; padding: 2px 6px; font-size: 11px; }
+.scope-row { display: flex; gap: 8px; align-items: flex-start; }
+.scope-spectrum, .scope-gonio { background: rgba(0, 0, 0, 0.25); border-radius: 8px; }
+.scope-side { display: flex; flex-direction: column; gap: 4px; width: 96px; }
+.scope-corr { position: relative; height: 6px; border-radius: 3px; background: linear-gradient(90deg, #e5484d 0%, #e5a84d 45%, #46c98b 100%); opacity: 0.8; }
+.scope-corr-dot { position: absolute; top: -3px; left: 50%; width: 4px; height: 12px; margin-left: -2px; border-radius: 2px; background: #fff; box-shadow: 0 0 4px rgba(0, 0, 0, 0.6); }
+.scope-corr-dot.bad { background: #ffb3ba; }
+.scope-scale { display: flex; justify-content: space-between; font-size: 9px; color: var(--muted); }
 .strip.master select { min-width: 0; max-width: 100%; background: var(--field); color: var(--text); border: 1px solid var(--field-border); border-radius: 8px; padding: 4px 6px; font-size: 11px; }
 .bus-meter { display: flex; align-items: center; gap: 6px; font-size: 11px; }
 .bus-meter .bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }

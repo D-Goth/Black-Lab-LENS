@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::sync::mpsc;
 
 use crate::RenderError;
@@ -94,10 +95,84 @@ impl Plane {
     }
 }
 
+type MapResult = Result<(), wgpu::BufferAsyncError>;
+
+struct Pending {
+    slot: usize,
+    index: wgpu::SubmissionIndex,
+    rx: mpsc::Receiver<MapResult>,
+}
+
+// [RND-49]
 struct Output {
     planes: Vec<Plane>,
-    buffer: wgpu::Buffer,
+    buffers: [wgpu::Buffer; 2],
     group: wgpu::BindGroup,
+    pending: VecDeque<Pending>,
+    encoded: Option<usize>,
+}
+
+impl Output {
+    fn wait(device: &wgpu::Device, p: &Pending) -> Result<(), RenderError> {
+        device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(p.index.clone()),
+                timeout: None,
+            })
+            .map_err(|e| RenderError::Device(e.to_string()))?;
+        p.rx.recv()
+            .map_err(|e| RenderError::Device(e.to_string()))?
+            .map_err(|e| RenderError::Device(e.to_string()))
+    }
+
+    fn free_slot(&mut self, device: &wgpu::Device) -> usize {
+        loop {
+            if let Some(slot) = (0..2).find(|s| self.pending.iter().all(|p| p.slot != *s)) {
+                return slot;
+            }
+            if let Some(old) = self.pending.pop_front() {
+                let _ = Self::wait(device, &old);
+                self.buffers[old.slot].unmap();
+            }
+        }
+    }
+
+    // [RND-50]
+    fn take(&mut self, device: &wgpu::Device, block: bool) -> Result<Option<Vec<u8>>, RenderError> {
+        let Some(front) = self.pending.front() else {
+            return Ok(None);
+        };
+        if block || self.pending.len() > 1 {
+            Self::wait(device, front)?;
+        } else {
+            match front.rx.try_recv() {
+                Ok(r) => r.map_err(|e| RenderError::Device(e.to_string()))?,
+                Err(mpsc::TryRecvError::Empty) => return Ok(None),
+                Err(e) => return Err(RenderError::Device(e.to_string())),
+            }
+        }
+        let Some(done) = self.pending.pop_front() else {
+            return Ok(None);
+        };
+        let buffer = &self.buffers[done.slot];
+        let mut out = Vec::with_capacity(
+            self.planes
+                .iter()
+                .map(|p| (p.row * p.height) as usize)
+                .sum(),
+        );
+        {
+            let mapped = buffer
+                .slice(..)
+                .get_mapped_range()
+                .map_err(|e| RenderError::Device(e.to_string()))?;
+            for p in &self.planes {
+                p.unpack(&mapped, &mut out);
+            }
+        }
+        buffer.unmap();
+        Ok(Some(out))
+    }
 }
 
 // [RND-39]
@@ -257,12 +332,15 @@ impl Readout {
         dest: (u32, u32),
     ) -> Output {
         let size = planes.iter().map(Plane::bytes).sum();
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("readout"),
-            size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        let buffer = || {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("readout"),
+                size,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            })
+        };
+        let buffers = [buffer(), buffer()];
         let mut bytes = [0u8; 16];
         bytes[..4].copy_from_slice(&(dest.0 as f32).to_le_bytes());
         bytes[4..8].copy_from_slice(&(dest.1 as f32).to_le_bytes());
@@ -293,8 +371,10 @@ impl Readout {
         });
         Output {
             planes,
-            buffer,
+            buffers,
             group,
+            pending: VecDeque::new(),
+            encoded: None,
         }
     }
 
@@ -326,12 +406,14 @@ impl Readout {
                 self.nv12 =
                     Some(self.output((device, queue), source, vec![y, uv], (width, height)));
             }
-            if let Some(o) = &self.nv12 {
+            if let Some(o) = &mut self.nv12 {
+                let slot = o.free_slot(device);
                 draw(encoder, &o.planes[0].view, &self.luma, &o.group);
                 draw(encoder, &o.planes[1].view, &self.chroma, &o.group);
                 for p in &o.planes {
-                    p.copy(encoder, &o.buffer);
+                    p.copy(encoder, &o.buffers[slot]);
                 }
+                o.encoded = Some(slot);
             }
         }
         if let Some((w, h)) = small {
@@ -343,69 +425,66 @@ impl Readout {
                 let plane = Plane::new(device, crate::gpu::FORMAT, (w, h), 4, 0);
                 self.small = Some(self.output((device, queue), source, vec![plane], (w, h)));
             }
-            if let Some(o) = &self.small {
+            if let Some(o) = &mut self.small {
+                let slot = o.free_slot(device);
                 draw(encoder, &o.planes[0].view, &self.down, &o.group);
-                o.planes[0].copy(encoder, &o.buffer);
+                o.planes[0].copy(encoder, &o.buffers[slot]);
+                o.encoded = Some(slot);
             }
         }
     }
 
     // [RND-41]
     pub(crate) fn read(
-        &self,
+        &mut self,
         device: &wgpu::Device,
-        nv12: bool,
-        small: bool,
+        index: &wgpu::SubmissionIndex,
+        (nv12, small): (bool, bool),
+        pipelined: bool,
     ) -> Result<(Option<Planar>, Option<Frame>), RenderError> {
-        let wanted: Vec<&Output> = [(nv12, &self.nv12), (small, &self.small)]
-            .into_iter()
-            .filter_map(|(on, o)| if on { o.as_ref() } else { None })
-            .collect();
-        let mut waits = Vec::new();
-        for o in &wanted {
-            let (tx, rx) = mpsc::channel();
-            o.buffer.slice(..).map_async(wgpu::MapMode::Read, move |r| {
-                let _ = tx.send(r);
-            });
-            waits.push(rx);
-        }
-        device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| RenderError::Device(e.to_string()))?;
-        for rx in waits {
-            rx.recv()
-                .map_err(|e| RenderError::Device(e.to_string()))?
-                .map_err(|e| RenderError::Device(e.to_string()))?;
-        }
-        let take = |o: &Output| -> Result<Vec<u8>, RenderError> {
-            let mut out =
-                Vec::with_capacity(o.planes.iter().map(|p| (p.row * p.height) as usize).sum());
-            {
-                let mapped = o
-                    .buffer
+        for o in [&mut self.nv12, &mut self.small].into_iter().flatten() {
+            if let Some(slot) = o.encoded.take() {
+                let (tx, rx) = mpsc::channel();
+                o.buffers[slot]
                     .slice(..)
-                    .get_mapped_range()
-                    .map_err(|e| RenderError::Device(e.to_string()))?;
-                for p in &o.planes {
-                    p.unpack(&mapped, &mut out);
+                    .map_async(wgpu::MapMode::Read, move |r| {
+                        let _ = tx.send(r);
+                    });
+                o.pending.push_back(Pending {
+                    slot,
+                    index: index.clone(),
+                    rx,
+                });
+            }
+        }
+        if pipelined {
+            device
+                .poll(wgpu::PollType::Poll)
+                .map_err(|e| RenderError::Device(e.to_string()))?;
+        } else {
+            for o in [&mut self.nv12, &mut self.small].into_iter().flatten() {
+                while o.pending.len() > 1 {
+                    if let Some(old) = o.pending.pop_front() {
+                        let _ = Output::wait(device, &old);
+                        o.buffers[old.slot].unmap();
+                    }
                 }
             }
-            o.buffer.unmap();
-            Ok(out)
-        };
-        let planar = match (nv12, &self.nv12) {
-            (true, Some(o)) => Some(Planar {
+        }
+        let block = !pipelined;
+        let planar = match (nv12, &mut self.nv12) {
+            (true, Some(o)) => o.take(device, block)?.map(|data| Planar {
                 width: o.planes[0].width,
                 height: o.planes[0].height,
-                data: take(o)?,
+                data,
             }),
             _ => None,
         };
-        let frame = match (small, &self.small) {
-            (true, Some(o)) => Some(Frame {
+        let frame = match (small, &mut self.small) {
+            (true, Some(o)) => o.take(device, block)?.map(|rgba| Frame {
                 width: o.planes[0].width,
                 height: o.planes[0].height,
-                rgba: take(o)?,
+                rgba,
             }),
             _ => None,
         };

@@ -404,3 +404,57 @@ fn dessin_par_dessus_le_programme() {
     let frame = c.render(&all, 1, 0.0).unwrap();
     assert_eq!(&px(&frame.rgba, 64, 10, 17)[..3], &[0, 0, 255]);
 }
+
+#[test]
+fn lecture_en_double_tampon() {
+    let Some(mut c) = compositor() else { return };
+    for (id, hex) in [(1, "#ff0000"), (2, "#0000ff")] {
+        let (w, h, rgba) = color_image(hex).unwrap();
+        c.upload(id, w, h, &rgba).unwrap();
+    }
+    let scene = |id: u32, source: u32| Scene {
+        id,
+        name: String::new(),
+        items: vec![item(
+            id * 10,
+            source,
+            Transform::default(),
+            BlendMode::Normal,
+        )],
+        filters: vec![],
+        groups: vec![],
+    };
+    let all = coll(
+        vec![scene(1, 1), scene(2, 2)],
+        vec![source(1, "#ff0000", vec![]), source(2, "#0000ff", vec![])],
+    );
+    c.set_pipelined(true);
+    let (first, thumb) = c
+        .program(&all, ProgramView::Scene(1), 0.0, true, Some((16, 8)))
+        .unwrap();
+    assert!(first.is_none() && thumb.is_none());
+    let (second, thumb) = c
+        .program(&all, ProgramView::Scene(2), 0.0, true, Some((16, 8)))
+        .unwrap();
+    let y = second.unwrap().data[(16 * 64 + 10) as usize];
+    assert!(
+        y.abs_diff(63) <= 2,
+        "image précédente (rouge) attendue : {y}"
+    );
+    assert_eq!(&px(&thumb.unwrap().rgba, 16, 2, 4)[..3], &[255, 0, 0]);
+    for _ in 0..3 {
+        c.program(&all, ProgramView::Scene(2), 0.0, false, None)
+            .unwrap();
+    }
+    let (third, _) = c
+        .program(&all, ProgramView::Scene(1), 0.0, true, None)
+        .unwrap();
+    let y = third.unwrap().data[(16 * 64 + 10) as usize];
+    assert!(y.abs_diff(32) <= 2, "image bleue attendue : {y}");
+    c.set_pipelined(false);
+    let (now, _) = c
+        .program(&all, ProgramView::Scene(1), 0.0, true, None)
+        .unwrap();
+    let y = now.unwrap().data[(16 * 64 + 10) as usize];
+    assert!(y.abs_diff(63) <= 2, "{y}");
+}

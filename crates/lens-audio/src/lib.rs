@@ -1,3 +1,4 @@
+mod analysis;
 mod devices;
 mod dsp;
 mod engine;
@@ -7,6 +8,9 @@ mod resample;
 mod ring;
 mod system;
 
+pub use analysis::{
+    GONIO_POINTS, SCOPE_FRAMES, SPECTRUM_BANDS, Scope, correlation, goniometer, spectrum,
+};
 pub use devices::{DeviceInfo, InputCapture, OutputPlayback, list_inputs, list_outputs};
 pub use dsp::{
     FADER_MAX, FADER_UNITY, MAX_DB, MIN_DB, db_to_fader, db_to_gain, fader_to_db, gain_to_db,
@@ -16,7 +20,9 @@ pub use meter::{LevelReading, Loudness, SharedLevels, block_levels};
 pub use mixer::{Bus, BusSet, ChannelRole, ChannelStrip, mix_block, mix_where};
 pub use resample::{ENGINE_CHANNELS, ENGINE_RATE, Resampler};
 pub use ring::SampleRing;
-pub use system::{RunningApp, SystemSource, exe_name, running_apps, same_exe};
+pub use system::{
+    BLAST_EXE, RunningApp, SystemSource, blast_exe, exe_name, running_apps, same_exe,
+};
 
 // [AUD-01]
 #[derive(Debug, thiserror::Error)]

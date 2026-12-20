@@ -46,6 +46,7 @@ pub struct Compositor {
     next_uniform: usize,
     readout: Readout,
     overlay: bool,
+    pipelined: bool,
 }
 
 struct YuvPlane {
@@ -286,6 +287,7 @@ impl Compositor {
             next_uniform: 0,
             readout,
             overlay: false,
+            pipelined: false,
         })
     }
 
@@ -592,12 +594,13 @@ impl Compositor {
         buffer
     }
 
-    fn submit(&mut self, encoder: wgpu::CommandEncoder) {
-        self.queue.submit([encoder.finish()]);
+    fn submit(&mut self, encoder: wgpu::CommandEncoder) -> wgpu::SubmissionIndex {
+        let index = self.queue.submit([encoder.finish()]);
         self.next_uniform = 0;
         if self.uniforms.len() > UNIFORM_POOL_MAX {
             self.uniforms.truncate(UNIFORM_POOL_MAX);
         }
+        index
     }
 
     fn draws(
@@ -814,8 +817,18 @@ impl Compositor {
             nv12,
             preview,
         );
-        self.submit(encoder);
-        self.readout.read(&self.device, nv12, preview.is_some())
+        let index = self.submit(encoder);
+        self.readout.read(
+            &self.device,
+            &index,
+            (nv12, preview.is_some()),
+            self.pipelined,
+        )
+    }
+
+    // [RND-51]
+    pub fn set_pipelined(&mut self, on: bool) {
+        self.pipelined = on;
     }
 
     // [RND-47]
