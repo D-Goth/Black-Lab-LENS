@@ -322,6 +322,20 @@ fn emit_scope(app: &AppHandle, manager: &Shared) {
     );
 }
 
+// [APP-282]
+pub fn bus_peak(app: &AppHandle, bus: &str) -> f32 {
+    let Some(bus) = Bus::parse(bus) else {
+        return 0.0;
+    };
+    app.try_state::<Shared>()
+        .and_then(|m| {
+            m.lock()
+                .ok()
+                .and_then(|m| m.engine.as_ref().map(|e| e.bus_peak(bus)))
+        })
+        .unwrap_or(0.0)
+}
+
 // [APP-276]
 #[tauri::command]
 pub fn audio_scope(

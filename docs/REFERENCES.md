@@ -244,6 +244,35 @@ Les tracés en cours et un numéro de version qui change à chaque modification 
 **Fichier** : `crates/lens-core/src/drawing.rs`
 Gomme : retire tous les tracés touchés autour d'un point (le rayon s'ajoute à la demi-épaisseur du trait ; pour un texte, sa boîte).
 
+### [COR-70] `ChatStyle`
+**Fichier** : `crates/lens-core/src/chat_style.rs`
+Réglages de la source « Chat à l'écran », repris de l'Overlay Builder du site : style (bulles ou liste), coin, couleurs de bordure, de bulle et de texte, cadre en verre, disparition et délai, nombre de messages, bots masqués, glow, reflet (aucun, couleur, RGB, intensité, vitesse), horodatage, mots trop longs coupés. Les valeurs par défaut sont celles du site. Une ancienne source sans ces réglages reçoit les valeurs par défaut (règle 5).
+
+### [COR-71] `ChatStyle::validate`
+**Fichier** : `crates/lens-core/src/chat_style.rs`
+Refuse un style inconnu, une couleur mal écrite, un délai hors de 2 à 120 s, plus de 30 messages, une intensité hors de 10 à 100 % ou une vitesse hors de 2 à 12 s.
+
+### [COR-72] `is_known_bot`
+**Fichier** : `crates/lens-core/src/chat_style.rs`
+Les bots connus du site (Nightbot, StreamElements, Streamlabs, Moobot…), sans tenir compte de la casse.
+
+### [COR-73] `GamebarStyle`
+**Fichier** : `crates/lens-core/src/chat_style.rs`
+Réglages de la Gamebar, repris de « Stream Overlays » du site : modèle horizontal ou vertical, couleurs de bordure et de fond, opacité du fond, arrondi, badge LIVE, horloge, glow qui suit le son (bus suivi, intensité, réaction aux beats en dixièmes), reflet.
+
+### [COR-74] `GamebarStyle::validate`
+**Fichier** : `crates/lens-core/src/chat_style.rs`
+Mêmes contrôles : modèle, reflet et bus connus, couleurs valides, réglages dans leurs bornes.
+
+### [COR-75] `GlowFollower`
+**Fichier** : `crates/lens-core/src/chat_style.rs`
+Le calcul du glow du site, à l'identique : une moyenne lissée du niveau, plus un « coup » quand le niveau dépasse nettement cette moyenne (un beat). Sur le site, le niveau venait d'OBS par WebSocket (mot de passe à régler) ; dans LENS, il vient directement du bus choisi.
+```rust
+self.smooth = self.smooth * 0.85 + peak * 0.15;
+let kick = (peak - self.smooth * 1.5).max(0.0).powf(1.65) * beat;
+let pulse = (self.smooth * 0.3 + kick * 0.4).min(1.0);
+```
+
 ## lens-audio (`AUD`)
 
 ### [AUD-01] `AudioError`
@@ -605,6 +634,10 @@ Corrélation de phase de −1 à +1 : +1 mono, autour de 0 stéréo très large,
 (lr / (ll * rr).sqrt()).clamp(-1.0, 1.0)
 ```
 
+### [AUD-62] `MixEngine::bus_peak`
+**Fichier** : `crates/lens-audio/src/engine.rs`
+Dernière crête d'un bus (bloc de 10 ms), lue sans verrou et sans remettre à zéro les vumètres. Sert au glow de la Gamebar.
+
 ### [COR-18] `OutputConfig`
 **Fichier** : `crates/lens-core/src/config.rs`
 Réglages de diffusion non secrets : service, serveur, sources, résolution, images/s, encodeur, débits, dossier d'enregistrement, chemin de FFmpeg. Par défaut : Twitch, 1920×1080, 60 i/s, 6 000 kb/s, encodeur automatique, AAC 160 kb/s.
@@ -777,21 +810,22 @@ Lettres dessinées par `fontdue` et gardées en cache (4096 au plus), mélangée
 Coupe aux espaces pour tenir dans la largeur ; respecte les retours à la ligne voulus.
 
 ### [RND-20] `ChatLine`
+**Fichier** : `crates/lens-render/src/overlay.rs`
+Un message du chat : pseudo, couleur du pseudo, texte, heure d'arrivée (`at_ms`, pour l'apparition et la disparition) et heure affichée (`clock`, pour l'horodatage).
+
 ### [RND-21] `OverlayData`
 **Fichier** : `crates/lens-render/src/overlay.rs`
-Ce que les modules affichent : en direct ou non, durée, spectateurs, followers, activité récente, derniers messages, date et heure locales. Le moteur de rendu ne connaît pas les plateformes : l'application lui donne ces données toutes prêtes.
+Ce que les modules affichent : en direct ou non, durée, spectateurs, followers, activité récente, derniers messages, date et heure locales, et l'heure exacte (`now_ms`) qui sert aux animations. Le moteur de rendu ne connaît pas les plateformes : l'application lui donne ces données toutes prêtes.
 
 ### [RND-22] Source texte
 **Fichier** : `crates/lens-render/src/overlay.rs`
 Le texte est dessiné à la taille réelle de son cadre (pas d'étirement) et revient à la ligne.
 
-### [RND-23] Gamebar
-**Fichier** : `crates/lens-render/src/overlay.rs`
-Bandeau : pastille « EN DIRECT » / « HORS LIGNE », durée, spectateurs, followers, dernière activité (tronquée), date et heure à droite.
+### [RND-23] Gamebar (retiré)
+Remplacé par `[RND-63]`, repris du modèle web « Stream Overlays ».
 
-### [RND-24] Chat à l'écran
-**Fichier** : `crates/lens-render/src/overlay.rs`
-Derniers messages, du bas vers le haut, nom dans la couleur du spectateur, texte coupé à la largeur. Transparent quand il n'y a aucun message.
+### [RND-24] Chat à l'écran (retiré)
+Remplacé par `[RND-60]`, repris du modèle web « Overlay Builder ».
 
 ### [RND-25] Encadré d'information
 **Fichier** : `crates/lens-render/src/overlay.rs`
@@ -914,6 +948,58 @@ Récupère l'image la plus ancienne en attente. En mode différé, on n'attend q
 ### [RND-51] `Compositor::set_pipelined`
 **Fichier** : `crates/lens-render/src/gpu.rs`
 Active la lecture en différé : `program` rend l'image N et renvoie l'image N − 1 (rien à la toute première). Le processeur n'attend plus la carte à chaque image ; en échange, une image de retard (16 ms à 60 i/s), invisible à l'œil et sans effet sur la synchro du son.
+
+### [RND-52] `rainbow`
+**Fichier** : `crates/lens-render/src/fx.rs`
+Couleur du dégradé RGB à une position de 0 à 1 : les mêmes sept couleurs que le site (rose, orange, jaune, vert, cyan, violet, retour au rose), mélangées en douceur.
+
+### [RND-53] `RefletLook`
+**Fichier** : `crates/lens-render/src/fx.rs`
+Le reflet sous un cadre, comme sur le site : aucun, une couleur, ou RGB animé (le dégradé fait quatre fois la largeur et défile, un tour en 2 à 12 s). L'intensité va de 10 à 100 %. Une couleur de reflet vide prend la couleur de bordure.
+
+### [RND-54] `halo_below` / `edge`
+**Fichier** : `crates/lens-render/src/fx.rs`
+Le reflet en deux parties : une tache floue en ovale sous le cadre (dessinée avant lui, donc derrière) et un liseré de 2 px sur le bas du cadre (dessiné après). Opacités reprises du site : 0,85 × intensité pour le halo, 0,4 + intensité pour le liseré.
+
+### [RND-55] `glow`
+**Fichier** : `crates/lens-render/src/fx.rs`
+Halo lumineux autour d'un cadre arrondi, seulement à l'extérieur : l'intérieur reste de la couleur du cadre. La lumière décroît avec la distance au bord.
+```rust
+let t = 1.0 - (d.max(0.0) / spread);
+c.blend(px, py, [cr, cg, cb, 255], alpha * t * t);
+```
+
+### [RND-56] `ChatLook`
+**Fichier** : `crates/lens-render/src/chat.rs`
+Les réglages du chat (`[COR-70]`) traduits pour le dessin : couleurs lues, coin, délai de disparition en secondes (ou aucun).
+
+### [RND-57] Messages visibles
+**Fichier** : `crates/lens-render/src/chat.rs`
+Du plus récent au plus ancien : bots retirés si demandé, messages trop vieux retirés (délai + 0,4 s de fondu), puis le nombre maximum de messages.
+
+### [RND-58] `chat_tick`
+**Fichier** : `crates/lens-render/src/chat.rs`
+Indique au moteur quand redessiner le chat. Pendant une animation (arrivée, glow, fondu de sortie, reflet RGB), la valeur change 30 fois par seconde ; le reste du temps, elle ne bouge que si le nombre de messages visibles change. Un chat calme ne coûte donc rien.
+
+### [RND-59] `wrap_after`
+**Fichier** : `crates/lens-render/src/chat.rs`
+Coupe le texte d'un message en lignes, la première commençant après le pseudo. Avec « Couper les mots trop longs », un mot plus large que la bulle est coupé en morceaux (l'équivalent de `word-break: break-all` du site) au lieu de déborder.
+
+### [RND-60] `render_chat`
+**Fichier** : `crates/lens-render/src/chat.rs`
+Le chat du modèle web : bulles (bordure de couleur à gauche) ou liste (simple trait entre les messages), dans un des quatre coins, cadre en verre autour, horodatage en petit, glow pendant 0,8 s à l'arrivée, apparition en glissant (0,25 s) et fondu de sortie (0,4 s), reflet sous chaque message. Les tailles suivent celles du site (13 px pour un cadre de 380 px), mises à l'échelle du cadre de la source. Le plus récent est toujours en bas.
+
+### [RND-61] `GamebarLook`
+**Fichier** : `crates/lens-render/src/gamebar.rs`
+Les réglages de la Gamebar (`[COR-73]`) traduits pour le dessin.
+
+### [RND-62] `gamebar_tick`
+**Fichier** : `crates/lens-render/src/gamebar.rs`
+Quand redessiner la Gamebar : 15 fois par seconde si le point LIVE pulse ou si le reflet RGB défile, et dès que le glow change d'un dixième.
+
+### [RND-63] `render_gamebar`
+**Fichier** : `crates/lens-render/src/gamebar.rs`
+Les deux modèles du site. Horizontal : date | heure, viewers, followers, derniers événements, badge LIVE et durée. Vertical : trois cartes « En direct » (viewers en grand, followers, date et heure, badge LIVE), « Activité récente » et « Durée du stream ». Cadres en verre (fond et opacité réglables, bordure blanche à 10 %, arrondi), glow autour des cadres, reflet dessous. Une marge est gardée autour quand le glow ou le reflet est actif, pour qu'ils ne soient pas coupés au bord de la source.
 
 ### [RND-30] `InputLook`
 **Fichier** : `crates/lens-render/src/input.rs`
@@ -3081,7 +3167,7 @@ Calcul du calendrier à partir du nombre de jours depuis 1970 (algorithme « civ
 
 ### [APP-160] Photo des données
 **Fichier** : `crates/lens-app/src/overlay.rs`
-Avec un numéro de version : le moteur ne redessine un module que si les données, l'heure (à la minute) ou la durée ont changé.
+Avec un numéro de version : le moteur ne redessine un module que si les données, l'heure (à la minute) ou la durée ont changé, ou pendant une animation (`[APP-280]`).
 
 ### [APP-161] Sources dessinées
 **Fichier** : `crates/lens-app/src/program.rs`
@@ -3629,6 +3715,30 @@ Barres du spectre qui retombent doucement (1,5 dB par image) pour rester lisible
 ### [APP-279] Style du Moniteur
 **Fichier** : `crates/lens-app/ui/style.css`
 Tailles réduites pour tenir à côté des bus sans faire défiler le mélangeur.
+
+### [APP-280] Clés de dessin du chat et de la Gamebar
+**Fichier** : `crates/lens-app/src/program.rs`
+La clé d'une source chat ou Gamebar contient ses réglages et la valeur de `[RND-58]` ou `[RND-62]` : changer un réglage redessine tout de suite, une animation redessine au rythme voulu, et rien ne bouge sinon.
+
+### [APP-281] Glow de la Gamebar dans le moteur
+**Fichier** : `crates/lens-app/src/program.rs`
+À chaque image, pour chaque Gamebar avec glow : lecture de la crête du bus choisi et passage dans son `GlowFollower`. Une Gamebar retirée de la scène perd son état.
+
+### [APP-282] `audio::bus_peak`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Crête d'un bus par son nom (A1, A2, B1, B2) ; 0 si le mélangeur ne tourne pas.
+
+### [APP-283] `overlay_simulate`
+**Fichier** : `crates/lens-app/src/overlay.rs`
+Les boutons « Simuler un message » et « Simuler un événement » du site : ajoutent un message de test au chat ou un « Nouveau follower : LENS » aux événements, seulement dans LENS. Rien n'est envoyé sur la plateforme.
+
+### [APP-284] Propriétés du chat et de la Gamebar
+**Fichier** : `crates/lens-app/ui/scenes.js`
+Les panneaux de réglage du site, dans les propriétés de la source : listes, couleurs, curseurs avec leur valeur, cases à cocher. Les champs du reflet et du glow n'apparaissent que s'ils servent.
+
+### [APP-285] Style des propriétés
+**Fichier** : `crates/lens-app/ui/style.css`
+Cases à cocher sur deux colonnes, curseurs qui prennent la largeur disponible.
 
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`

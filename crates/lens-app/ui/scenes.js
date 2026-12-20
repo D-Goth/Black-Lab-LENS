@@ -391,6 +391,12 @@ function openProperties(item) {
         kind.input = inputStyleOf(kind);
         kind.style = "";
         fields.push(...inputDisplayFields(kind.input));
+      } else if (kind.module === "chat-overlay") {
+        kind.chat = styleOf(kind.chat, CHAT_DEFAULTS);
+        fields.push(...chatFields(kind.chat));
+      } else if (kind.module === "gamebar") {
+        kind.gamebar = styleOf(kind.gamebar, GAMEBAR_DEFAULTS);
+        fields.push(...gamebarFields(kind.gamebar));
       } else {
         fields.push(el("p", { class: "muted", text: "Ce module se règle depuis le Catalogue." }));
       }
@@ -534,6 +540,118 @@ function inputDisplayFields(st) {
     el("p", { class: "muted small", text: `Touches colorées : jusqu'à ${MAX_GROUPS} couleurs. Clique sur une touche pour l'ajouter à une couleur (une touche n'a qu'une couleur).` }),
     groupsBox,
     el("p", { class: "muted small", text: "Seul l'état appuyé / relâché est lu, uniquement quand cette source est visible dans la scène active. Rien n'est enregistré. Masque-la avant de taper un mot de passe." }),
+  ];
+}
+
+// [APP-284]
+const CHAT_DEFAULTS = { layout: "bubbles", anchor: "bottom-left", brand: "#ff1654", bubble_color: "#121216", text_color: "#f4f4f5", panel: true, fade: true, fade_delay: 12, max_messages: 12, hide_bots: true, glow: true, reflet: "off", reflet_color: "", reflet_int: 70, reflet_speed: 6, timestamp: true, prevent_clipping: true };
+const GAMEBAR_DEFAULTS = { model: "horizontal", brand: "#ff1654", bg: "#000000", opacity: 75, radius: 30, live_badge: true, clock: true, glow: false, glow_bus: "B1", glow_strength: 20, beat: 20, reflet: "off", reflet_color: "", reflet_int: 75, reflet_speed: 6 };
+const REFLETS = [["off", "Aucun"], ["color", "Couleur"], ["rgb", "RGB animé"]];
+
+function styleOf(current, defaults) {
+  return { ...defaults, ...JSON.parse(JSON.stringify(current || {})) };
+}
+
+function styleControls(st) {
+  const pick = (key, pairs, onchange) => {
+    const node = el("select", {}, pairs.map(([v, t]) => el("option", { value: v, text: t })));
+    node.value = st[key];
+    node.addEventListener("change", () => { st[key] = node.value; if (onchange) onchange(); });
+    return node;
+  };
+  const check = (key, label, onchange) => {
+    const node = input("checkbox", st[key]);
+    node.addEventListener("change", () => { st[key] = node.checked; if (onchange) onchange(); });
+    return el("label", { class: "check" }, [node, ` ${label}`]);
+  };
+  const color = (key, fallbackKey) => {
+    const node = input("color", st[key] || st[fallbackKey]);
+    node.addEventListener("change", () => { st[key] = node.value; });
+    return node;
+  };
+  const range = (key, min, max, step, show) => {
+    const out = el("span", { class: "mono small", text: show(st[key]) });
+    const node = input("range", st[key], { min: String(min), max: String(max), step: String(step) });
+    node.addEventListener("input", () => { st[key] = Number(node.value); out.textContent = show(st[key]); });
+    return el("div", { class: "inline" }, [node, out]);
+  };
+  return { pick, check, color, range };
+}
+
+function refletFields(st, c) {
+  const colorField = field("Couleur du reflet", c.color("reflet_color", "brand"));
+  const speedField = field("Vitesse du RGB", c.range("reflet_speed", 2, 12, 1, (v) => `${v} s`));
+  const intField = field("Intensité du reflet", c.range("reflet_int", 10, 100, 5, (v) => `${v} %`));
+  const sync = () => {
+    colorField.hidden = st.reflet !== "color";
+    speedField.hidden = st.reflet !== "rgb";
+    intField.hidden = st.reflet === "off";
+  };
+  sync();
+  return [field("Reflet sous les cadres", c.pick("reflet", REFLETS, sync)), colorField, intField, speedField];
+}
+
+function simulateButton(kindName, label) {
+  const btn = el("button", { type: "button", class: "btn small", text: label });
+  btn.addEventListener("click", () => call("overlay_simulate", { kind: kindName }));
+  return btn;
+}
+
+function chatFields(st) {
+  const c = styleControls(st);
+  const delay = field("Disparaît après", c.range("fade_delay", 2, 120, 1, (v) => `${v} s`));
+  const syncFade = () => { delay.hidden = !st.fade; };
+  syncFade();
+  return [
+    el("div", { class: "grid2" }, [
+      field("Style", c.pick("layout", [["bubbles", "Bulles"], ["list", "Liste"]])),
+      field("Coin", c.pick("anchor", [["bottom-left", "En bas à gauche"], ["bottom-right", "En bas à droite"], ["top-left", "En haut à gauche"], ["top-right", "En haut à droite"]])),
+    ]),
+    el("div", { class: "color-trio" }, [
+      field("Bordure", c.color("brand")),
+      field("Bulle", c.color("bubble_color")),
+      field("Texte", c.color("text_color")),
+    ]),
+    field("Messages affichés", c.range("max_messages", 1, 30, 1, (v) => `${v}`)),
+    el("div", { class: "check-grid" }, [
+      c.check("fade", "Disparition", syncFade),
+      c.check("glow", "Glow à l'arrivée"),
+      c.check("panel", "Cadre en verre"),
+      c.check("timestamp", "Horodatage"),
+      c.check("hide_bots", "Masquer les bots"),
+      c.check("prevent_clipping", "Couper les mots trop longs"),
+    ]),
+    delay,
+    ...refletFields(st, c),
+    el("div", { class: "inline" }, [simulateButton("chat", "Simuler un message"), el("span", { class: "muted small", text: "Le message apparaît dans le programme, il n'est pas envoyé sur le chat." })]),
+  ];
+}
+
+function gamebarFields(st) {
+  const c = styleControls(st);
+  const advanced = el("div", { class: "field-stack" }, [
+    field("Bus suivi", c.pick("glow_bus", [["B1", "B1 (stream)"], ["B2", "B2 (enregistrement)"], ["A1", "A1 (casque)"], ["A2", "A2"]])),
+    field("Intensité", c.range("glow_strength", 0, 40, 1, (v) => (v / 10).toFixed(1))),
+    field("Réaction aux beats", c.range("beat", 0, 50, 1, (v) => (v / 10).toFixed(1))),
+  ]);
+  const syncGlow = () => { advanced.hidden = !st.glow; };
+  syncGlow();
+  return [
+    field("Modèle", c.pick("model", [["horizontal", "Barre horizontale"], ["vertical", "Colonne verticale"]])),
+    el("div", { class: "color-trio" }, [
+      field("Bordure", c.color("brand")),
+      field("Fond", c.color("bg")),
+      field("Arrondi", c.range("radius", 0, 50, 1, (v) => `${v}`)),
+    ]),
+    field("Opacité du fond", c.range("opacity", 0, 100, 5, (v) => `${v} %`)),
+    el("div", { class: "check-grid" }, [
+      c.check("live_badge", "Badge LIVE"),
+      c.check("clock", "Horloge et date"),
+      c.check("glow", "Glow qui suit le son", syncGlow),
+    ]),
+    advanced,
+    ...refletFields(st, c),
+    el("div", { class: "inline" }, [simulateButton("event", "Simuler un événement")]),
   ];
 }
 

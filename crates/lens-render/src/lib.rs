@@ -1,4 +1,7 @@
+mod chat;
 mod draw;
+mod fx;
+mod gamebar;
 mod gpu;
 mod input;
 mod overlay;
@@ -7,12 +10,13 @@ mod readout;
 mod sketch;
 mod sources;
 
+pub use chat::{ChatLook, chat_look, chat_tick, render_chat};
 pub use draw::{Canvas2D, measure, system_font, wrap};
+pub use fx::{Reflet, RefletLook};
+pub use gamebar::{GamebarLook, gamebar_look, gamebar_tick, render_gamebar};
 pub use gpu::{Compositor, Frame, ProgramView, Transition, transition_layers};
 pub use input::{InputLook, input_look, render_input};
-pub use overlay::{
-    ChatLine, OverlayData, render_chat, render_gamebar, render_notice, render_text, uptime,
-};
+pub use overlay::{ChatLine, OverlayData, render_notice, render_text, uptime};
 pub use params::{Canvas, item_uniform, uv_rect};
 pub use readout::Planar;
 pub use sketch::render_drawing;

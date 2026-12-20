@@ -42,6 +42,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] Modifier titre, catégorie et langue depuis LENS (#13)
 - [ ] YouTube
 - [ ] Kick
+- [x] Gamebar et chat à l'écran au niveau du site (Stream Overlays, Overlay Builder) : modèles, couleurs, glow, reflet, simulation
 - [ ] Gamebar branchée sur les vraies données
 
 ## v0.3 — Audio

@@ -439,6 +439,10 @@ details.panel > summary h2 { margin: 0; }
 .color-trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .color-trio input[type=color] { width: 100%; height: 28px; }
 .field-stack { display: flex; flex-direction: column; gap: 6px; }
+/* [APP-285] */
+.check-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; font-size: 12px; }
+.dialog-body .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+.dialog-body input[type=range] { flex: 1; min-width: 0; }
 
 .studio-bar { display: flex; align-items: center; gap: 6px; }
 .studio-bar select, .studio-bar input { background: var(--field); color: var(--text); border: 1px solid var(--field-border); border-radius: 8px; padding: 3px 6px; font-family: inherit; font-size: 12px; }
