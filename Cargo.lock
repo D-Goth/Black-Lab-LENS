@@ -2891,7 +2891,7 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "lens-app"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -2922,7 +2922,7 @@ dependencies = [
 
 [[package]]
 name = "lens-audio"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "cpal",
  "ebur128",
@@ -2934,7 +2934,7 @@ dependencies = [
 
 [[package]]
 name = "lens-aura"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "futures-util",
  "getrandom 0.3.4",
@@ -2948,7 +2948,7 @@ dependencies = [
 
 [[package]]
 name = "lens-core"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2957,7 +2957,7 @@ dependencies = [
 
 [[package]]
 name = "lens-input"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "device_query",
  "gilrs",
@@ -2965,7 +2965,7 @@ dependencies = [
 
 [[package]]
 name = "lens-modules"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "semver",
  "serde_json",
@@ -2974,7 +2974,7 @@ dependencies = [
 
 [[package]]
 name = "lens-output"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "bytes",
  "keyring",
@@ -2986,7 +2986,7 @@ dependencies = [
 
 [[package]]
 name = "lens-platforms"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "futures-util",
  "keyring",
@@ -3001,7 +3001,7 @@ dependencies = [
 
 [[package]]
 name = "lens-render"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "fontdue",
  "image",
