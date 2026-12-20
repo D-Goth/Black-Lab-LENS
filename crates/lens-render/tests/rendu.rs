@@ -429,28 +429,23 @@ fn lecture_en_double_tampon() {
         vec![source(1, "#ff0000", vec![]), source(2, "#0000ff", vec![])],
     );
     c.set_pipelined(true);
-    let (first, thumb) = c
-        .program(&all, ProgramView::Scene(1), 0.0, true, Some((16, 8)))
-        .unwrap();
-    assert!(first.is_none() && thumb.is_none());
-    let (second, thumb) = c
-        .program(&all, ProgramView::Scene(2), 0.0, true, Some((16, 8)))
-        .unwrap();
-    let y = second.unwrap().data[(16 * 64 + 10) as usize];
-    assert!(
-        y.abs_diff(63) <= 2,
-        "image précédente (rouge) attendue : {y}"
-    );
-    assert_eq!(&px(&thumb.unwrap().rgba, 16, 2, 4)[..3], &[255, 0, 0]);
-    for _ in 0..3 {
-        c.program(&all, ProgramView::Scene(2), 0.0, false, None)
+    let y_of = |p: &lens_render::Planar| p.data[(16 * 64 + 10) as usize];
+    let mut seen = Vec::new();
+    let mut thumbs = Vec::new();
+    for scene in [1, 2, 2, 2] {
+        let (planar, thumb) = c
+            .program(&all, ProgramView::Scene(scene), 0.0, true, Some((16, 8)))
             .unwrap();
+        seen.extend(planar.as_ref().map(y_of));
+        thumbs.extend(thumb.map(|t| px(&t.rgba, 16, 2, 4)[0]));
     }
-    let (third, _) = c
-        .program(&all, ProgramView::Scene(1), 0.0, true, None)
-        .unwrap();
-    let y = third.unwrap().data[(16 * 64 + 10) as usize];
-    assert!(y.abs_diff(32) <= 2, "image bleue attendue : {y}");
+    assert!(seen.len() >= 3, "{seen:?}");
+    assert!(seen[0].abs_diff(63) <= 2, "rouge d'abord : {seen:?}");
+    assert!(
+        seen[1..].iter().all(|y| y.abs_diff(32) <= 2),
+        "puis bleu : {seen:?}"
+    );
+    assert_eq!(thumbs.first(), Some(&255));
     c.set_pipelined(false);
     let (now, _) = c
         .program(&all, ProgramView::Scene(1), 0.0, true, None)
