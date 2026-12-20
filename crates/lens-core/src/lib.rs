@@ -1,9 +1,11 @@
+mod chat_style;
 mod config;
 mod drawing;
 mod groups;
 mod scenes;
 mod text;
 
+pub use chat_style::{CHAT_MAX_MESSAGES, ChatStyle, GamebarStyle, GlowFollower, is_known_bot};
 pub use config::{
     AURA_PORT, Appearance, AudioConfig, AuraConfig, ConfigError, HOTKEYS_MAX, Hotkey, ModuleConfig,
     MonitorConfig, OutputConfig, PlatformsConfig, REPLAY_SECONDS, StripConfig, TwitchConfig,

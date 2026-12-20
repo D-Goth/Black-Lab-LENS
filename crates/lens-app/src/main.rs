@@ -113,6 +113,7 @@ fn main() -> anyhow::Result<()> {
             audio::audio_running_apps,
             audio::audio_add_blast,
             audio::audio_scope,
+            overlay::overlay_simulate,
             audio::audio_remove_input,
             output::output_state,
             output::output_detect,

@@ -48,15 +48,8 @@ pub fn record(event: &PlatformEvent) {
                     .as_deref()
                     .and_then(parse_hex_color)
                     .unwrap_or([180, 190, 255]);
-                push(
-                    &mut s.chat,
-                    ChatLine {
-                        user: user.as_str().to_owned(),
-                        color: rgb,
-                        text: text.as_str().to_owned(),
-                    },
-                    MAX_CHAT,
-                );
+                let line = chat_line(s, user.as_str(), rgb, text.as_str());
+                push(&mut s.chat, line, MAX_CHAT);
             }
             PlatformEvent::Follow { user, .. } => push(
                 &mut s.activity,
@@ -90,6 +83,52 @@ pub fn record(event: &PlatformEvent) {
     });
 }
 
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn chat_line(s: &OverlayState, user: &str, color: [u8; 3], text: &str) -> ChatLine {
+    let at_ms = now_ms();
+    let (_, clock) = local_clock((at_ms / 1000) as i64, s.offset_min);
+    ChatLine {
+        user: user.to_owned(),
+        color,
+        text: text.to_owned(),
+        at_ms,
+        clock,
+    }
+}
+
+// [APP-283]
+#[tauri::command]
+pub fn overlay_simulate(kind: String) -> Result<(), String> {
+    with(|s| {
+        match kind.as_str() {
+            "chat" => {
+                let line = chat_line(
+                    s,
+                    "LENS",
+                    [255, 22, 84],
+                    "Message de test : voici à quoi ressemble votre chat.",
+                );
+                push(&mut s.chat, line, MAX_CHAT);
+            }
+            "event" => push(
+                &mut s.activity,
+                "Nouveau follower : LENS".to_owned(),
+                MAX_ACTIVITY,
+            ),
+            _ => return Err("simulation inconnue".to_owned()),
+        }
+        s.version += 1;
+        Ok(())
+    })
+    .unwrap_or_else(|| Err("overlay indisponible".to_owned()))
+}
+
 // [APP-158]
 #[tauri::command]
 pub fn set_utc_offset(minutes: i32) -> Result<(), String> {
@@ -121,12 +160,9 @@ pub fn local_clock(unix_s: i64, offset_min: i32) -> (String, String) {
 
 // [APP-160]
 pub fn snapshot(uptime_s: Option<u64>) -> (u64, OverlayData) {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
+    let now_ms = now_ms();
     with(|s| {
-        let (date, time) = local_clock(now, s.offset_min);
+        let (date, time) = local_clock((now_ms / 1000) as i64, s.offset_min);
         (
             s.version,
             OverlayData {
@@ -138,6 +174,7 @@ pub fn snapshot(uptime_s: Option<u64>) -> (u64, OverlayData) {
                 chat: s.chat.iter().cloned().collect(),
                 date,
                 time,
+                now_ms,
             },
         )
     })

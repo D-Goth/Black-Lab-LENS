@@ -11,8 +11,9 @@ use lens_output::{
     CaptureFeed, CaptureSpec, FrameFormat, FrameSink, TargetOs, capture_args, capture_format,
 };
 use lens_render::{
-    Canvas, Canvas2D, Compositor, ProgramView, Transition, color_image, decode_image, input_look,
-    parse_hex_color, render_chat, render_gamebar, render_input, render_notice, render_text,
+    Canvas, Canvas2D, Compositor, ProgramView, Transition, chat_look, chat_tick, color_image,
+    decode_image, gamebar_look, gamebar_tick, input_look, parse_hex_color, render_chat,
+    render_gamebar, render_input, render_notice, render_text,
 };
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -457,7 +458,7 @@ fn dynamic_key(
     kind: &SourceKind,
     size: (u32, u32),
     overlay: &(u64, lens_render::OverlayData),
-    input: u64,
+    (input, glow): (u64, f32),
 ) -> Option<String> {
     let (w, h) = size;
     let (version, data) = overlay;
@@ -471,12 +472,28 @@ fn dynamic_key(
             "{module}|{style:?}|{w}x{h}|{input}|{}",
             module_loaded(app, module)
         )),
-        SourceKind::Module { module, .. } => Some(format!(
-            "{module}|{w}x{h}|{version}|{}|{:?}|{}",
-            data.time,
-            data.uptime_s,
-            module_loaded(app, module_catalog_id(module))
-        )),
+        // [APP-280]
+        SourceKind::Module { module, chat, .. } if module == "chat-overlay" => {
+            let look = chat_look(chat);
+            Some(format!(
+                "{module}|{w}x{h}|{version}|{chat:?}|{}|{}",
+                chat_tick(&look, data),
+                module_loaded(app, module_catalog_id(module))
+            ))
+        }
+        SourceKind::Module {
+            module, gamebar, ..
+        } => {
+            let look = gamebar_look(gamebar);
+            Some(format!(
+                "{module}|{w}x{h}|{version}|{}|{}|{:?}|{gamebar:?}|{}|{}",
+                data.date,
+                data.time,
+                data.uptime_s,
+                gamebar_tick(&look, data, glow),
+                module_loaded(app, module_catalog_id(module))
+            ))
+        }
         _ => None,
     }
 }
@@ -487,7 +504,7 @@ fn draw_dynamic(
     size: (u32, u32),
     data: &lens_render::OverlayData,
     scale: f32,
-    input: Option<&InputSnapshot>,
+    (input, glow): (Option<&InputSnapshot>, f32),
 ) -> Option<Canvas2D> {
     let (w, h) = size;
     match kind {
@@ -498,6 +515,8 @@ fn draw_dynamic(
         SourceKind::Module {
             module,
             input: style,
+            chat,
+            gamebar,
             ..
         } => {
             if !module_loaded(app, module_catalog_id(module)) {
@@ -509,8 +528,8 @@ fn draw_dynamic(
                 ));
             }
             Some(match module.as_str() {
-                "gamebar" => render_gamebar(w, h, data),
-                "chat-overlay" => render_chat(w, h, data),
+                "gamebar" => render_gamebar(w, h, data, &gamebar_look(gamebar), glow),
+                "chat-overlay" => render_chat(w, h, data, &chat_look(chat)),
                 _ => match input {
                     Some(snapshot) => render_input(w, h, snapshot, &input_look(style)),
                     None => render_notice(
@@ -690,6 +709,7 @@ fn run(
     let jpeg = spawn_jpeg(app.clone());
     let mut last_preview: Option<Instant> = None;
     let mut drawing_version: u64 = 0;
+    let mut glows: HashMap<u32, lens_core::GlowFollower> = HashMap::new();
 
     loop {
         if wanted.lock().ok().and_then(|w| w.clone()).as_ref() != Some(settings) {
@@ -832,6 +852,29 @@ fn run(
             .map_or((0, None), |(v, s)| (v, Some(s)));
 
         let overlay = crate::overlay::snapshot(stream_uptime(app));
+        // [APP-281]
+        let mut glow_now: HashMap<u32, f32> = HashMap::new();
+        for item in &items {
+            if let Some(Source {
+                kind: SourceKind::Module {
+                    module, gamebar, ..
+                },
+                ..
+            }) = collection.source(item.source)
+                && module == "gamebar"
+                && gamebar.glow
+                && !glow_now.contains_key(&item.source)
+            {
+                let peak = crate::audio::bus_peak(app, &gamebar.glow_bus);
+                let amount = glows.entry(item.source).or_default().step(
+                    peak,
+                    gamebar.glow_strength,
+                    gamebar.beat,
+                );
+                glow_now.insert(item.source, amount);
+            }
+        }
+        glows.retain(|id, _| glow_now.contains_key(id));
         for item in &items {
             let Some(src) = collection.source(item.source) else {
                 continue;
@@ -839,7 +882,9 @@ fn run(
             let scale = settings.width as f32 / lens_core::CANVAS_W;
             let w = ((item.transform.width * scale).round() as u32).clamp(1, 4096);
             let h = ((item.transform.height * scale).round() as u32).clamp(1, 4096);
-            let Some(key) = dynamic_key(app, &src.kind, (w, h), &overlay, input_version) else {
+            let glow = glow_now.get(&item.source).copied().unwrap_or(0.0);
+            let Some(key) = dynamic_key(app, &src.kind, (w, h), &overlay, (input_version, glow))
+            else {
                 continue;
             };
             if drawn.get(&item.source) == Some(&key) {
@@ -851,7 +896,7 @@ fn run(
                 (w, h),
                 &overlay.1,
                 scale,
-                input_state.as_ref(),
+                (input_state.as_ref(), glow),
             ) else {
                 continue;
             };

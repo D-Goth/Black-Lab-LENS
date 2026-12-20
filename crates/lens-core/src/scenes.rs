@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::chat_style::{ChatStyle, GamebarStyle};
 use crate::groups::{Group, GroupOp};
 
 pub const MAX_NAME_CHARS: usize = 64;
@@ -130,6 +131,10 @@ pub enum SourceKind {
         style: String,
         #[serde(default)]
         input: InputStyle,
+        #[serde(default)]
+        chat: Box<ChatStyle>,
+        #[serde(default)]
+        gamebar: Box<GamebarStyle>,
     },
     Scene {
         scene: u32,
@@ -167,6 +172,8 @@ impl SourceKind {
                 module: key.to_owned(),
                 style: String::new(),
                 input: InputStyle::default(),
+                chat: Box::default(),
+                gamebar: Box::default(),
             },
             _ => return None,
         })
@@ -261,7 +268,16 @@ impl SourceKind {
             {
                 Err(SceneError::InvalidValue("style"))
             }
-            Self::Module { input, .. } => input.validate(),
+            Self::Module {
+                input,
+                chat,
+                gamebar,
+                ..
+            } => {
+                input.validate()?;
+                chat.validate()?;
+                gamebar.validate()
+            }
             _ => Ok(()),
         }
     }

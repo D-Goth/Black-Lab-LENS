@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -88,6 +88,7 @@ pub struct MixEngine {
     monitor: Option<OutputPlayback>,
     taps: Taps,
     scope: Arc<Scope>,
+    peaks: Arc<[AtomicU32; 4]>,
     stop: Arc<AtomicBool>,
     worker: Option<thread::JoinHandle<()>>,
 }
@@ -100,7 +101,9 @@ impl MixEngine {
         let stop = Arc::new(AtomicBool::new(false));
         let taps: Taps = Arc::default();
         let scope: Arc<Scope> = Arc::default();
+        let peaks: Arc<[AtomicU32; 4]> = Arc::default();
         let worker = {
+            let peaks = peaks.clone();
             let taps = taps.clone();
             let scope = scope.clone();
             let routing = routing.clone();
@@ -109,7 +112,16 @@ impl MixEngine {
             let stop = stop.clone();
             thread::Builder::new()
                 .name("lens-audio-mix".to_owned())
-                .spawn(move || run(&routing, &bus_levels, &monitor_ring, &taps, &scope, &stop))
+                .spawn(move || {
+                    run(
+                        &routing,
+                        (&bus_levels, &peaks),
+                        &monitor_ring,
+                        &taps,
+                        &scope,
+                        &stop,
+                    )
+                })
                 .map_err(|e| AudioError::Device(e.to_string()))?
         };
         Ok(Self {
@@ -119,6 +131,7 @@ impl MixEngine {
             monitor: None,
             taps,
             scope,
+            peaks,
             stop,
             worker: Some(worker),
         })
@@ -153,6 +166,11 @@ impl MixEngine {
         tap
     }
 
+    // [AUD-62]
+    pub fn bus_peak(&self, bus: Bus) -> f32 {
+        f32::from_bits(self.peaks[bus.index()].load(Ordering::Relaxed))
+    }
+
     pub fn scope(&self) -> Arc<Scope> {
         self.scope.clone()
     }
@@ -180,7 +198,7 @@ impl Drop for MixEngine {
 // [AUD-42]
 fn run(
     routing: &Mutex<Routing>,
-    bus_levels: &[SharedLevels; 4],
+    (bus_levels, peaks): (&[SharedLevels; 4], &[AtomicU32; 4]),
     monitor_ring: &SampleRing,
     taps: &Mutex<Vec<Weak<AudioTap>>>,
     scope: &Scope,
@@ -231,6 +249,7 @@ fn run(
         for (bus, out) in Bus::ALL.iter().zip(outputs.iter()) {
             let (peak, rms) = block_levels(out);
             bus_levels[bus.index()].record(peak, rms);
+            peaks[bus.index()].store(peak.to_bits(), Ordering::Relaxed);
         }
         scope.push(&outputs);
         let live: Vec<Arc<AudioTap>> = taps
