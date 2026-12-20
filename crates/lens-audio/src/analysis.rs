@@ -176,7 +176,7 @@ pub fn goniometer(interleaved: &[f32]) -> Vec<[f32; 2]> {
 // [AUD-61]
 pub fn correlation(interleaved: &[f32]) -> f32 {
     let (mut lr, mut ll, mut rr) = (0.0f64, 0.0f64, 0.0f64);
-    for f in interleaved.chunks_exact(ENGINE_CHANNELS) {
+    for f in interleaved.as_chunks::<ENGINE_CHANNELS>().0 {
         let (l, r) = (f64::from(f[0]), f64::from(f[1]));
         lr += l * r;
         ll += l * l;
