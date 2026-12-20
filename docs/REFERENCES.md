@@ -571,6 +571,40 @@ Toutes les 10 ms, le moteur écrit 8 canaux entrelacés dans chaque robinet ouve
 **Fichier** : `crates/lens-audio/src/engine.rs`
 Ouvre un robinet. Tant qu'aucun n'est ouvert, le moteur ne calcule pas les pistes en plus.
 
+### [AUD-55] `blast_exe`
+**Fichier** : `crates/lens-audio/src/system.rs`
+Trouve l'exécutable de BLAST Broadcaster parmi les applications qui jouent du son (`BLAST Broadcaster.exe` sous Windows, `blast-broadcaster` sous Linux, sans tenir compte de la casse). Si BLAST n'est pas lancé, renvoie le nom habituel : LENS l'attend et le capte dès qu'il démarre.
+
+### [AUD-56] `Scope`
+**Fichier** : `crates/lens-audio/src/analysis.rs`
+La « lunette » du Moniteur visuel : garde les 2048 dernières trames stéréo d'un seul bus, celui qu'on regarde. Personne ne regarde : rien n'est copié.
+```rust
+pub struct Scope { bus: AtomicUsize, samples: Mutex<VecDeque<f32>> }
+```
+
+### [AUD-57] `Scope::push`
+**Fichier** : `crates/lens-audio/src/analysis.rs`
+Appelé par le moteur à chaque bloc de 10 ms : ajoute le bloc du bus regardé (du silence si le bus est vide) et oublie le plus ancien au-delà de 2048 trames.
+
+### [AUD-58] `fft`
+**Fichier** : `crates/lens-audio/src/analysis.rs`
+Transformée de Fourier rapide (radix 2, sur place), écrite à la main pour ne pas ajouter de dépendance : on réordonne les échantillons (inversion des bits), puis on combine par paires de plus en plus grandes.
+
+### [AUD-59] `spectrum`
+**Fichier** : `crates/lens-audio/src/analysis.rs`
+Spectre en 48 bandes réparties en échelle logarithmique de 20 Hz à 20 kHz (comme l'oreille : autant de place pour 20-200 Hz que pour 2-20 kHz). Fenêtre de Hann pour éviter les « bavures » aux bords, valeur la plus forte de chaque bande, en dB (plancher −90 dB).
+
+### [AUD-60] `goniometer`
+**Fichier** : `crates/lens-audio/src/analysis.rs`
+Points du goniomètre : chaque trame devient un point (x = côté, L − R ; y = milieu, L + R), 512 points au plus. Un son mono fait un trait vertical, un son très large une boule, une opposition de phase un trait horizontal.
+
+### [AUD-61] `correlation`
+**Fichier** : `crates/lens-audio/src/analysis.rs`
+Corrélation de phase de −1 à +1 : +1 mono, autour de 0 stéréo très large, négatif = un canal est inversé (le son disparaît quand on le passe en mono). Silence : 0.
+```rust
+(lr / (ll * rr).sqrt()).clamp(-1.0, 1.0)
+```
+
 ### [COR-18] `OutputConfig`
 **Fichier** : `crates/lens-core/src/config.rs`
 Réglages de diffusion non secrets : service, serveur, sources, résolution, images/s, encodeur, débits, dossier d'enregistrement, chemin de FFmpeg. Par défaut : Twitch, 1920×1080, 60 i/s, 6 000 kb/s, encodeur automatique, AAC 160 kb/s.
@@ -821,11 +855,11 @@ return vec4(16.0 / 255.0 + y * 219.0 / 255.0, 0.0, 0.0, 1.0);
 
 ### [RND-40] `Readout::encode`
 **Fichier** : `crates/lens-render/src/readout.rs`
-Ajoute à l'encodeur de l'image les passes NV12 et/ou aperçu, puis les copies vers le tampon de lecture. Tout part dans **une seule soumission** avec le dessin de la scène.
+Ajoute à l'encodeur de l'image les passes NV12 et/ou aperçu, puis les copies vers un des deux tampons de lecture (`[RND-49]`). Tout part dans **une seule soumission** avec le dessin de la scène.
 
 ### [RND-41] `Readout::read`
 **Fichier** : `crates/lens-render/src/readout.rs`
-Attend la carte **une seule fois** pour les deux lectures (NV12 et aperçu), puis retire le bourrage de fin de ligne imposé par la carte (lignes alignées sur 256 octets).
+Lance la lecture des tampons remplis à cette image. Sans différé, attend la carte (une seule fois pour NV12 et aperçu) et rend l'image qui vient d'être calculée ; en différé (`[RND-51]`), rend l'image précédente. Retire le bourrage de fin de ligne imposé par la carte (lignes alignées sur 256 octets).
 
 ### [RND-42] `ProgramView`
 **Fichier** : `crates/lens-render/src/gpu.rs`
@@ -868,6 +902,18 @@ Envoie la couche de dessin à la carte graphique (ou la retire avec `None`). Ell
 ### [RND-48] `overlay_pass`
 **Fichier** : `crates/lens-render/src/gpu.rs`
 Pose la couche de dessin par-dessus le programme, après la scène ou la transition, sans effacer ce qui est dessous (`LoadOp::Load`). Le dessin reste donc en place pendant un changement de scène, et il est dans le stream, l'enregistrement et le replay.
+
+### [RND-49] `Output` à deux tampons
+**Fichier** : `crates/lens-render/src/readout.rs`
+Chaque sortie lue (NV12 pour le stream, petite image pour l'aperçu) a deux tampons de lecture et la liste de ceux qui attendent la carte graphique. Pendant que la carte remplit l'un, on lit l'autre.
+
+### [RND-50] `Output::take`
+**Fichier** : `crates/lens-render/src/readout.rs`
+Récupère l'image la plus ancienne en attente. En mode différé, on n'attend que l'image précédente (normalement déjà prête) ; l'image en cours de calcul reste à la carte.
+
+### [RND-51] `Compositor::set_pipelined`
+**Fichier** : `crates/lens-render/src/gpu.rs`
+Active la lecture en différé : `program` rend l'image N et renvoie l'image N − 1 (rien à la toute première). Le processeur n'attend plus la carte à chaque image ; en échange, une image de retard (16 ms à 60 i/s), invisible à l'œil et sans effet sur la synchro du son.
 
 ### [RND-30] `InputLook`
 **Fichier** : `crates/lens-render/src/input.rs`
@@ -3551,6 +3597,38 @@ Change d'outil. Le texte s'écrit dans une petite case posée à l'endroit du cl
 ### [APP-271] Style de la Surface de dessin
 **Fichier** : `crates/lens-app/ui/style.css`
 La barre passe à la ligne quand la fenêtre est étroite (une barre de défilement par-dessus les boutons empêchait de cliquer). Grisée quand le module est déchargé.
+
+### [APP-272] Lecture différée dans le moteur
+**Fichier** : `crates/lens-app/src/program.rs`
+Le moteur active `set_pipelined`. Quand l'image NV12 n'est pas encore prête (toute première image), il n'envoie rien ce tour-ci et rattrape au suivant, au lieu de recalculer l'image sur le processeur.
+
+### [APP-273] `audio_add_blast`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Ajoute une tranche « Appli : BLAST Broadcaster » qui capte le son de BLAST (son antenne) sur le même PC, avec le nom trouvé par `[AUD-55]`.
+
+### [APP-274] Choix « BLAST Broadcaster (antenne) »
+**Fichier** : `crates/lens-app/ui/app.js`
+Dans « Ajouter une entrée », groupe « Son du PC ». Disparaît une fois la tranche ajoutée.
+
+### [APP-275] `emit_scope`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Toutes les 66 ms, si un bus est regardé : spectre, points du goniomètre et corrélation, envoyés dans `lens://audio-scope`. Rien n'est calculé ni envoyé quand le Moniteur n'est pas affiché.
+
+### [APP-276] `audio_scope`
+**Fichier** : `crates/lens-app/src/audio.rs`
+Choisit le bus analysé, ou arrête l'analyse (`null`). Refusé si le module Moniteur visuel est déchargé ; le décharger arrête l'analyse.
+
+### [APP-277] Bloc Moniteur
+**Fichier** : `crates/lens-app/ui/scope.js`
+Bloc à droite des bus dans le mélangeur : choix du bus (B1 par défaut, le son du stream), spectre, goniomètre et barre de corrélation. L'analyse ne tourne que si le module est chargé, le bloc affiché et la fenêtre visible.
+
+### [APP-278] Dessin du spectre et du goniomètre
+**Fichier** : `crates/lens-app/ui/scope.js`
+Barres du spectre qui retombent doucement (1,5 dB par image) pour rester lisibles ; repères 100 Hz, 1 kHz, 10 kHz. Goniomètre avec les axes L et R en diagonale ; le curseur de corrélation passe en rose sous 0.
+
+### [APP-279] Style du Moniteur
+**Fichier** : `crates/lens-app/ui/style.css`
+Tailles réduites pour tenir à côté des bus sans faire défiler le mélangeur.
 
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`

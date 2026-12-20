@@ -16,7 +16,9 @@ type Shared = Mutex<AudioManager>;
 type AppShared = Mutex<AppState>;
 
 pub const LEVELS_CHANNEL: &str = "lens://audio";
-const AUDIO_MODULES: [&str; 2] = ["mixeur", "moniteur-visuel"];
+const VISUAL_MODULE: &str = "moniteur-visuel";
+const AUDIO_MODULES: [&str; 2] = ["mixeur", VISUAL_MODULE];
+const SCOPE_CHANNEL: &str = "lens://audio-scope";
 const METER_EVERY: Duration = Duration::from_millis(66);
 const SILENCE_DB: f32 = -100.0;
 
@@ -110,6 +112,7 @@ pub struct AudioManager {
     engine: Option<MixEngine>,
     monitor_applied: Option<MonitorConfig>,
     monitor_error: Option<String>,
+    scope_bus: Option<Bus>,
 }
 
 impl AudioManager {
@@ -202,7 +205,7 @@ fn wanted(state: &AppState) -> bool {
 
 // [APP-53]
 pub fn sync(app: &AppHandle) {
-    let (want, inputs, strips, monitor) = {
+    let (want, inputs, strips, monitor, visual) = {
         let Some(shared) = app.try_state::<AppShared>() else {
             return;
         };
@@ -211,7 +214,13 @@ pub fn sync(app: &AppHandle) {
         };
         let inputs = state.audio_inputs();
         let strips = inputs.iter().map(|id| state.audio_strip(id)).collect();
-        (wanted(&state), inputs, strips, state.monitor_config())
+        (
+            wanted(&state),
+            inputs,
+            strips,
+            state.monitor_config(),
+            state.is_loaded(VISUAL_MODULE),
+        )
     };
     let Some(manager) = app.try_state::<Shared>() else {
         return;
@@ -219,6 +228,9 @@ pub fn sync(app: &AppHandle) {
     let Ok(mut manager) = manager.lock() else {
         return;
     };
+    if !visual {
+        manager.scope_bus = None;
+    }
 
     if !want {
         manager.engine = None;
@@ -274,6 +286,67 @@ fn refresh_routing(app: &AppHandle) {
     }
 }
 
+// [APP-275]
+#[derive(Clone, Serialize)]
+struct ScopeView {
+    bus: &'static str,
+    bands: Vec<f32>,
+    points: Vec<[f32; 2]>,
+    correlation: f32,
+}
+
+fn emit_scope(app: &AppHandle, manager: &Shared) {
+    let scope = match manager.lock() {
+        Ok(m) => m.engine.as_ref().map(|e| {
+            let scope = e.scope();
+            scope.watch(m.scope_bus);
+            scope
+        }),
+        Err(_) => None,
+    };
+    let Some(scope) = scope else {
+        return;
+    };
+    let Some(bus) = scope.watched() else {
+        return;
+    };
+    let samples = scope.snapshot();
+    let _ = app.emit(
+        SCOPE_CHANNEL,
+        ScopeView {
+            bus: bus.label(),
+            bands: lens_audio::spectrum(&samples),
+            points: lens_audio::goniometer(&samples),
+            correlation: lens_audio::correlation(&samples),
+        },
+    );
+}
+
+// [APP-276]
+#[tauri::command]
+pub fn audio_scope(
+    state: State<'_, AppShared>,
+    manager: State<'_, Shared>,
+    bus: Option<String>,
+) -> Result<(), String> {
+    let bus = match bus {
+        Some(raw) => Some(Bus::parse(&raw).ok_or("bus inconnu")?),
+        None => None,
+    };
+    let loaded = state
+        .lock()
+        .map_err(|_| "état interne indisponible".to_owned())?
+        .is_loaded(VISUAL_MODULE);
+    if bus.is_some() && !loaded {
+        return Err("Moniteur visuel déchargé : à charger dans le Catalogue".to_owned());
+    }
+    manager
+        .lock()
+        .map_err(|_| "audio indisponible".to_owned())?
+        .scope_bus = bus;
+    Ok(())
+}
+
 // [APP-54]
 pub fn spawn_meter(app: AppHandle) {
     let _ = thread::Builder::new()
@@ -284,6 +357,7 @@ pub fn spawn_meter(app: AppHandle) {
                 let Some(manager) = app.try_state::<Shared>() else {
                     continue;
                 };
+                emit_scope(&app, &manager);
                 let (raw, buses): (Vec<RawLevel>, Vec<LevelView>) = match manager.lock() {
                     Ok(m) if !m.captures.is_empty() => (
                         m.captures
@@ -574,6 +648,17 @@ pub fn audio_add_system(
     let audio = view(&app)?;
     crate::aura::audio_changed(&app, &audio);
     Ok(audio)
+}
+
+// [APP-273]
+#[tauri::command]
+pub async fn audio_add_blast(app: AppHandle) -> Result<AudioView, String> {
+    let exe =
+        tauri::async_runtime::spawn_blocking(|| lens_audio::blast_exe(&lens_audio::running_apps()))
+            .await
+            .map_err(|e| e.to_string())?;
+    let state = app.state::<AppShared>();
+    audio_add_system(app.clone(), state, Some(exe))
 }
 
 // [APP-179]

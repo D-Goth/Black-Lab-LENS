@@ -404,3 +404,52 @@ fn dessin_par_dessus_le_programme() {
     let frame = c.render(&all, 1, 0.0).unwrap();
     assert_eq!(&px(&frame.rgba, 64, 10, 17)[..3], &[0, 0, 255]);
 }
+
+#[test]
+fn lecture_en_double_tampon() {
+    let Some(mut c) = compositor() else { return };
+    for (id, hex) in [(1, "#ff0000"), (2, "#0000ff")] {
+        let (w, h, rgba) = color_image(hex).unwrap();
+        c.upload(id, w, h, &rgba).unwrap();
+    }
+    let scene = |id: u32, source: u32| Scene {
+        id,
+        name: String::new(),
+        items: vec![item(
+            id * 10,
+            source,
+            Transform::default(),
+            BlendMode::Normal,
+        )],
+        filters: vec![],
+        groups: vec![],
+    };
+    let all = coll(
+        vec![scene(1, 1), scene(2, 2)],
+        vec![source(1, "#ff0000", vec![]), source(2, "#0000ff", vec![])],
+    );
+    c.set_pipelined(true);
+    let y_of = |p: &lens_render::Planar| p.data[(16 * 64 + 10) as usize];
+    let mut seen = Vec::new();
+    let mut thumbs = Vec::new();
+    for scene in [1, 2, 2, 2] {
+        let (planar, thumb) = c
+            .program(&all, ProgramView::Scene(scene), 0.0, true, Some((16, 8)))
+            .unwrap();
+        seen.extend(planar.as_ref().map(y_of));
+        thumbs.extend(thumb.map(|t| px(&t.rgba, 16, 2, 4)[0]));
+    }
+    assert!(seen.len() >= 3, "{seen:?}");
+    assert!(seen[0].abs_diff(63) <= 2, "rouge d'abord : {seen:?}");
+    assert!(
+        seen[1..].iter().all(|y| y.abs_diff(32) <= 2),
+        "puis bleu : {seen:?}"
+    );
+    assert_eq!(thumbs.first(), Some(&255));
+    c.set_pipelined(false);
+    let (now, _) = c
+        .program(&all, ProgramView::Scene(1), 0.0, true, None)
+        .unwrap();
+    let y = now.unwrap().data[(16 * 64 + 10) as usize];
+    assert!(y.abs_diff(63) <= 2, "{y}");
+}

@@ -54,10 +54,10 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] Audio actif seulement si Mélangeur ou Moniteur visuel est chargé
 - [ ] Testé avec un vrai micro (Kubuntu et Windows)
 - [x] Moteur temps réel : mélange des entrées vers les bus, sortie A1 vers le casque, rééchantillonnage (#17)
-- [x] Entrées virtuelles : son du PC, son d'une application (BLAST via Aura : à venir)
+- [x] Entrées virtuelles : son du PC, son d'une application, BLAST Broadcaster en un clic (#18)
 - [x] Stream et enregistrement alimentés par le mélangeur ; enregistrement en 3 pistes (mix, micros seuls, sans micros)
 - [x] Choix du rôle d'une entrée (Micro / Ligne) (#19)
-- [ ] Moniteur visuel : spectre et goniomètre
+- [x] Moniteur visuel : spectre, goniomètre et corrélation de phase, au choix du bus (#20)
 
 ## v0.5 — Diffusion et enregistrement (version de test)
 
@@ -87,7 +87,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] Serveur compatible obs-websocket 5 : BLAST (et Streamer.bot, Touch Portal, Stream Deck…) pilote scènes, stream, enregistrement, volumes, texte « Now Playing », captures
 - [x] Mot de passe dans le trousseau, local par défaut, réseau local seulement avec mot de passe
 - [ ] Côté BLAST : reconnaître LENS (`obsVersion` = `LENS`)
-- [ ] Son de BLAST vers LENS (piste « Aura » du mélangeur)
+- [x] Son de BLAST vers LENS : capture de l'application BLAST (« BLAST Broadcaster (antenne) » dans le mélangeur)
 - [x] Replay buffer (15 s à 5 min, sauvegarde sans réencodage, pilotable par Aura)
 - [x] Pause d'enregistrement (bouton, raccourci, Aura ; le stream continue)
 
@@ -103,8 +103,8 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] Moins d'allocations par image, allocateur économe en mémoire vidéo
 - [x] Status Bar avec historique en barres (30/60 s), GPU et mémoire vidéo toutes marques, temps de rendu et images répétées, mêmes mesures dans le journal CSV
 - [ ] Mesurer sur le PC de diffusion (5800X + RX 6800 XT) avec la scène 2 écrans + caméra + chat
-- [ ] Si besoin : lecture de l'image en différé (double tampon) pour ne plus attendre la carte à chaque image
-- [ ] Si besoin : capture d'écran sans repasser par le processeur (texture partagée D3D11)
+- [x] Lecture de l'image en différé (double tampon) : le processeur n'attend plus la carte à chaque image (temps de rendu divisé par trois dans la VM)
+- [ ] Capture d'écran sans repasser par le processeur (texture partagée D3D11) : bloqué, demande du code `unsafe`, interdit dans le projet
 
 ## Passe Linux (après Windows)
 

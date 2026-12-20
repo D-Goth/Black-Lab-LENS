@@ -5,6 +5,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::AudioError;
+use crate::analysis::Scope;
 use crate::devices::OutputPlayback;
 use crate::meter::{LevelReading, SharedLevels, block_levels};
 use crate::mixer::{Bus, ChannelRole, ChannelStrip, mix_block, mix_where};
@@ -86,6 +87,7 @@ pub struct MixEngine {
     monitor_ring: Arc<SampleRing>,
     monitor: Option<OutputPlayback>,
     taps: Taps,
+    scope: Arc<Scope>,
     stop: Arc<AtomicBool>,
     worker: Option<thread::JoinHandle<()>>,
 }
@@ -97,15 +99,17 @@ impl MixEngine {
         let monitor_ring = Arc::new(SampleRing::new(ENGINE_RATE as usize));
         let stop = Arc::new(AtomicBool::new(false));
         let taps: Taps = Arc::default();
+        let scope: Arc<Scope> = Arc::default();
         let worker = {
             let taps = taps.clone();
+            let scope = scope.clone();
             let routing = routing.clone();
             let bus_levels = bus_levels.clone();
             let monitor_ring = monitor_ring.clone();
             let stop = stop.clone();
             thread::Builder::new()
                 .name("lens-audio-mix".to_owned())
-                .spawn(move || run(&routing, &bus_levels, &monitor_ring, &taps, &stop))
+                .spawn(move || run(&routing, &bus_levels, &monitor_ring, &taps, &scope, &stop))
                 .map_err(|e| AudioError::Device(e.to_string()))?
         };
         Ok(Self {
@@ -114,6 +118,7 @@ impl MixEngine {
             monitor_ring,
             monitor: None,
             taps,
+            scope,
             stop,
             worker: Some(worker),
         })
@@ -148,6 +153,10 @@ impl MixEngine {
         tap
     }
 
+    pub fn scope(&self) -> Arc<Scope> {
+        self.scope.clone()
+    }
+
     pub fn monitor_device(&self) -> Option<&str> {
         self.monitor.as_ref().map(|m| m.device.name.as_str())
     }
@@ -174,6 +183,7 @@ fn run(
     bus_levels: &[SharedLevels; 4],
     monitor_ring: &SampleRing,
     taps: &Mutex<Vec<Weak<AudioTap>>>,
+    scope: &Scope,
     stop: &AtomicBool,
 ) {
     let mut mics: Vec<f32> = Vec::new();
@@ -222,6 +232,7 @@ fn run(
             let (peak, rms) = block_levels(out);
             bus_levels[bus.index()].record(peak, rms);
         }
+        scope.push(&outputs);
         let live: Vec<Arc<AudioTap>> = taps
             .lock()
             .map(|l| l.iter().filter_map(Weak::upgrade).collect())
