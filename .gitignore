@@ -10,3 +10,5 @@ secrets/
 .DS_Store
 Thumbs.db
 crates/lens-app/gen/
+
+CLAUDE.md
