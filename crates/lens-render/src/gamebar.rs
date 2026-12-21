@@ -355,7 +355,7 @@ mod tests {
             uptime_s: Some(65),
             viewers: Some(42),
             followers: Some(1200),
-            activity: vec!["Nouveau follower : Loïc".into()],
+            activity: vec!["Nouveau follower : LENS".into()],
             now_ms,
             date: "21/12/2026".into(),
             time: "21:30".into(),
