@@ -14,25 +14,24 @@ LENS refuse d'installer une mise à jour qui n'est pas signée par sa clé. LENS
 
 La clé privée reste chez toi (`~/.tauri/lens.key`), avec son mot de passe. Dans le dépôt Black-Lab-LENS sur GitHub : **Settings › Secrets and variables › Actions › New repository secret** :
 
-- `TAURI_SIGNING_PRIVATE_KEY` : le contenu de `lens.key` ;
+- `TAURI_SIGNING_PRIVATE_KEY` : le contenu de `lens.key` (la clé privée, pas `lens.key.pub`) ;
 - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` : son mot de passe.
 
 GitHub ne laisse jamais relire un secret : garde `lens.key` et le mot de passe en lieu sûr. Sans eux, impossible de signer une nouvelle version que les copies déjà installées accepteraient. Il faudrait alors une nouvelle clé, et chacun devrait réinstaller LENS à la main une fois.
-
-## Le dépôt doit être public pour les mises à jour
-
-LENS interroge GitHub **sans identifiant** : sur un dépôt privé, il ne voit aucune version (« Aucune version publiée pour l'instant »). Tant que le dépôt reste privé, tu peux tout de même publier et télécharger les installateurs à la main. La mise à jour automatique fonctionnera dès que le dépôt sera public.
 
 ## Publier
 
 1. Ajoute une section `## 0.8.0 — date` en tête de `CHANGELOG.md` : elle devient le texte de la version publiée.
 2. Monte la version dans `Cargo.toml` (`[workspace.package] version = "0.8.0"`) et fusionne dans `main`.
-3. Crée le tag et pousse-le :
-   ```sh
-   git tag v0.8.0
-   git push origin v0.8.0
-   ```
-4. L'action **Publication** vérifie que le tag correspond à la version, construit Windows puis Linux, signe, et publie la version avec ses notes.
+3. Lance le script de publication depuis ton clone :
+   - Linux : `scripts/publier.sh`
+   - Windows : `scripts\publier.bat`
+
+Le script lit la version de `main`, vérifie que `CHANGELOG.md` a sa section, demande confirmation puis pose le tag `v0.8.0`. Il donne ensuite le lien du suivi. L'action **Publication** construit Windows puis Linux, signe, et publie la version avec ses notes.
+
+### Si la publication échoue
+
+Ne supprime pas le passage dans Actions : son journal dit ce qui coince. Corrige la cause (un secret, par exemple), puis relance simplement le script. Il voit que le tag existe déjà, propose de le reposer, et la publication repart. Le brouillon de version déjà créé est repris tel quel.
 
 ## FFmpeg
 
