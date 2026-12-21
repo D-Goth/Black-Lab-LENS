@@ -130,7 +130,7 @@ impl Write for Conn {
 fn net(err: io::Error) -> OutputError {
     let text = match err.kind() {
         io::ErrorKind::ConnectionRefused => {
-            "connexion refusée : vérifie l'adresse et le port du serveur".to_owned()
+            "connexion refusée : vérifiez l'adresse et le port du serveur".to_owned()
         }
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => {
             "le serveur ne répond pas (délai dépassé)".to_owned()

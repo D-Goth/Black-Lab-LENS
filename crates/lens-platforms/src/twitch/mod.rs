@@ -52,16 +52,16 @@ pub enum TwitchError {
     Api { status: u16, message: String },
     #[error("réponse de Twitch illisible : {0}")]
     Parse(String),
-    #[error("le code d'activation a expiré, recommence la connexion")]
+    #[error("le code d'activation a expiré, recommencez la connexion")]
     Expired,
     #[error("connexion refusée sur Twitch")]
     Denied,
-    #[error("session Twitch expirée, reconnecte ton compte")]
+    #[error("session Twitch expirée, reconnectez votre compte")]
     Unauthorized,
     #[error("adresse non autorisée : {0}")]
     UntrustedUrl(String),
     #[error(
-        "autorisation « {0} » manquante : reconnecte ton compte Twitch dans Paramètres › Comptes"
+        "autorisation « {0} » manquante : reconnectez votre compte Twitch dans Paramètres › Comptes"
     )]
     MissingScope(&'static str),
     #[error(transparent)]
@@ -73,7 +73,7 @@ impl From<reqwest::Error> for TwitchError {
         let reason = if err.is_timeout() {
             "Twitch ne répond pas (délai dépassé)".to_owned()
         } else if err.is_connect() || err.is_request() {
-            "impossible de joindre Twitch, vérifie ta connexion".to_owned()
+            "impossible de joindre Twitch, vérifiez votre connexion".to_owned()
         } else {
             err.without_url().to_string()
         };

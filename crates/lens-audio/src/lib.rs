@@ -29,7 +29,7 @@ pub use system::{
 pub enum AudioError {
     #[error("le micro n'est jamais renvoyé dans le casque ou les enceintes")]
     MicMonitorBlocked,
-    #[error("ce son passe déjà par tes enceintes : pas de renvoi en écoute (écho)")]
+    #[error("ce son passe déjà par vos enceintes : pas de renvoi en écoute (écho)")]
     SystemMonitorBlocked,
     #[error("périphérique audio : {0}")]
     Device(String),

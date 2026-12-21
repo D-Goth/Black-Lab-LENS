@@ -328,7 +328,7 @@ mod platform {
                 "sink=@DEFAULT_SINK@",
                 "latency_msec=30",
             ])
-            .ok_or("pactl : impossible de renvoyer le son vers tes enceintes")?;
+            .ok_or("pactl : impossible de renvoyer le son vers vos enceintes")?;
             route.modules.push(loopback.trim().to_owned());
             route.follow();
             Ok(route)

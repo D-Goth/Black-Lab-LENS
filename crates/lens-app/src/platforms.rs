@@ -286,7 +286,7 @@ impl TwitchCall {
     async fn required(app: &AppHandle) -> Result<Self, String> {
         Self::open(app)
             .await?
-            .ok_or_else(|| "connecte ton compte Twitch dans Paramètres › Comptes".to_owned())
+            .ok_or_else(|| "connectez votre compte Twitch dans Paramètres › Comptes".to_owned())
     }
 
     fn keep(&self, refreshed: Option<TokenSet>) {
@@ -308,7 +308,7 @@ fn require_module(app: &AppHandle, id: &str, name: &str) -> Result<(), String> {
     if loaded {
         Ok(())
     } else {
-        Err(format!("charge le module « {name} » dans le Catalogue"))
+        Err(format!("chargez le module « {name} » dans le Catalogue"))
     }
 }
 
@@ -474,7 +474,8 @@ pub async fn twitch_set_client_id(
 #[tauri::command]
 pub async fn twitch_login(app: AppHandle, shared: State<'_, Shared>) -> Result<TwitchView, String> {
     let (client_id, _, _) = app_snapshot(&app);
-    let client_id = client_id.ok_or("Renseigne d'abord le Client ID de ton application Twitch")?;
+    let client_id =
+        client_id.ok_or("Renseignez d'abord le Client ID de votre application Twitch")?;
     let mut manager = shared.lock().await;
     if matches!(manager.phase, Phase::Pending { .. }) {
         return Ok(current_view(&app, &manager));

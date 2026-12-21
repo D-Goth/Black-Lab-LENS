@@ -53,7 +53,7 @@ pub fn validate_config(c: &OutputConfig) -> Result<(), String> {
         validate_server_url(url).map_err(|e| e.to_string())?;
     }
     if c.targets.is_empty() {
-        return Err("choisis au moins une destination".to_owned());
+        return Err("choisissez au moins une destination".to_owned());
     }
     for (i, key) in c.targets.iter().enumerate() {
         if c.targets[..i].contains(key) {
@@ -61,7 +61,7 @@ pub fn validate_config(c: &OutputConfig) -> Result<(), String> {
         }
         let svc = Service::parse(key).ok_or("service inconnu")?;
         if server_for(c, svc).is_none() {
-            return Err(format!("{} : indique l'adresse du serveur", svc.label()));
+            return Err(format!("{} : indiquez l'adresse du serveur", svc.label()));
         }
     }
     if !matches!(c.video_source.as_str(), "test" | "screen" | "scene") {
@@ -371,7 +371,7 @@ pub(crate) fn output_dir(app: &AppHandle, c: &OutputConfig) -> Result<PathBuf, S
             .or_else(|_| paths.home_dir().map(|h| h.join("Videos")))
             .or_else(|_| paths.app_data_dir().map(|d| d.join("enregistrements")))
             .map_err(|_| {
-                "aucun dossier d'enregistrement trouvé : indique-le dans Paramètres › Diffusion"
+                "aucun dossier d'enregistrement trouvé : indiquez-le dans Paramètres › Diffusion"
                     .to_owned()
             })?
     } else {
@@ -616,7 +616,7 @@ pub async fn output_start_stream(app: AppHandle) -> Result<OutputView, String> {
     for raw in active_targets(&c, multi) {
         let svc = Service::parse(raw).ok_or("service inconnu")?;
         let server = server_for(&c, svc)
-            .ok_or_else(|| format!("{} : indique l'adresse du serveur", svc.label()))?;
+            .ok_or_else(|| format!("{} : indiquez l'adresse du serveur", svc.label()))?;
         let target = parse_target(&server).map_err(|e| format!("{} : {e}", svc.label()))?;
         let key = resolve_key(&app, svc, &c)
             .await

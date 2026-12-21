@@ -32,7 +32,7 @@ pub use vault::StreamKeyVault;
 // [OUT-01]
 #[derive(Debug, thiserror::Error)]
 pub enum OutputError {
-    #[error("FFmpeg introuvable : installe-le ou indique son chemin dans Paramètres › Diffusion")]
+    #[error("FFmpeg introuvable : installez-le ou indiquez son chemin dans Paramètres › Diffusion")]
     FfmpegMissing,
     #[error("FFmpeg : {0}")]
     Ffmpeg(String),

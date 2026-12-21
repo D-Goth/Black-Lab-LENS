@@ -4,13 +4,13 @@ LENS embarque un serveur **compatible obs-websocket 5**, le protocole que BLAST 
 
 ## Mise en route
 1. Catalogue : le module **Aura Link** doit être chargé (il l'est par défaut).
-2. Paramètres › **Aura** : coche **Activé**. Port par défaut : `4455`, comme OBS.
+2. Paramètres › **Aura** : cochez **Activé**. Port par défaut : `4455`, comme OBS.
 3. Mot de passe : **Générer**, puis **Enregistrer**. Il est rangé dans le trousseau du système.
 4. Dans BLAST, connexion OBS : hôte `127.0.0.1`, port `4455`, même mot de passe.
 
 La pastille en haut de LENS passe en vert avec le nombre de clients connectés.
 
-Si OBS tourne en même temps sur le même PC avec son serveur WebSocket, change le port de l'un des deux.
+Si OBS tourne en même temps sur le même PC avec son serveur WebSocket, changez le port de l'un des deux.
 
 ## Sécurité
 - Par défaut, Aura n'écoute que sur ce PC (`127.0.0.1`).
@@ -33,8 +33,6 @@ Si OBS tourne en même temps sur le même PC avec son serveur WebSocket, change 
 Les lots de requêtes (op 8) sont acceptés.
 
 Événements envoyés : `CurrentProgramSceneChanged`, `CurrentPreviewSceneChanged`, `SceneListChanged`, `SceneCreated`, `SceneRemoved`, `SceneNameChanged`, `StudioModeStateChanged`, `StreamStateChanged`, `RecordStateChanged`, `InputMuteStateChanged`, `InputVolumeChanged`, `InputCreated`, `InputRemoved`, `InputNameChanged`, `ReplayBufferStateChanged`, `ReplayBufferSaved`.
-
-Pas encore disponible (réponse d'erreur explicite) : pause d'enregistrement.
 
 ## Correspondances avec OBS
 - **Entrées audio** = pistes du mélangeur. `inputUuid` = identifiant de la piste. Type : `wasapi_input_capture` / `wasapi_output_capture` sous Windows, `pulse_input_capture` / `pulse_output_capture` sous Linux, pour que les outils qui filtrent les entrées audio d'OBS (comme BLAST) les reconnaissent.
