@@ -293,7 +293,7 @@ impl Device {
             match self.file.read(&mut buf) {
                 Ok(0) => return false,
                 Ok(n) => {
-                    for ev in buf[..n].chunks_exact(EVENT_SIZE) {
+                    for ev in buf[..n].as_chunks::<EVENT_SIZE>().0 {
                         let (kind, code, value) = parse_event(ev);
                         self.apply(kind, code, value);
                     }
