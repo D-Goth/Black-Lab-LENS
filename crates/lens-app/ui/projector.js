@@ -33,8 +33,8 @@ function pane(caption, emptyText, extra) {
   return { node, show, img, cap: node.lastChild };
 }
 
-const PROGRAM_EMPTY = "Pas d'image : clique sur « Aperçu » dans LENS, ou lance un stream ou un enregistrement.";
-const PREVIEW_EMPTY = "Pas d'aperçu : active le mode studio et choisis une autre scène que celle à l'antenne.";
+const PROGRAM_EMPTY = "Pas d'image : cliquez sur « Aperçu » dans LENS, ou lancez un stream ou un enregistrement.";
+const PREVIEW_EMPTY = "Pas d'aperçu : activez le mode studio et choisissez une autre scène que celle à l'antenne.";
 
 function single(kind) {
   const root = document.getElementById("root");

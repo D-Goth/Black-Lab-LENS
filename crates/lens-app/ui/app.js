@@ -247,7 +247,7 @@ function renderHotkeys() {
     select.addEventListener("change", () => { h.action = select.value; });
     const keys = document.createElement("input");
     keys.readOnly = true;
-    keys.placeholder = "Clique puis appuie…";
+    keys.placeholder = "Cliquez puis appuyez…";
     keys.value = h.keys ? keyLabel(h.keys) : "";
     keys.className = "hk-keys mono";
     keys.addEventListener("keydown", (e) => {
@@ -345,13 +345,13 @@ function renderUpdate(info) {
   }
   state.textContent = "";
   box.hidden = false;
-  document.getElementById("upd-title").textContent = `${info.name} disponible (tu as la ${info.current})`;
+  document.getElementById("upd-title").textContent = `${info.name} disponible (vous avez la ${info.current})`;
   document.getElementById("upd-notes").textContent = info.notes || "";
   const install = document.getElementById("upd-install");
   install.hidden = !info.installable;
   document.getElementById("upd-progress").textContent = info.installable
     ? ""
-    : "Copie compilée depuis les sources : mets-la à jour avec git pull puis cargo build.";
+    : "Copie compilée depuis les sources : mettez-la à jour avec git pull puis cargo build.";
 }
 
 function showUpdateBanner(info) {
@@ -483,7 +483,7 @@ function initTwitchTools() {
     const name = document.getElementById("info-category").value.trim();
     const categoryId = name ? twitchTools.categories.get(name) : "";
     if (categoryId === undefined) {
-      msg.textContent = "Choisis une catégorie dans la liste proposée.";
+      msg.textContent = "Choisissez une catégorie dans la liste proposée.";
       return;
     }
     save.disabled = true;
@@ -739,7 +739,7 @@ function renderTwitch(v) {
     pending: "En attente de validation",
     connecting: "Connexion…",
     connected: `Connecté · ${v.login || ""}`,
-    paused: "Compte enregistré · en pause (charge Chat, Statistiques ou Gamebar)",
+    paused: "Compte enregistré · en pause (chargez Chat, Statistiques ou Gamebar)",
   };
   document.getElementById("tw-state").textContent = labels[v.state] || v.state;
   const input = document.getElementById("tw-client");
@@ -796,7 +796,7 @@ function roleButton(s) {
     return el("span", {
       class: s.running ? "kind real role" : "kind role",
       text: what,
-      title: "Déjà dans tes enceintes : jamais renvoyé en écoute (A1/A2), pour éviter l'écho.",
+      title: "Déjà dans vos enceintes : jamais renvoyé en écoute (A1/A2), pour éviter l'écho.",
     });
   }
   const line = s.role === "line";
@@ -806,8 +806,8 @@ function roleButton(s) {
     class: s.running ? "kind real role" : "kind role",
     text: s.running ? `Entrée réelle · ${label}` : `Indisponible · ${label}`,
     title: line
-      ? "Ligne (platine, synthé…) : peut aller dans le casque. Clique pour repasser en Micro."
-      : "Micro : jamais dans le casque ni les enceintes. Clique pour passer en Ligne.",
+      ? "Ligne (platine, synthé…) : peut aller dans le casque. Cliquez pour repasser en Micro."
+      : "Micro : jamais dans le casque ni les enceintes. Cliquez pour passer en Ligne.",
     onclick: async () => renderMixer(await call("audio_set_role", { id: s.id, role: line ? "mic" : "line" })),
   });
 }
@@ -817,7 +817,7 @@ function renderMixer(v) {
   if (!v) return;
   const mixer = document.getElementById("mixer");
   if (!v.active) {
-    mixer.replaceChildren(el("p", { class: "muted", text: "Charge le module « Mélangeur multi-bus » dans le Catalogue pour activer l'audio." }));
+    mixer.replaceChildren(el("p", { class: "muted", text: "Chargez le module « Mélangeur multi-bus » dans le Catalogue pour activer l'audio." }));
     return;
   }
   const strips = v.strips.map((s) => {
@@ -831,7 +831,7 @@ function renderMixer(v) {
         type: "button",
         class: b.on ? "bus on" : "bus",
         text: b.bus,
-        title: locked ? "Micro : jamais renvoyé dans le casque ou les enceintes (passe l'entrée en Ligne pour l'écouter)" : `Envoyer vers ${b.bus}`,
+        title: locked ? "Micro : jamais renvoyé dans le casque ou les enceintes (passez l'entrée en Ligne pour l'écouter)" : `Envoyer vers ${b.bus}`,
         onclick: async () => renderMixer(await call("audio_set_route", { id: s.id, bus: b.bus, on: !b.on })),
       });
       if (locked && !b.on) btn.disabled = true;
@@ -909,7 +909,7 @@ async function openAppPicker() {
   const apps = (await call("audio_running_apps")) || [];
   const list = apps.length
     ? el("div", { class: "app-list" }, apps.map((a) => el("button", { type: "button", class: "btn", text: a.name === a.exe ? a.name : `${a.name} (${a.exe})`, onclick: () => choose(a.exe) })))
-    : el("p", { class: "muted small", text: "Aucune application ne joue de son en ce moment. Lance-la, ou choisis son exécutable." });
+    : el("p", { class: "muted small", text: "Aucune application ne joue de son en ce moment. Lancez-la, ou choisissez son exécutable." });
   const manual = el("input", { type: "text", maxlength: "128", placeholder: "ex. spotify.exe, foobar2000, blast", "aria-label": "Nom de l'exécutable" });
   const browse = el("button", { type: "button", class: "btn", text: "Parcourir…", onclick: async () => {
     const path = await call("pick_file", { kind: "exe" });
@@ -1007,11 +1007,11 @@ function renderOutput(v) {
   document.getElementById("out-key-row").hidden = auto;
   let hint;
   if (auto) {
-    hint = "Récupérée automatiquement depuis ton compte Twitch connecté, à chaque démarrage. Jamais affichée ni enregistrée par LENS.";
+    hint = "Récupérée automatiquement depuis votre compte Twitch connecté, à chaque démarrage. Jamais affichée ni enregistrée par LENS.";
   } else if (v.key_hint) {
     hint = `Clé enregistrée dans le trousseau : ${v.key_hint}`;
   } else if (twitch) {
-    hint = "Astuce : connecte ton compte dans Comptes et plateformes, LENS récupérera la clé tout seul (comme OBS).";
+    hint = "Astuce : connectez votre compte dans Comptes et plateformes, LENS récupérera la clé tout seul (comme OBS).";
   } else {
     hint = "Aucune clé enregistrée pour ce service.";
   }
@@ -1035,7 +1035,7 @@ function renderOutput(v) {
   document.getElementById("out-ffmpeg").value = s.ffmpeg_path;
   document.getElementById("out-ffmpeg-state").textContent = v.ffmpeg
     ? `FFmpeg ${v.ffmpeg.version} trouvé · ${v.encoders.length} encodeur(s) utilisable(s)${v.ffmpeg.desktop_duplication ? " · capture d'écran par la carte graphique" : ""}`
-    : v.detected ? "FFmpeg introuvable : installe-le ou indique son chemin." : "Détection…";
+    : v.detected ? "FFmpeg introuvable : installez-le ou indiquez son chemin." : "Détection…";
   setLiveButtons(v.streaming, v.recording);
   if (v.recording) setRecordPaused(!!v.record_paused);
   const pauseBtn = document.getElementById("btn-rec-pause");
@@ -1062,7 +1062,7 @@ function renderTargets(destinations, multi) {
     row.append(input, ` ${d.label}`, el("span", { class: "muted small", text: state }));
     return row;
   });
-  if (!multi) rows.push(el("p", { class: "muted small", text: "Une seule destination : charge le module « Multi-diffusion » dans le Catalogue pour en cocher plusieurs." }));
+  if (!multi) rows.push(el("p", { class: "muted small", text: "Une seule destination : chargez le module « Multi-diffusion » dans le Catalogue pour en cocher plusieurs." }));
   box.replaceChildren(...rows);
 }
 
@@ -1160,8 +1160,8 @@ function setPreview(active) {
     document.getElementById("program-img").hidden = true;
     document.getElementById("program-empty").hidden = false;
     document.getElementById("program-empty").textContent = out.streaming || out.recording
-      ? "Aperçu en pause : le direct continue. Clique sur « Aperçu » pour le revoir."
-      : "Clique sur « Aperçu » pour voir ce que LENS envoie. Le couper ne coupe pas le direct.";
+      ? "Aperçu en pause : le direct continue. Cliquez sur « Aperçu » pour le revoir."
+      : "Cliquez sur « Aperçu » pour voir ce que LENS envoie. Le couper ne coupe pas le direct.";
   }
 }
 

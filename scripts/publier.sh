@@ -10,7 +10,7 @@ if [ -z "$version" ]; then
   exit 1
 fi
 if ! git show origin/main:CHANGELOG.md | grep -q "^## $version "; then
-  echo "CHANGELOG.md n'a pas de section « ## $version — date » : ajoute-la avant de publier."
+  echo "CHANGELOG.md n'a pas de section « ## $version — date » : ajoutez-la avant de publier."
   exit 1
 fi
 tag="v$version"
@@ -23,7 +23,7 @@ echo
 
 if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
   echo "Le tag $tag existe déjà sur GitHub."
-  echo "Ne le reposte que si sa publication a échoué (croix rouge dans Actions)."
+  echo "Ne le reposez que si sa publication a échoué (croix rouge dans Actions)."
   read -r -p "Le reposer sur ce commit et relancer la publication ? [o/N] " ok
   [ "$ok" = "o" ] || [ "$ok" = "O" ] || exit 1
   git push origin ":refs/tags/$tag"
@@ -37,4 +37,4 @@ git push origin "refs/tags/$tag"
 echo
 echo "Envoyé. La publication tourne sur GitHub (environ 30 minutes) :"
 echo "https://github.com/$repo/actions/workflows/release.yml"
-echo "En cas d'échec, ne supprime pas le passage : relance simplement ce script."
+echo "En cas d'échec, ne supprimez pas le passage : relancez simplement ce script."

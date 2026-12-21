@@ -121,7 +121,7 @@ pub async fn check() -> Result<UpdateInfo, String> {
     match resp.status().as_u16() {
         200 => {}
         404 => return Ok(UpdateInfo::none()),
-        403 | 429 => return Err("GitHub limite les requêtes : réessaie dans une heure.".into()),
+        403 | 429 => return Err("GitHub limite les requêtes : réessayez dans une heure.".into()),
         s => return Err(format!("réponse inattendue de GitHub (HTTP {s})")),
     }
     let release: Release = resp
@@ -204,12 +204,12 @@ pub fn save_updates(
 pub async fn install_update(app: AppHandle) -> Result<(), String> {
     use tauri_plugin_updater::UpdaterExt;
     if installer().is_none() {
-        return Err("Cette copie de LENS a été compilée depuis les sources : mets-la à jour avec git pull puis cargo build.".into());
+        return Err("Cette copie de LENS a été compilée depuis les sources : mettez-la à jour avec git pull puis cargo build.".into());
     }
     let busy = |app: &AppHandle| -> Result<(), String> {
         let (stream, record, replay) = crate::output::live_state(app);
         if stream || record || replay {
-            return Err("Mise à jour refusée pendant un stream, un enregistrement ou un replay : réessaie hors antenne.".into());
+            return Err("Mise à jour refusée pendant un stream, un enregistrement ou un replay : réessayez hors antenne.".into());
         }
         Ok(())
     };

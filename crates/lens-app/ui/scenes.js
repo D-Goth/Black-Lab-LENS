@@ -403,7 +403,7 @@ function openProperties(item) {
       break;
     case "scene": {
       const nested = sc.data.scenes.find((x) => x.id === kind.scene);
-      fields.push(el("p", { class: "muted", text: `Affiche la scène « ${nested ? nested.name : "?"} ». Pour la modifier, sélectionne-la dans la liste des scènes.` }));
+      fields.push(el("p", { class: "muted", text: `Affiche la scène « ${nested ? nested.name : "?"} ». Pour la modifier, sélectionnez-la dans la liste des scènes.` }));
       break;
     }
     default: fields.push(el("p", { class: "muted", text: "Ce module se règle depuis le Catalogue." }));
@@ -537,9 +537,9 @@ function inputDisplayFields(st) {
     padField,
     mouseField,
     colors,
-    el("p", { class: "muted small", text: `Touches colorées : jusqu'à ${MAX_GROUPS} couleurs. Clique sur une touche pour l'ajouter à une couleur (une touche n'a qu'une couleur).` }),
+    el("p", { class: "muted small", text: `Touches colorées : jusqu'à ${MAX_GROUPS} couleurs. Cliquez sur une touche pour l'ajouter à une couleur (une touche n'a qu'une couleur).` }),
     groupsBox,
-    el("p", { class: "muted small", text: "Seul l'état appuyé / relâché est lu, uniquement quand cette source est visible dans la scène active. Rien n'est enregistré. Masque-la avant de taper un mot de passe." }),
+    el("p", { class: "muted small", text: "Seul l'état appuyé / relâché est lu, uniquement quand cette source est visible dans la scène active. Rien n'est enregistré. Masquez-la avant de taper un mot de passe." }),
   ];
 }
 
@@ -1061,7 +1061,7 @@ function syncStudio(data) {
   if (stage.node && stage.node.parentElement !== target) target.append(stage.node);
   const same = data.preview === data.active;
   const empty = document.getElementById("studio-empty");
-  empty.textContent = same ? "Même scène que le programme. Choisis une autre scène dans la liste." : "Clique sur « Aperçu » pour voir la prochaine scène.";
+  empty.textContent = same ? "Même scène que le programme. Choisissez une autre scène dans la liste." : "Cliquez sur « Aperçu » pour voir la prochaine scène.";
   const img = document.getElementById("studio-img");
   if (same) { img.hidden = true; studio.image = false; }
   empty.hidden = !img.hidden;

@@ -19,7 +19,7 @@ if not defined VER (
 )
 git show origin/main:CHANGELOG.md | findstr /b /c:"## %VER% " >nul
 if errorlevel 1 (
-  echo CHANGELOG.md n'a pas de section "## %VER% - date" : ajoute-la avant de publier.
+  echo CHANGELOG.md n'a pas de section "## %VER% - date" : ajoutez-la avant de publier.
   exit /b 1
 )
 set TAG=v%VER%
@@ -33,7 +33,7 @@ echo.
 git ls-remote --exit-code --tags origin refs/tags/%TAG% >nul 2>&1
 if not errorlevel 1 (
   echo Le tag %TAG% existe deja sur GitHub.
-  echo Ne le repose que si sa publication a echoue ^(croix rouge dans Actions^).
+  echo Ne le reposez que si sa publication a echoue ^(croix rouge dans Actions^).
   choice /c ON /m "Le reposer sur ce commit et relancer la publication"
   if errorlevel 2 exit /b 1
   git push origin :refs/tags/%TAG%
@@ -49,4 +49,4 @@ if errorlevel 1 exit /b 1
 echo.
 echo Envoye. La publication tourne sur GitHub ^(environ 30 minutes^) :
 echo https://github.com/%REPO%/actions/workflows/release.yml
-echo En cas d'echec, ne supprime pas le passage : relance simplement ce script.
+echo En cas d'echec, ne supprimez pas le passage : relancez simplement ce script.

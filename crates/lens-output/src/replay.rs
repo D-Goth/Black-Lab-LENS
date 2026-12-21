@@ -51,7 +51,7 @@ pub fn save_replay(
     let parts = replay_parts(dir, seconds)?;
     if parts.is_empty() {
         return Err(OutputError::Ffmpeg(
-            "le replay est encore vide, attends quelques secondes".to_owned(),
+            "le replay est encore vide, attendez quelques secondes".to_owned(),
         ));
     }
     let list = dir.join("liste.txt");

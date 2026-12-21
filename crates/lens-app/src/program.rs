@@ -107,7 +107,7 @@ impl Program {
     ) -> Result<mpsc::Receiver<Result<PathBuf, String>>, String> {
         if !self.running.load(Ordering::SeqCst) {
             return Err(
-                "active l'Aperçu (ou lance un stream ou un enregistrement) pour faire une capture"
+                "activez l'Aperçu (ou lancez un stream ou un enregistrement) pour faire une capture"
                     .to_owned(),
             );
         }
@@ -341,7 +341,7 @@ fn load_source(
             placeholder(
                 comp,
                 src,
-                "En attente d'autorisation : choisis l'écran dans la fenêtre du système",
+                "En attente d'autorisation : choisissez l'écran dans la fenêtre du système",
             );
             let window = matches!(src.kind, SourceKind::Window { .. });
             Feed::Portal {
@@ -383,7 +383,7 @@ fn load_source(
                 placeholder(
                     comp,
                     src,
-                    "Source non prise en charge ici : vérifie ses propriétés",
+                    "Source non prise en charge ici : vérifiez ses propriétés",
                 );
                 return Feed::Idle;
             };
@@ -393,7 +393,7 @@ fn load_source(
                     placeholder(
                         comp,
                         src,
-                        "Capture impossible : vérifie les propriétés de la source",
+                        "Capture impossible : vérifiez les propriétés de la source",
                     );
                     Feed::Idle
                 }

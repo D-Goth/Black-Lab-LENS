@@ -6,24 +6,24 @@ Une version publiée donne :
 - une **AppImage** et un **paquet .deb** pour Linux ;
 - un fichier `latest.json` signé, que LENS lit pour se mettre à jour tout seul.
 
-Rien n'est publié sans toi : la publication ne part que quand **tu** pousses un tag `v…`.
+Rien n'est publié automatiquement : la publication ne part que quand le mainteneur pousse un tag `v…`.
 
 ## Une seule fois : la clé de signature
 
 LENS refuse d'installer une mise à jour qui n'est pas signée par sa clé. LENS a sa propre clé, distincte de celle de BLAST. Sa clé publique (`A7597476E5D127D4`) est dans `plugins.updater.pubkey` de `crates/lens-app/tauri.conf.json`.
 
-La clé privée reste chez toi (`~/.tauri/lens.key`), avec son mot de passe. Dans le dépôt Black-Lab-LENS sur GitHub : **Settings › Secrets and variables › Actions › New repository secret** :
+La clé privée reste chez le mainteneur (`~/.tauri/lens.key`), avec son mot de passe. Dans le dépôt Black-Lab-LENS sur GitHub : **Settings › Secrets and variables › Actions › New repository secret** :
 
 - `TAURI_SIGNING_PRIVATE_KEY` : le contenu de `lens.key` (la clé privée, pas `lens.key.pub`) ;
 - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` : son mot de passe.
 
-GitHub ne laisse jamais relire un secret : garde `lens.key` et le mot de passe en lieu sûr. Sans eux, impossible de signer une nouvelle version que les copies déjà installées accepteraient. Il faudrait alors une nouvelle clé, et chacun devrait réinstaller LENS à la main une fois.
+GitHub ne laisse jamais relire un secret : `lens.key` et son mot de passe doivent être gardés en lieu sûr. Sans eux, impossible de signer une nouvelle version que les copies déjà installées accepteraient. Il faudrait alors une nouvelle clé, et chacun devrait réinstaller LENS à la main une fois.
 
 ## Publier
 
-1. Ajoute une section `## 0.8.0 — date` en tête de `CHANGELOG.md` : elle devient le texte de la version publiée.
-2. Monte la version dans `Cargo.toml` (`[workspace.package] version = "0.8.0"`) et fusionne dans `main`.
-3. Lance le script de publication depuis ton clone :
+1. Ajoutez une section `## 0.8.0 — date` en tête de `CHANGELOG.md` : elle devient le texte de la version publiée.
+2. Montez la version dans `Cargo.toml` (`[workspace.package] version = "0.8.0"`) et fusionnez dans `main`.
+3. Lancez le script de publication depuis votre clone :
    - Linux : `scripts/publier.sh`
    - Windows : `scripts\publier.bat`
 
@@ -31,11 +31,11 @@ Le script lit la version de `main`, vérifie que `CHANGELOG.md` a sa section, de
 
 ### Si la publication échoue
 
-Ne supprime pas le passage dans Actions : son journal dit ce qui coince. Corrige la cause (un secret, par exemple), puis relance simplement le script. Il voit que le tag existe déjà, propose de le reposer, et la publication repart. Le brouillon de version déjà créé est repris tel quel.
+Ne supprimez pas le passage dans Actions : son journal dit ce qui coince. Corrigez la cause (un secret, par exemple), puis relancez simplement le script. Il voit que le tag existe déjà, propose de le reposer, et la publication repart. Le brouillon de version déjà créé est repris tel quel.
 
 ## FFmpeg
 
-LENS utilise FFmpeg sans l'embarquer. Le paquet .deb l'installe comme dépendance. Sous Windows, installe-le une fois (`winget install Gyan.FFmpeg`) ou indique son chemin dans Paramètres › Diffusion.
+LENS utilise FFmpeg sans l'embarquer. Le paquet .deb l'installe comme dépendance. Sous Windows, installez-le une fois (`winget install Gyan.FFmpeg`) ou indiquez son chemin dans Paramètres › Diffusion.
 
 ## Côté utilisateur
 

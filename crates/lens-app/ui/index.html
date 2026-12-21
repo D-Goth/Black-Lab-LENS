@@ -84,7 +84,7 @@
             <span class="screen-cap" id="program-cap" hidden>Programme — à l'antenne</span>
             <div class="screen">
               <img id="program-img" alt="Aperçu du programme" hidden>
-              <span id="program-empty">Clique sur « Aperçu » pour voir ce que LENS envoie. Le couper ne coupe pas le direct.</span>
+              <span id="program-empty">Cliquez sur « Aperçu » pour voir ce que LENS envoie. Le couper ne coupe pas le direct.</span>
             </div>
           </div>
         </div>
@@ -122,7 +122,7 @@
       <section class="panel grow">
         <h2>Chat unifié</h2>
         <div class="chat-body">
-          <p class="muted" id="chat-empty">Connecte un compte dans Paramètres › Comptes et plateformes.</p>
+          <p class="muted" id="chat-empty">Connectez un compte dans Paramètres › Comptes et plateformes.</p>
           <ul class="chat-list" id="chat-list"></ul>
         </div>
         <form class="chat-send" id="chat-send" hidden>
@@ -157,7 +157,7 @@
       <div class="row">
         <div>
           <strong>Glassmorphisme</strong>
-          <p class="muted">Panneaux en verre dépoli sur le fond d'écran. Désactive-le si ta carte graphique peine.</p>
+          <p class="muted">Panneaux en verre dépoli sur le fond d'écran. Désactivez-le si votre carte graphique peine.</p>
         </div>
         <button type="button" class="switch" role="switch" id="glass-switch" aria-checked="true" aria-label="Glassmorphisme"><span></span></button>
       </div>
@@ -175,11 +175,11 @@
           <label for="gl-dim">Assombrir le fond</label><input type="range" id="gl-dim" min="0" max="0.85" step="0.05"><output id="gl-dim-v"></output>
         </div>
       </div>
-      <p class="banner" id="readonly" hidden>Ta configuration a été créée par une version plus récente de LENS. Elle est laissée intacte et rien n'est sauvegardé pendant cette session.</p>
+      <p class="banner" id="readonly" hidden>Votre configuration a été créée par une version plus récente de LENS. Elle est laissée intacte et rien n'est sauvegardé pendant cette session.</p>
     </section>
     <section class="panel" id="hotkeys-panel">
       <h1>Raccourcis</h1>
-      <p class="muted">Des touches qui marchent partout, même quand tu es dans ton jeu : changer de scène, lancer le stream, sauver le replay, couper un micro… Clique dans la case « Touches », puis appuie sur la combinaison voulue.</p>
+      <p class="muted">Des touches qui marchent partout, même quand vous êtes en jeu : changer de scène, lancer le stream, sauver le replay, couper un micro… Cliquez dans la case « Touches », puis appuyez sur la combinaison voulue.</p>
       <div class="hotkeys" id="hotkeys"></div>
       <div class="inline">
         <button type="button" class="btn" id="hk-add">Ajouter un raccourci</button>
@@ -190,7 +190,7 @@
     </section>
     <section class="panel" id="aura-panel">
       <h1>Aura</h1>
-      <p class="muted">Laisse BLAST Broadcaster (ou tout outil compatible obs-websocket 5 : Streamer.bot, Touch Portal, Stream Deck…) piloter LENS : scènes, stream, enregistrement, volumes, texte « Now Playing », captures. Le mot de passe est rangé dans le trousseau du système.</p>
+      <p class="muted">Laissez BLAST Broadcaster (ou tout outil compatible obs-websocket 5 : Streamer.bot, Touch Portal, Stream Deck…) piloter LENS : scènes, stream, enregistrement, volumes, texte « Now Playing », captures. Le mot de passe est rangé dans le trousseau du système.</p>
       <div class="form-grid">
         <label for="aura-enabled">Serveur Aura</label>
         <label class="check"><input type="checkbox" id="aura-enabled"> Activé</label>
@@ -211,7 +211,7 @@
     </section>
     <section class="panel" id="output-panel">
       <h1>Diffusion</h1>
-      <p class="muted">Où et comment LENS envoie ton stream. La clé de stream est rangée dans le trousseau du système et n'apparaît jamais dans une ligne de commande.</p>
+      <p class="muted">Où et comment LENS envoie votre stream. La clé de stream est rangée dans le trousseau du système et n'apparaît jamais dans une ligne de commande.</p>
       <div class="form-grid">
         <h2 class="form-title">Destinations</h2>
         <span class="label">Diffuser vers</span>
@@ -223,7 +223,7 @@
         <input id="out-server" type="text" spellcheck="false" autocomplete="off" maxlength="512">
         <label for="out-key">Clé de stream</label>
         <div class="inline" id="out-key-row">
-          <input id="out-key" type="password" spellcheck="false" autocomplete="off" maxlength="256" placeholder="Colle ta clé de stream">
+          <input id="out-key" type="password" spellcheck="false" autocomplete="off" maxlength="256" placeholder="Collez votre clé de stream">
           <button type="button" class="btn" id="out-key-save">Enregistrer la clé</button>
           <button type="button" class="btn" id="out-key-clear" hidden>Supprimer</button>
         </div>
@@ -283,7 +283,7 @@
             <span class="pf pf-twitch">T</span>
             <div class="account-title"><strong>Twitch</strong><span class="muted" id="tw-state">Non connecté</span></div>
           </div>
-          <label class="field" for="tw-client">Client ID de ton application Twitch</label>
+          <label class="field" for="tw-client">Client ID de votre application Twitch</label>
           <div class="inline">
             <input id="tw-client" type="text" spellcheck="false" autocomplete="off" maxlength="64" placeholder="ex. abcd1234efgh5678ijkl">
             <button type="button" class="btn" id="tw-save">Enregistrer</button>
@@ -296,7 +296,7 @@
               <button type="button" class="btn primary" id="tw-open">Ouvrir twitch.tv/activate</button>
               <button type="button" class="btn" id="tw-cancel">Annuler</button>
             </div>
-            <span class="muted small">Valide le code dans ton navigateur, LENS se connecte tout seul.</span>
+            <span class="muted small">Validez le code dans votre navigateur, LENS se connecte tout seul.</span>
           </div>
           <div class="inline">
             <button type="button" class="btn primary" id="tw-login">Se connecter avec Twitch</button>
