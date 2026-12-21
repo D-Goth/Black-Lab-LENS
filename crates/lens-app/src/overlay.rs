@@ -23,6 +23,7 @@ struct OverlayState {
     chat: VecDeque<ChatLine>,
     version: u64,
     offset_min: i32,
+    started_at: Option<i64>,
 }
 
 static STATE: Mutex<Option<OverlayState>> = Mutex::new(None);
@@ -66,21 +67,72 @@ pub fn record(event: &PlatformEvent) {
                 format!("Raid de {} ({viewers})", from.as_str()),
                 MAX_ACTIVITY,
             ),
-            PlatformEvent::Live { live, .. } => s.live = *live,
+            PlatformEvent::Resub { user, months, .. } => push(
+                &mut s.activity,
+                format!("Réabonnement : {} ({months} mois)", user.as_str()),
+                MAX_ACTIVITY,
+            ),
+            PlatformEvent::GiftSubs { user, count, .. } => push(
+                &mut s.activity,
+                format!("{} offre {count} abonnement{}", who(user), plural(*count)),
+                MAX_ACTIVITY,
+            ),
+            PlatformEvent::Cheer { user, bits, .. } => push(
+                &mut s.activity,
+                format!("{} : {bits} bit{}", who(user), plural(*bits)),
+                MAX_ACTIVITY,
+            ),
+            PlatformEvent::Live { live, .. } => {
+                s.live = *live;
+                if !*live {
+                    s.started_at = None;
+                }
+            }
             PlatformEvent::Stats {
                 live,
                 viewers,
                 followers,
+                started_at,
                 ..
             } => {
                 s.live = *live;
                 s.viewers = *viewers;
                 s.followers = *followers;
+                s.started_at = started_at.as_deref().and_then(parse_rfc3339);
             }
             PlatformEvent::Status { .. } => return,
         }
         s.version += 1;
     });
+}
+
+fn who(user: &Option<lens_core::ExternalText>) -> &str {
+    user.as_ref().map_or("Anonyme", |u| u.as_str())
+}
+
+fn plural(n: u64) -> &'static str {
+    if n > 1 { "s" } else { "" }
+}
+
+// [APP-286]
+fn parse_rfc3339(raw: &str) -> Option<i64> {
+    let b = raw.as_bytes();
+    if b.len() < 20 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || !raw.ends_with('Z') {
+        return None;
+    }
+    let num = |a: usize, z: usize| raw.get(a..z)?.parse::<i64>().ok();
+    let (y, m, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
+    let (hh, mm, ss) = (num(11, 13)?, num(14, 16)?, num(17, 19)?);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) || hh > 23 || mm > 59 || ss > 60 {
+        return None;
+    }
+    let (y2, m2) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let doy = (153 * m2 + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(days * 86_400 + hh * 3600 + mm * 60 + ss)
 }
 
 fn now_ms() -> u64 {
@@ -167,7 +219,11 @@ pub fn snapshot(uptime_s: Option<u64>) -> (u64, OverlayData) {
             s.version,
             OverlayData {
                 live: s.live || uptime_s.is_some(),
-                uptime_s,
+                uptime_s: uptime_s.or_else(|| {
+                    s.started_at
+                        .filter(|_| s.live)
+                        .map(|t| ((now_ms / 1000) as i64 - t).max(0) as u64)
+                }),
                 viewers: s.viewers,
                 followers: s.followers,
                 activity: s.activity.iter().cloned().collect(),
@@ -192,6 +248,16 @@ mod tests {
         assert_eq!(time, "05:45");
         let (date, _) = local_clock(0, 0);
         assert_eq!(date, "jeu. 1 janv.");
+    }
+
+    #[test]
+    fn debut_du_live_twitch() {
+        assert_eq!(parse_rfc3339("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(parse_rfc3339("2026-11-29T04:45:00Z"), Some(1_795_927_500));
+        assert_eq!(parse_rfc3339("2024-02-29T12:00:00Z"), Some(1_709_208_000));
+        assert_eq!(parse_rfc3339("2026-13-01T00:00:00Z"), None);
+        assert_eq!(parse_rfc3339("pas une date"), None);
+        assert_eq!(parse_rfc3339("2026-11-29T04:45:00+01:00"), None);
     }
 
     #[test]

@@ -43,7 +43,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [ ] YouTube
 - [ ] Kick
 - [x] Gamebar et chat à l'écran au niveau du site (Stream Overlays, Overlay Builder) : modèles, couleurs, glow, reflet, simulation
-- [ ] Gamebar branchée sur les vraies données
+- [x] Gamebar branchée sur les vraies données : viewers, followers, durée (de LENS ou de Twitch), follows, abonnements, réabonnements, abonnements offerts, bits, raids (à confirmer en live)
 
 ## v0.3 — Audio
 
@@ -82,7 +82,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] Input Display sous Windows (voir v0.4)
 - [x] Raccourcis globaux : scène, micro, stream, enregistrement, replay, transition, mode studio, aperçu, capture (Windows et X11 ; pas sous Wayland)
 - [x] Surface de dessin : stylo, surligneur, ligne, flèche, rectangle, texte, gomme, annuler, tout effacer ; visible dans le stream, l'enregistrement et le replay
-- [ ] Input Display sous Linux (passe Linux)
+- [x] Input Display sous Linux (code fait, à tester sur Kubuntu)
 
 ## v0.7 — Aura
 - [x] Serveur compatible obs-websocket 5 : BLAST (et Streamer.bot, Touch Portal, Stream Deck…) pilote scènes, stream, enregistrement, volumes, texte « Now Playing », captures
@@ -95,7 +95,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 ## Installation et mises à jour
 - [x] Installateur Windows (raccourcis menu Démarrer et bureau), AppImage et .deb, construits et signés par GitHub Actions au push d'un tag (`docs/PUBLICATION.md`)
 - [x] Vérification de nouvelle version au démarrage, bandeau, notes de version, installation signée en un clic (refusée en direct)
-- [ ] Ajouter les secrets de signature au dépôt, rendre les versions publiques, publier la première version
+- [x] Ajouter les secrets de signature au dépôt, rendre les versions publiques, publier la première version (0.7.0)
 
 ## Performances (retours du premier live, 4 décembre)
 - [x] Aperçu calculé par le moteur, en petit, et coupable pendant le live
@@ -109,8 +109,9 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 
 ## Passe Linux (après Windows)
 
-- [ ] Input Display : clavier et souris par evdev (`/dev/input`, groupe `input` : `sudo usermod -aG input $USER`), manettes
-- [ ] Capture Wayland : confirmer l'image, retenir l'autorisation le temps de la session, nom de LENS dans la fenêtre de partage (fichier `.desktop`)
+- [x] Input Display : clavier, souris et manettes par evdev (`/dev/input`, groupe `input` : `sudo usermod -aG input $USER`) — à tester sur Kubuntu
+- [x] Capture Wayland : autorisation retenue le temps de la session
+- [ ] Capture Wayland : confirmer l'image sur Kubuntu, nom de LENS dans la fenêtre de partage
 - [ ] Son du PC sous Linux : éviter que l'écoute A1 soit recaptée
 - [ ] Tests complets sur Kubuntu (stream, enregistrement, entrées système)
 

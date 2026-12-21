@@ -452,6 +452,9 @@ fn stream_uptime(app: &AppHandle) -> Option<u64> {
     crate::output::stream_uptime(app)
 }
 
+// [APP-287]
+const INPUT_UNSUPPORTED: &str = "Lecture des touches non disponible sur ce système";
+
 // [APP-161]
 fn dynamic_key(
     app: &AppHandle,
@@ -504,7 +507,7 @@ fn draw_dynamic(
     size: (u32, u32),
     data: &lens_render::OverlayData,
     scale: f32,
-    (input, glow): (Option<&InputSnapshot>, f32),
+    (input, glow): (Result<&InputSnapshot, &str>, f32),
 ) -> Option<Canvas2D> {
     let (w, h) = size;
     match kind {
@@ -531,13 +534,8 @@ fn draw_dynamic(
                 "gamebar" => render_gamebar(w, h, data, &gamebar_look(gamebar), glow),
                 "chat-overlay" => render_chat(w, h, data, &chat_look(chat)),
                 _ => match input {
-                    Some(snapshot) => render_input(w, h, snapshot, &input_look(style)),
-                    None => render_notice(
-                        w,
-                        h,
-                        "Input Display",
-                        "Linux : arrive avec la passe Linux (Windows d'abord)",
-                    ),
+                    Ok(snapshot) => render_input(w, h, snapshot, &input_look(style)),
+                    Err(problem) => render_notice(w, h, "Input Display", problem),
                 },
             })
         }
@@ -846,10 +844,13 @@ fn run(
             };
             let _ = app.emit("lens://input-listening", input.is_some());
         }
-        let (input_version, input_state) = input
-            .as_ref()
-            .map(|l| l.snapshot())
-            .map_or((0, None), |(v, s)| (v, Some(s)));
+        let (input_version, input_state) = match input.as_ref() {
+            Some(l) => {
+                let (v, snap) = l.snapshot();
+                (v, l.problem().map_or(Ok(snap), Err))
+            }
+            None => (0, Err(INPUT_UNSUPPORTED.to_owned())),
+        };
 
         let overlay = crate::overlay::snapshot(stream_uptime(app));
         // [APP-281]
@@ -896,7 +897,7 @@ fn run(
                 (w, h),
                 &overlay.1,
                 scale,
-                (input_state.as_ref(), glow),
+                (input_state.as_ref().map_err(String::as_str), glow),
             ) else {
                 continue;
             };

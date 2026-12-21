@@ -31,6 +31,7 @@ Le compte reste lié entre deux lancements. **Déconnecter** révoque le jeton c
 | `channel:read:subscriptions` | Alertes d'abonnement (ignoré si votre chaîne n'est pas affiliée) |
 | `channel:manage:broadcast` | Modifier titre, catégorie et langue (panneau Infos de diffusion) |
 | `channel:read:stream_key` | Récupérer votre clé de stream pour diffuser, comme le bouton « Connecter le compte » d'OBS |
+| `bits:read` | Bits reçus (Gamebar et chat). Un compte connecté avant l'ajout de cette autorisation doit être reconnecté pour voir les bits ; le reste fonctionne sans |
 
 ## Clé de stream automatique
 

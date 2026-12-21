@@ -16,6 +16,7 @@ Logiciel de production et de diffusion en direct, alternative à OBS, écrit ent
 2. Installez **FFmpeg**, indispensable pour diffuser et enregistrer :
    - Windows : `winget install Gyan.FFmpeg`, ou indiquez le chemin de `ffmpeg.exe` dans Paramètres › Diffusion ;
    - Linux : installé automatiquement avec le `.deb`, sinon `sudo apt install ffmpeg`.
+   - Linux, pour l'Input Display : `sudo usermod -aG input $USER`, puis fermez et rouvrez votre session (lecture des touches dans `/dev/input`).
 3. Lancez LENS. Les mises à jour suivantes s'installent depuis l'application (Paramètres › À propos et mises à jour). Elles sont signées, jamais appliquées pendant un direct, et ne touchent pas à votre configuration.
 
 ## Ce que LENS sait faire

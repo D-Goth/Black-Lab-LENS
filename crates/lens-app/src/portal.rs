@@ -97,6 +97,7 @@ fn open(window: bool, width: u32, height: u32, fps: u32) -> Result<PortalCapture
         } else {
             SourceType::MONITOR
         };
+        let token = restore_token(window);
         proxy
             .select_sources(
                 &session,
@@ -104,7 +105,8 @@ fn open(window: bool, width: u32, height: u32, fps: u32) -> Result<PortalCapture
                     .set_cursor_mode(CursorMode::EMBEDDED)
                     .set_sources(kind)
                     .set_multiple(false)
-                    .set_persist_mode(PersistMode::DoNot),
+                    .set_persist_mode(PersistMode::Application)
+                    .set_restore_token(token.as_deref()),
             )
             .await
             .map_err(|e| e.to_string())?;
@@ -113,7 +115,11 @@ fn open(window: bool, width: u32, height: u32, fps: u32) -> Result<PortalCapture
             .await
             .map_err(|e| e.to_string())?
             .response()
-            .map_err(|_| "capture refusée ou annulée".to_owned())?;
+            .map_err(|_| {
+                remember_token(window, None);
+                "capture refusée ou annulée".to_owned()
+            })?;
+        remember_token(window, streams.restore_token());
         let node = streams
             .streams()
             .first()
@@ -132,6 +138,22 @@ fn open(window: bool, width: u32, height: u32, fps: u32) -> Result<PortalCapture
             _session: session,
         })
     })
+}
+
+// [APP-288]
+#[cfg(target_os = "linux")]
+static TOKENS: Mutex<[Option<String>; 2]> = Mutex::new([None, None]);
+
+#[cfg(target_os = "linux")]
+fn restore_token(window: bool) -> Option<String> {
+    TOKENS.lock().ok()?[usize::from(window)].take()
+}
+
+#[cfg(target_os = "linux")]
+fn remember_token(window: bool, token: Option<&str>) {
+    if let Ok(mut t) = TOKENS.lock() {
+        t[usize::from(window)] = token.map(ToOwned::to_owned);
+    }
 }
 
 #[cfg(not(target_os = "linux"))]

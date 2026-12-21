@@ -1,5 +1,15 @@
 # Journal des versions
 
+## 0.8.0 — en préparation
+
+### Gamebar et chat
+- Gamebar branchée sur les vraies données Twitch : réabonnements, abonnements offerts et bits en plus des follows, abonnements et raids.
+- Durée du live reprise de Twitch quand LENS ne diffuse pas lui-même (redémarrage en plein live, stream lancé ailleurs).
+
+### Linux
+- Input Display sous Linux : clavier, souris et manettes, lus dans `/dev/input` (groupe `input` requis).
+- Capture Wayland : l'autorisation de partage d'écran est retenue tant que LENS tourne.
+
 ## 0.7.0 — 21 décembre 2026
 
 Première version publiée de Black-Lab LENS. C'est une préversion de test : elle couvre les jalons v0.1 à v0.7, la v1.0 sera la version stabilisée.
