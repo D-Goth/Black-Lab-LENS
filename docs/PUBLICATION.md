@@ -10,14 +10,14 @@ Rien n'est publié sans toi : la publication ne part que quand **tu** pousses un
 
 ## Une seule fois : la clé de signature
 
-LENS refuse d'installer une mise à jour qui n'est pas signée par ta clé. On réutilise la clé de BLAST, dont la clé publique est déjà dans `crates/lens-app/tauri.conf.json`.
+LENS refuse d'installer une mise à jour qui n'est pas signée par sa clé. LENS a sa propre clé, distincte de celle de BLAST. Sa clé publique (`A7597476E5D127D4`) est dans `plugins.updater.pubkey` de `crates/lens-app/tauri.conf.json`.
 
-Dans le dépôt Black-Lab-LENS sur GitHub : **Settings › Secrets and variables › Actions › New repository secret**, puis recopie les deux secrets de BLAST :
+La clé privée reste chez toi (`~/.tauri/lens.key`), avec son mot de passe. Dans le dépôt Black-Lab-LENS sur GitHub : **Settings › Secrets and variables › Actions › New repository secret** :
 
-- `TAURI_SIGNING_PRIVATE_KEY`
-- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+- `TAURI_SIGNING_PRIVATE_KEY` : le contenu de `lens.key` ;
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` : son mot de passe.
 
-Si tu préfères une clé propre à LENS, génère-la avec `npx @tauri-apps/cli signer generate -w ~/.tauri/lens.key`. Mets ensuite la clé publique affichée dans `plugins.updater.pubkey` de `tauri.conf.json`, et la clé privée et son mot de passe dans les deux secrets.
+GitHub ne laisse jamais relire un secret : garde `lens.key` et le mot de passe en lieu sûr. Sans eux, impossible de signer une nouvelle version que les copies déjà installées accepteraient. Il faudrait alors une nouvelle clé, et chacun devrait réinstaller LENS à la main une fois.
 
 ## Le dépôt doit être public pour les mises à jour
 
