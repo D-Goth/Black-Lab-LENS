@@ -79,7 +79,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI3OTlBOTY0QTdCMjlBRTIKUldUaW1yS25aS21aSjBLUDYwRnoxL0Jzd0F2Ykd2MS9zdGFxU3I1VC9oQkR5d2xETXVBZzNFNkYK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE3NTk3NDc2RTVEMTI3RDQKUldUVUo5SGxkblJacHdNMjhwUytXajVodDQzbE1IMEVzY0diQjZWWm5VRDRRbmNMK1JlSCt4NFQK",
       "endpoints": [
         "https://github.com/D-Goth/Black-Lab-LENS/releases/latest/download/latest.json"
       ],
