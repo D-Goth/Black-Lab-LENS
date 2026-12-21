@@ -248,6 +248,21 @@ fn subscriptions(user_id: &str) -> Vec<(&'static str, &'static str, serde_json::
             json!({ "broadcaster_user_id": user_id }),
         ),
         (
+            "channel.subscription.message",
+            "1",
+            json!({ "broadcaster_user_id": user_id }),
+        ),
+        (
+            "channel.subscription.gift",
+            "1",
+            json!({ "broadcaster_user_id": user_id }),
+        ),
+        (
+            "channel.cheer",
+            "1",
+            json!({ "broadcaster_user_id": user_id }),
+        ),
+        (
             "channel.raid",
             "1",
             json!({ "to_broadcaster_user_id": user_id }),
@@ -344,7 +359,7 @@ mod tests {
     #[test]
     fn abonnements_pour_la_chaine() {
         let subs = subscriptions("123");
-        assert_eq!(subs.len(), 6);
+        assert_eq!(subs.len(), 9);
         let chat = subs
             .iter()
             .find(|(k, _, _)| *k == "channel.chat.message")

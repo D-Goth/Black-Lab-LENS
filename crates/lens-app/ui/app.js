@@ -711,6 +711,15 @@ function onPlatformEvent(e) {
     case "raid":
       pushChatLine(el("li", { class: "chat-line system" }, [badge(e.platform), el("span", { text: `Raid de ${e.from} avec ${nf.format(e.viewers)} viewers` })]));
       break;
+    case "resub":
+      pushChatLine(el("li", { class: "chat-line system" }, [badge(e.platform), el("span", { text: `${e.user} se réabonne (${e.months} mois)` })]));
+      break;
+    case "gift_subs":
+      pushChatLine(el("li", { class: "chat-line system" }, [badge(e.platform), el("span", { text: `${e.user || "Anonyme"} offre ${nf.format(e.count)} abonnement${e.count > 1 ? "s" : ""}` })]));
+      break;
+    case "cheer":
+      pushChatLine(el("li", { class: "chat-line system" }, [badge(e.platform), el("span", { text: `${e.user || "Anonyme"} envoie ${nf.format(e.bits)} bit${e.bits > 1 ? "s" : ""}` })]));
+      break;
     case "live":
       setStat(e.platform, { live: e.live });
       break;

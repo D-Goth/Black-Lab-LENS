@@ -156,7 +156,10 @@ fn wanted_modules(event: &PlatformEvent) -> &'static [&'static str] {
         PlatformEvent::Chat { .. } => &["chat"],
         PlatformEvent::Follow { .. }
         | PlatformEvent::Subscribe { .. }
-        | PlatformEvent::Raid { .. } => &["chat", "gamebar"],
+        | PlatformEvent::Raid { .. }
+        | PlatformEvent::Resub { .. }
+        | PlatformEvent::GiftSubs { .. }
+        | PlatformEvent::Cheer { .. } => &["chat", "gamebar"],
         PlatformEvent::Live { .. } | PlatformEvent::Stats { .. } => &["stats", "gamebar"],
         PlatformEvent::Status { .. } => &[],
     }

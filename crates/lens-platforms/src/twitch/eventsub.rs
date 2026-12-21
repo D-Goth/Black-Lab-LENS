@@ -76,6 +76,12 @@ pub fn parse_ws_message(raw: &str) -> Result<WsMessage, TwitchError> {
 // [PLT-39]
 pub fn event_from_notification(kind: &str, event: &Value) -> Option<PlatformEvent> {
     let s = |key: &str| event.get(key).and_then(Value::as_str).unwrap_or_default();
+    let flag = |key: &str| event.get(key).and_then(Value::as_bool).unwrap_or(false);
+    let number = |key: &str| event.get(key).and_then(Value::as_u64).unwrap_or(0);
+    let named = || {
+        (!flag("is_anonymous") && !s("user_name").is_empty())
+            .then(|| ExternalText::username(s("user_name")))
+    };
     let platform = Platform::Twitch;
     match kind {
         "channel.chat.message" => Some(PlatformEvent::Chat {
@@ -93,10 +99,26 @@ pub fn event_from_notification(kind: &str, event: &Value) -> Option<PlatformEven
             platform,
             user: ExternalText::username(s("user_name")),
         }),
-        "channel.subscribe" => Some(PlatformEvent::Subscribe {
+        "channel.subscribe" if !flag("is_gift") => Some(PlatformEvent::Subscribe {
             platform,
             user: ExternalText::username(s("user_name")),
             tier: tier_label(s("tier")).to_owned(),
+        }),
+        // [PLT-66]
+        "channel.subscription.message" => Some(PlatformEvent::Resub {
+            platform,
+            user: ExternalText::username(s("user_name")),
+            months: number("cumulative_months").max(1),
+        }),
+        "channel.subscription.gift" => Some(PlatformEvent::GiftSubs {
+            platform,
+            user: named(),
+            count: number("total").max(1),
+        }),
+        "channel.cheer" => Some(PlatformEvent::Cheer {
+            platform,
+            user: named(),
+            bits: number("bits"),
         }),
         "channel.raid" => Some(PlatformEvent::Raid {
             platform,
@@ -174,6 +196,47 @@ mod tests {
     }
 
     #[test]
+    fn cadeaux_bits_reabonnements() {
+        let gifted = event_from_notification(
+            "channel.subscribe",
+            &serde_json::json!({"user_name": "Lotus", "is_gift": true}),
+        );
+        assert!(gifted.is_none());
+        let gift = event_from_notification(
+            "channel.subscription.gift",
+            &serde_json::json!({"user_name": "Ordis", "total": 5, "is_anonymous": false}),
+        );
+        assert!(matches!(
+            gift,
+            Some(PlatformEvent::GiftSubs {
+                count: 5,
+                user: Some(_),
+                ..
+            })
+        ));
+        let anon = event_from_notification(
+            "channel.cheer",
+            &serde_json::json!({"user_name": null, "bits": 100, "is_anonymous": true}),
+        );
+        assert!(matches!(
+            anon,
+            Some(PlatformEvent::Cheer {
+                bits: 100,
+                user: None,
+                ..
+            })
+        ));
+        let resub = event_from_notification(
+            "channel.subscription.message",
+            &serde_json::json!({"user_name": "Teshin", "cumulative_months": 14}),
+        );
+        assert!(matches!(
+            resub,
+            Some(PlatformEvent::Resub { months: 14, .. })
+        ));
+    }
+
+    #[test]
     fn reconnexion_vers_un_domaine_etranger_refusee() {
         let raw = r#"{"metadata":{"message_type":"session_reconnect"},"payload":{"session":{"reconnect_url":"wss://evil.example/ws"}}}"#;
         assert!(matches!(
@@ -184,7 +247,7 @@ mod tests {
 
     #[test]
     fn evenement_inconnu_ignore() {
-        let raw = r#"{"metadata":{"message_type":"notification","subscription_type":"channel.cheer"},"payload":{"event":{}}}"#;
+        let raw = r#"{"metadata":{"message_type":"notification","subscription_type":"channel.ban"},"payload":{"event":{}}}"#;
         assert_eq!(
             parse_ws_message(raw).unwrap(),
             WsMessage::Notification(None)

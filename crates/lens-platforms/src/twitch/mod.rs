@@ -37,6 +37,7 @@ pub const SCOPES: &[&str] = &[
     "channel:read:subscriptions",
     "channel:manage:broadcast",
     "channel:read:stream_key",
+    "bits:read",
 ];
 
 pub const STREAM_KEY_SCOPE: &str = "channel:read:stream_key";

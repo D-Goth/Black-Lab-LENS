@@ -12,6 +12,7 @@ struct Shared {
     stop: AtomicBool,
     version: AtomicU64,
     snapshot: Mutex<InputSnapshot>,
+    problem: Mutex<Option<String>>,
 }
 
 // [INP-06]
@@ -36,8 +37,17 @@ impl InputListener {
             .spawn(move || {
                 let mut reader = platform::Reader::new();
                 let mut last = InputSnapshot::default();
+                let mut last_problem: Option<String> = None;
                 while !inner.stop.load(Ordering::Relaxed) {
                     let now = reader.poll();
+                    let problem = reader.problem();
+                    if problem != last_problem {
+                        if let Ok(mut p) = inner.problem.lock() {
+                            p.clone_from(&problem);
+                        }
+                        inner.version.fetch_add(1, Ordering::Relaxed);
+                        last_problem = problem;
+                    }
                     if now != last {
                         if let Ok(mut s) = inner.snapshot.lock() {
                             *s = now;
@@ -53,6 +63,11 @@ impl InputListener {
             shared,
             worker: Some(worker),
         })
+    }
+
+    // [INP-17]
+    pub fn problem(&self) -> Option<String> {
+        self.shared.problem.lock().ok().and_then(|p| p.clone())
     }
 
     pub fn snapshot(&self) -> (u64, InputSnapshot) {
@@ -214,6 +229,10 @@ mod platform {
             s.pad = self.pads.as_mut().and_then(read_pad);
             s
         }
+
+        pub fn problem(&self) -> Option<String> {
+            None
+        }
     }
 
     // [INP-08]
@@ -250,7 +269,11 @@ mod platform {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+#[path = "evdev.rs"]
+mod platform;
+
+#[cfg(not(any(windows, target_os = "linux")))]
 mod platform {
     use crate::state::InputSnapshot;
 
@@ -265,6 +288,10 @@ mod platform {
 
         pub fn poll(&mut self) -> InputSnapshot {
             InputSnapshot::default()
+        }
+
+        pub fn problem(&self) -> Option<String> {
+            None
         }
     }
 }

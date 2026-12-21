@@ -2279,6 +2279,10 @@ Même autorisation ; titre, catégorie et langue sont vérifiés avant par `[APP
 **Fichier** : `crates/lens-platforms/src/twitch/account.rs`
 Même autorisation que la mise à jour : la recherche ne sert qu'à la remplir.
 
+### [PLT-66] Réabonnements, abonnements offerts, bits
+**Fichier** : `crates/lens-platforms/src/twitch/eventsub.rs`
+Trois évènements de plus pour la Gamebar et le chat : réabonnement (avec le nombre de mois), abonnements offerts (avec le total ; les abonnements reçus en cadeau ne sont plus annoncés un par un) et bits. Un don anonyme s'affiche « Anonyme ». Les bits demandent l'autorisation `bits:read` : un compte connecté avant doit être reconnecté pour les voir, le reste marche sans.
+
 ---
 
 ## lens-aura (`AUR`)
@@ -3739,6 +3743,18 @@ Les panneaux de réglage du site, dans les propriétés de la source : listes, c
 ### [APP-285] Style des propriétés
 **Fichier** : `crates/lens-app/ui/style.css`
 Cases à cocher sur deux colonnes, curseurs qui prennent la largeur disponible.
+
+### [APP-286] `parse_rfc3339`
+**Fichier** : `crates/lens-app/src/overlay.rs`
+Lit l'heure de début du live donnée par Twitch (`2026-12-21T20:15:00Z`) en secondes depuis 1970, sans dépendance (calcul de jours de l'algorithme « days from civil »). La durée de la Gamebar vient de LENS quand il diffuse, sinon de Twitch : la durée reste juste après un redémarrage de LENS en plein live, ou si le stream part d'un autre logiciel.
+
+### [APP-287] Input Display indisponible
+**Fichier** : `crates/lens-app/src/program.rs`
+L'Input Display affiche la raison quand il ne peut pas lire les touches : système non pris en charge, accès refusé, aucun périphérique (`[INP-17]`).
+
+### [APP-288] Autorisation de capture retenue (Wayland)
+**Fichier** : `crates/lens-app/src/portal.rs`
+Le portail de capture donne un jeton à usage unique, un pour l'écran et un pour la fenêtre, gardé en mémoire tant que LENS tourne. À la réouverture d'une source, LENS le présente et le bureau peut ne pas redemander. Un refus efface le jeton.
 
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`

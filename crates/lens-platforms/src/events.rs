@@ -27,6 +27,21 @@ pub enum PlatformEvent {
         from: ExternalText,
         viewers: u64,
     },
+    Resub {
+        platform: Platform,
+        user: ExternalText,
+        months: u64,
+    },
+    GiftSubs {
+        platform: Platform,
+        user: Option<ExternalText>,
+        count: u64,
+    },
+    Cheer {
+        platform: Platform,
+        user: Option<ExternalText>,
+        bits: u64,
+    },
     Live {
         platform: Platform,
         live: bool,
