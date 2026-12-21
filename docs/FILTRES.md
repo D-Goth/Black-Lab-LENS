@@ -2,7 +2,7 @@
 
 Ces filtres seront calculés par le compositeur (lens-render, shaders WGSL sur la carte graphique). Les réglages sont déjà prévus ici pour qu'ils soient enregistrés dès que l'effet existe.
 
-Plusieurs s'inspirent de filtres OBS en Lua publiés par **蓬莱軒 (Horaiken, x.com/HoraiChan)** et utilisés par Loïc. Le code de LENS sera **réécrit** : aucun shader n'est copié. Si un effet reprend une idée précise de l'auteur, il sera crédité dans « À propos ». Avant toute publication, vérifier les conditions d'utilisation de ses scripts.
+Plusieurs s'inspirent de filtres OBS en Lua publiés par **蓬莱軒 (Horaiken, x.com/HoraiChan)** et utilisés sous OBS. Le code de LENS sera **réécrit** : aucun shader n'est copié. Si un effet reprend une idée précise de l'auteur, il sera crédité dans « À propos ». Avant toute publication, vérifier les conditions d'utilisation de ses scripts.
 
 ## Déjà enregistrés (réglages disponibles, rendu à venir)
 
@@ -47,7 +47,7 @@ Réglages : taille, position, teinte de l'heure (14 pierres), luminosité de l'h
 Note : c'est plutôt une source (horloge) qu'un filtre ; elle rejoindra la Gamebar.
 
 ### Verre dépoli
-Flou de fond façon glassmorphisme pour une zone de la scène. Réglages à définir avec Loïc.
+Flou de fond façon glassmorphisme pour une zone de la scène. Réglages à définir.
 
 ### ASMR PAD
-À voir avec Loïc (contenu du dossier non transmis).
+À définir (contenu du dossier non transmis).

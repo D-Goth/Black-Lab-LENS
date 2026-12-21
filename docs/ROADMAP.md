@@ -132,7 +132,7 @@ Une nouvelle idée en cours de route ? Elle va dans une *issue* rattachée au bo
 - [x] Vidéos en YUV converties sur la carte graphique
 - [x] Netteté, ordre des filtres de couleur choisi par l'utilisateur
 - [x] Filtres de scène
-- [ ] Reprendre le filtre « Découpe en bandes » pour qu'il rende comme l'effet de référence montré par Loïc (Fractured Frame)
+- [ ] Reprendre le filtre « Découpe en bandes » pour qu'il rende comme l'effet de référence (Fractured Frame)
 - [x] Projecteurs (programme, aperçu studio) en fenêtre ou plein écran, multiview
 - [x] Groupes de sources (sélection multiple, repli, masquage et verrou du groupe, déplacement et redimensionnement en bloc)
 - [x] Capture d'écran d'une scène ou du programme (PNG dans le dossier d'enregistrement)
