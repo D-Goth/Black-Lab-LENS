@@ -638,6 +638,33 @@ Corrélation de phase de −1 à +1 : +1 mono, autour de 0 stéréo très large,
 **Fichier** : `crates/lens-audio/src/engine.rs`
 Dernière crête d'un bus (bloc de 10 ms), lue sans verrou et sans remettre à zéro les vumètres. Sert au glow de la Gamebar.
 
+### [AUD-63] `pipewire::available`
+**Fichier** : `crates/lens-audio/src/pipewire.rs`
+Vérifie une fois que `pw-record`, `pw-link` et `pw-dump` répondent. Si la capture PipeWire meurt dans les deux secondes qui suivent son lancement, elle est marquée en panne jusqu'au redémarrage de LENS et la capture repasse par `parec`.
+
+### [AUD-64] `pipewire::record_args`
+**Fichier** : `crates/lens-audio/src/pipewire.rs`
+Arguments de `pw-record` pour « Son du PC » : nœud `lens_son_du_pc`, sans branchement automatique (`--target 0`, `node.autoconnect = false`), 48 kHz stéréo en flottants, sortie sur stdout. Rien n'est changé dans la configuration audio du système.
+```rust
+"--target", "0", "--rate", "48000", "--channels", "2", "--format", "f32", "--latency", "20ms", "-P", &props, "-",
+```
+
+### [AUD-65] `pipewire::plan_links`
+**Fichier** : `crates/lens-audio/src/pipewire.rs`
+Lit la sortie JSON de `pw-dump` et liste les branchements à créer : chaque port de sortie d'un flux `Stream/Output/Audio` vers l'entrée gauche/droite du nœud de LENS, sauf les flux du processus LENS lui-même (repérés par `application.process.id`) et les branchements déjà présents. Une sortie mono va vers les deux côtés.
+
+### [AUD-66] `pipewire::skip_wav_header`
+**Fichier** : `crates/lens-audio/src/pipewire.rs`
+Selon la version de PipeWire, `pw-record` vers stdout écrit un en-tête WAV ou des échantillons bruts. Renvoie où commencent les échantillons (après le bloc `data`), 0 sans en-tête, ou rien tant que l'en-tête n'est pas complet.
+
+### [AUD-67] `PwDesktop`
+**Fichier** : `crates/lens-audio/src/pipewire.rs`
+Lecteur « Son du PC » par PipeWire. Un fil lit `pw-record`, la lecture attend au plus 100 ms ; chaque seconde, les nouvelles applications sont branchées (`pw-dump` puis `pw-link`). Si LENS s'arrête, même brutalement, `pw-record` se termine, son nœud disparaît et ses branchements avec lui.
+
+### [AUD-68] `desktop_excludes_self`
+**Fichier** : `crates/lens-audio/src/system.rs`
+Indique si « Son du PC » exclut le son de LENS : toujours sous Windows, sous Linux quand la capture PipeWire est disponible.
+
 ### [COR-18] `OutputConfig`
 **Fichier** : `crates/lens-core/src/config.rs`
 Réglages de diffusion non secrets : service, serveur, sources, résolution, images/s, encodeur, débits, dossier d'enregistrement, chemin de FFmpeg. Par défaut : Twitch, 1920×1080, 60 i/s, 6 000 kb/s, encodeur automatique, AAC 160 kb/s.
@@ -3755,6 +3782,14 @@ L'Input Display affiche la raison quand il ne peut pas lire les touches : systè
 ### [APP-288] Autorisation de capture retenue (Wayland)
 **Fichier** : `crates/lens-app/src/portal.rs`
 Le portail de capture donne un jeton à usage unique, un pour l'écran et un pour la fenêtre, gardé en mémoire tant que LENS tourne. À la réouverture d'une source, LENS le présente et le bureau peut ne pas redemander. Un refus efface le jeton.
+
+### [APP-289] Risque d'écho
+**Fichier** : `crates/lens-app/src/audio.rs`
+Vrai pour la tranche « Son du PC » quand une tranche part en écoute A1, que l'écoute sort sur la sortie par défaut et que la capture n'exclut pas LENS : ce qu'on écoute repartirait dans le direct.
+
+### [APP-290] Avertissement d'écho
+**Fichier** : `crates/lens-app/ui/app.js`
+Affiche « Risque d'écho » sous la tranche concernée, avec les deux solutions en infobulle : une autre sortie pour l'écoute, ou les outils PipeWire.
 
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`

@@ -107,7 +107,22 @@ pub fn blast_exe(running: &[RunningApp]) -> String {
         .map_or_else(|| BLAST_EXE.to_owned(), |a| a.exe.clone())
 }
 
-trait PcmReader {
+// [AUD-68]
+pub fn desktop_excludes_self() -> bool {
+    if cfg!(windows) {
+        return true;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        crate::pipewire::available()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
+pub(crate) trait PcmReader {
     fn read(&mut self, out: &mut [f32]) -> Result<usize, String>;
 }
 
@@ -448,6 +463,12 @@ mod platform {
     }
 
     pub fn open(source: &SystemSource) -> Result<Box<dyn PcmReader>, String> {
+        if *source == SystemSource::Desktop
+            && crate::pipewire::available()
+            && let Ok(reader) = crate::pipewire::PwDesktop::open()
+        {
+            return Ok(Box::new(reader));
+        }
         let (device, route) = match source {
             SystemSource::Desktop => ("@DEFAULT_MONITOR@".to_owned(), None),
             SystemSource::App(exe) => {

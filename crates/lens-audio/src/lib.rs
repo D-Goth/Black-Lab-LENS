@@ -4,6 +4,8 @@ mod dsp;
 mod engine;
 mod meter;
 mod mixer;
+#[cfg(target_os = "linux")]
+mod pipewire;
 mod resample;
 mod ring;
 mod system;
@@ -21,7 +23,8 @@ pub use mixer::{Bus, BusSet, ChannelRole, ChannelStrip, mix_block, mix_where};
 pub use resample::{ENGINE_CHANNELS, ENGINE_RATE, Resampler};
 pub use ring::SampleRing;
 pub use system::{
-    BLAST_EXE, RunningApp, SystemSource, blast_exe, exe_name, running_apps, same_exe,
+    BLAST_EXE, RunningApp, SystemSource, blast_exe, desktop_excludes_self, exe_name, running_apps,
+    same_exe,
 };
 
 // [AUD-01]

@@ -112,7 +112,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] Input Display : clavier, souris et manettes par evdev (`/dev/input`, groupe `input` : `sudo usermod -aG input $USER`) — à tester sur Kubuntu
 - [x] Capture Wayland : autorisation retenue le temps de la session
 - [ ] Capture Wayland : confirmer l'image sur Kubuntu, nom de LENS dans la fenêtre de partage
-- [ ] Son du PC sous Linux : éviter que l'écoute A1 soit recaptée
+- [x] Son du PC sous Linux : éviter que l'écoute A1 soit recaptée
 - [ ] Tests complets sur Kubuntu (stream, enregistrement, entrées système)
 
 ## Règle anti-éparpillement
