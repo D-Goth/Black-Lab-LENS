@@ -821,6 +821,16 @@ function roleButton(s) {
   });
 }
 
+// [APP-290]
+function echoWarning(s) {
+  if (!s.echo_risk) return [];
+  return [el("span", {
+    class: "kind warn",
+    text: "Risque d'écho",
+    title: "L'écoute A1 sort sur la sortie par défaut, que « Son du PC » capte aussi : ce que vous écoutez repartirait dans le direct. Choisissez une autre sortie pour l'écoute (casque, carte son), ou installez les outils PipeWire (pw-record, pw-link, pw-dump) pour que LENS s'exclue de la capture.",
+  })];
+}
+
 // [APP-62]
 function renderMixer(v) {
   if (!v) return;
@@ -864,6 +874,7 @@ function renderMixer(v) {
     return el("div", { class: s.running ? "strip" : "strip off", "data-id": s.id }, [
       el("strong", { text: s.name, title: s.name }),
       roleButton(s),
+      ...echoWarning(s),
       el("div", { class: "strip-mid" }, [el("div", { class: "meter" }, [fill]), fader]),
       db,
       el("div", { class: "buses" }, buses),

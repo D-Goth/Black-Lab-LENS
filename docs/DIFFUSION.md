@@ -114,7 +114,7 @@ Dans le mélangeur, **Ajouter une entrée** propose :
 Exemple : 1) Son du PC, que vous coupez quand vous utilisez les autres ; 2) le jeu ; 3) Spotify, foobar2000 ou BLAST. Chaque tranche a son volume et son bouton Muet. Ces entrées ne vont jamais dans le casque via LENS (vous les entendez déjà).
 
 - **Windows** : Windows 10 version 2004 ou plus récent.
-- **Linux (Kubuntu)** : il faut `parec` et `pactl` (`sudo apt install pulseaudio-utils`). Pour une appli, LENS crée une sortie virtuelle « LENS-<nom> » le temps de la capture ; elle disparaît à la fermeture de l'entrée. Ce que vous écoutez via A1 est aussi entendu par « Son du PC » sous Linux : pour l'écoute, préférez un casque sur une autre sortie.
+- **Linux (Kubuntu)** : il faut `parec` et `pactl` (`sudo apt install pulseaudio-utils`). Pour une appli, LENS crée une sortie virtuelle « LENS-<nom> » le temps de la capture ; elle disparaît à la fermeture de l'entrée. Pour « Son du PC (tout) », LENS passe par PipeWire quand `pw-record`, `pw-link` et `pw-dump` sont présents (paquet `pipewire-bin`, installé d'office sur Kubuntu) : il branche chaque application sauf lui-même, sans toucher à vos réglages audio, et votre écoute A1 ne revient pas dans le stream. Sans ces outils, il capte toute la sortie par défaut avec `parec` : la tranche affiche alors « Risque d'écho » si l'écoute A1 sort au même endroit. Choisissez dans ce cas une autre sortie pour l'écoute.
 
 ### Enregistrement en pistes séparées
 

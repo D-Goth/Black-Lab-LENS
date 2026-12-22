@@ -9,6 +9,8 @@
 ### Linux
 - Input Display sous Linux : clavier, souris et manettes, lus dans `/dev/input` (groupe `input` requis).
 - Capture Wayland : l'autorisation de partage d'écran est retenue tant que LENS tourne.
+- « Son du PC » par PipeWire : LENS s'exclut de la capture, l'écoute A1 ne revient plus dans le stream. Repli automatique sur `parec`.
+- Avertissement « Risque d'écho » quand l'écoute A1 et « Son du PC » partagent la sortie par défaut.
 
 ## 0.7.0 — 21 décembre 2026
 

@@ -179,6 +179,7 @@ pub struct StripView {
     pub role: &'static str,
     pub buses: Vec<BusView>,
     pub running: bool,
+    pub echo_risk: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -186,6 +187,15 @@ pub struct BusView {
     pub bus: &'static str,
     pub on: bool,
     pub locked: bool,
+}
+
+// [APP-289]
+fn echo_risk(id: &str, monitored: bool, monitor: &MonitorConfig) -> bool {
+    SystemSource::parse(id) == Some(SystemSource::Desktop)
+        && monitored
+        && monitor.enabled
+        && monitor.device.is_empty()
+        && !lens_audio::desktop_excludes_self()
 }
 
 // [APP-52]
@@ -446,6 +456,13 @@ pub(crate) fn view(app: &AppHandle) -> Result<AudioView, String> {
         .lock()
         .map_err(|_| "audio indisponible".to_owned())?;
     let active = wanted(&state);
+    let wanted_monitor = state.monitor_config();
+    let monitored = state.audio_inputs().iter().any(|id| {
+        let strip = state.audio_strip(id);
+        Bus::ALL
+            .iter()
+            .any(|b| b.is_monitor() && strip.buses().contains(*b))
+    });
 
     let strips = state
         .audio_inputs()
@@ -480,6 +497,7 @@ pub(crate) fn view(app: &AppHandle) -> Result<AudioView, String> {
                     })
                     .collect(),
                 running: capture.is_some(),
+                echo_risk: echo_risk(&id, monitored, &wanted_monitor),
                 id,
             }
         })
@@ -490,7 +508,6 @@ pub(crate) fn view(app: &AppHandle) -> Result<AudioView, String> {
     } else {
         (Vec::new(), Vec::new())
     };
-    let wanted_monitor = state.monitor_config();
 
     Ok(AudioView {
         active,
