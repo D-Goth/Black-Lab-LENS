@@ -109,16 +109,13 @@ pub fn blast_exe(running: &[RunningApp]) -> String {
 
 // [AUD-68]
 pub fn desktop_excludes_self() -> bool {
-    if cfg!(windows) {
-        return true;
-    }
     #[cfg(target_os = "linux")]
     {
         crate::pipewire::available()
     }
     #[cfg(not(target_os = "linux"))]
     {
-        false
+        cfg!(windows)
     }
 }
 
