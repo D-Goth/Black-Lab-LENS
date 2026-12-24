@@ -46,7 +46,7 @@ jobs:
           KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
           if [ -z "$KEY" ]; then
-            echo "Ajoute TAURI_SIGNING_PRIVATE_KEY et TAURI_SIGNING_PRIVATE_KEY_PASSWORD dans les secrets du dépôt (voir docs/PUBLICATION.md)."
+            echo "Ajoute TAURI_SIGNING_PRIVATE_KEY et TAURI_SIGNING_PRIVATE_KEY_PASSWORD dans les secrets du dépôt."
             exit 1
           fi
       - name: Notes de version (CHANGELOG.md)
