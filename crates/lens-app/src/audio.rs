@@ -205,6 +205,7 @@ pub struct LevelView {
     pub peak_db: f32,
     pub rms_db: f32,
     pub lufs: Option<f64>,
+    pub detail: Option<String>,
 }
 
 type RawLevel = (String, f32, f32, Option<f64>);
@@ -257,7 +258,13 @@ pub fn sync(app: &AppHandle) {
             continue;
         }
         let started = match SystemSource::parse(&id) {
-            Some(source) => InputCapture::system(&source),
+            Some(source) => {
+                if matches!(source, SystemSource::Aura { .. }) {
+                    let password = lens_aura::Vault::get().ok().flatten();
+                    lens_audio::set_aura_password(password.as_deref());
+                }
+                InputCapture::system(&source)
+            }
             None => InputCapture::start((id != DEFAULT_INPUT).then_some(id.as_str())),
         };
         match started {
@@ -402,6 +409,7 @@ pub fn spawn_meter(app: AppHandle) {
                                         peak_db: r.peak_db.max(SILENCE_DB),
                                         rms_db: r.rms_db.max(SILENCE_DB),
                                         lufs: None,
+                                        detail: None,
                                     })
                                     .collect()
                             })
@@ -434,6 +442,11 @@ pub fn spawn_meter(app: AppHandle) {
                                 peak_db: post(peak),
                                 rms_db: post(rms),
                                 lufs,
+                                detail: matches!(
+                                    SystemSource::parse(&id),
+                                    Some(SystemSource::Aura { .. })
+                                )
+                                .then(lens_audio::aura_now_playing),
                                 id,
                             }
                         })
@@ -683,13 +696,23 @@ pub fn audio_add_system(
 
 // [APP-273]
 #[tauri::command]
-pub async fn audio_add_blast(app: AppHandle) -> Result<AudioView, String> {
-    let exe =
-        tauri::async_runtime::spawn_blocking(|| lens_audio::blast_exe(&lens_audio::running_apps()))
-            .await
-            .map_err(|e| e.to_string())?;
-    let state = app.state::<AppShared>();
-    audio_add_system(app.clone(), state, Some(exe))
+pub fn audio_add_blast(
+    app: AppHandle,
+    state: State<'_, AppShared>,
+    host: Option<String>,
+    port: Option<u16>,
+) -> Result<AudioView, String> {
+    let port = port.unwrap_or(lens_audio::AURA_AUDIO_PORT);
+    let id =
+        SystemSource::aura_id(host.as_deref(), port).ok_or("adresse du poste BLAST invalide")?;
+    state
+        .lock()
+        .map_err(|_| "état interne indisponible".to_owned())?
+        .add_audio_input(&id)?;
+    sync(&app);
+    let audio = view(&app)?;
+    crate::aura::audio_changed(&app, &audio);
+    Ok(audio)
 }
 
 // [APP-179]

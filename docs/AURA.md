@@ -45,3 +45,12 @@ Rien d'obligatoire : la connexion OBS de BLAST fonctionne telle quelle. Amélior
 - Reconnaître LENS : `GetVersion` renvoie `"obsVersion": "LENS"` et `"platformDescription": "Black-Lab LENS x.y.z"`, pour afficher « LENS » au lieu de « OBS ».
 - Le texte « Now Playing » vise une source **Texte** de LENS par son nom (`SetInputSettings` avec `inputSettings.text`).
 - Les erreurs (`requestStatus.comment`) sont en français.
+
+## Son de BLAST dans LENS (canal audio Aura)
+
+En plus du pilotage, BLAST peut envoyer son son antenne directement à LENS, sans pilote ni câble virtuel :
+
+1. Dans BLAST : **Réglages → Aura → Son vers LENS**, cochez **Envoyer le son antenne à LENS**, choisissez **Ce PC** ou **Réseau local**, puis redémarrez BLAST.
+2. Dans LENS : mélangeur → **Ajouter une entrée** → **BLAST (Aura) sur ce PC**, ou **BLAST sur un autre PC (Aura)…** avec l'adresse du poste BLAST.
+
+La tranche reçoit le son antenne traité (micro compris, sans la pré-écoute) et affiche le titre en cours. En réseau local, LENS se connecte avec son mot de passe Aura, qui doit être celui enregistré dans BLAST, et le port 4460 doit être ouvert sur le poste BLAST. Si BLAST n'est pas lancé, LENS réessaie chaque seconde.

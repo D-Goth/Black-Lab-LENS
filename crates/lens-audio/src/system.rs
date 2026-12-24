@@ -11,6 +11,8 @@ use crate::ring::SampleRing;
 
 const DESKTOP_ID: &str = "systeme:bureau";
 const APP_PREFIX: &str = "systeme:app:";
+const AURA_ID: &str = "systeme:aura";
+const AURA_PREFIX: &str = "systeme:aura:";
 const MAX_EXE_CHARS: usize = 128;
 const RETRY: Duration = Duration::from_millis(1000);
 const CHUNK: usize = 960;
@@ -20,6 +22,7 @@ const CHUNK: usize = 960;
 pub enum SystemSource {
     Desktop,
     App(String),
+    Aura { host: String, port: u16 },
 }
 
 impl SystemSource {
@@ -27,12 +30,42 @@ impl SystemSource {
         if id == DESKTOP_ID {
             return Some(Self::Desktop);
         }
+        if id == AURA_ID {
+            return Some(Self::aura_local());
+        }
+        if let Some(rest) = id.strip_prefix(AURA_PREFIX) {
+            let (host, port) = rest.rsplit_once(':')?;
+            let port: u16 = port.parse().ok().filter(|p| *p > 0)?;
+            return crate::aura::valid_host(host).then(|| Self::Aura {
+                host: host.to_owned(),
+                port,
+            });
+        }
         let exe = id.strip_prefix(APP_PREFIX)?;
         (exe_name(exe).as_deref() == Some(exe)).then(|| Self::App(exe.to_owned()))
     }
 
     pub fn desktop_id() -> &'static str {
         DESKTOP_ID
+    }
+
+    // [AUD-77]
+    pub fn aura_local() -> Self {
+        Self::Aura {
+            host: "127.0.0.1".to_owned(),
+            port: crate::aura::AURA_AUDIO_PORT,
+        }
+    }
+
+    pub fn aura_id(host: Option<&str>, port: u16) -> Option<String> {
+        match host.map(str::trim).filter(|h| !h.is_empty()) {
+            None if port == crate::aura::AURA_AUDIO_PORT => Some(AURA_ID.to_owned()),
+            None => Some(format!("{AURA_PREFIX}127.0.0.1:{port}")),
+            Some(h) if crate::aura::valid_host(h) && port > 0 => {
+                Some(format!("{AURA_PREFIX}{h}:{port}"))
+            }
+            Some(_) => None,
+        }
     }
 
     pub fn app_id(raw: &str) -> Option<String> {
@@ -43,6 +76,8 @@ impl SystemSource {
         match self {
             Self::Desktop => "Son du PC".to_owned(),
             Self::App(exe) => format!("Appli : {}", display_name(exe)),
+            Self::Aura { host, .. } if host == "127.0.0.1" => "BLAST (Aura)".to_owned(),
+            Self::Aura { host, .. } => format!("BLAST (Aura) — {host}"),
         }
     }
 }
@@ -126,7 +161,9 @@ pub(crate) trait PcmReader {
 impl InputCapture {
     // [AUD-47]
     pub fn system(source: &SystemSource) -> Result<Self, AudioError> {
-        platform::check(source)?;
+        if !matches!(source, SystemSource::Aura { .. }) {
+            platform::check(source)?;
+        }
         let levels = Arc::new(SharedLevels::default());
         let loudness = Arc::new(Loudness::new(ENGINE_CHANNELS as u32, ENGINE_RATE));
         let ring = Arc::new(SampleRing::new(INPUT_RING_SAMPLES));
@@ -157,6 +194,16 @@ impl InputCapture {
     }
 }
 
+// [AUD-78]
+fn open_reader(source: &SystemSource) -> Result<Box<dyn PcmReader>, String> {
+    match source {
+        SystemSource::Aura { host, port } => {
+            crate::aura::AuraReader::connect(host, *port).map(|r| Box::new(r) as Box<dyn PcmReader>)
+        }
+        _ => platform::open(source),
+    }
+}
+
 fn stopped(stop: &mpsc::Receiver<()>) -> bool {
     !matches!(stop.try_recv(), Err(TryRecvError::Empty))
 }
@@ -171,7 +218,7 @@ fn pump(
     platform::init_thread();
     let mut buffer = vec![0.0f32; CHUNK];
     while !stopped(stop) {
-        let Ok(mut reader) = platform::open(source) else {
+        let Ok(mut reader) = open_reader(source) else {
             thread::sleep(RETRY);
             continue;
         };
@@ -472,6 +519,7 @@ mod platform {
                 let route = AppRoute::open(exe)?;
                 (format!("{}.monitor", route.sink), Some(route))
             }
+            SystemSource::Aura { .. } => return Err("source Aura".to_owned()),
         };
         let mut child = Command::new("parec")
             .args(parec_args(&device))
@@ -580,6 +628,7 @@ mod platform {
                 true,
                 true,
             ),
+            SystemSource::Aura { .. } => return Err("source Aura".to_owned()),
         };
         let format = WaveFormat::new(32, 32, SampleType::Float, 48_000, 2, None);
         let mut client = AudioClient::new_application_loopback_client(pid, include)
@@ -704,6 +753,27 @@ mod tests {
         assert!(same_exe("spotify", "Spotify.exe"));
         assert!(!same_exe("foobar2000.exe", "spotify"));
         assert_eq!(SystemSource::parse("systeme:app:"), None);
+        assert_eq!(
+            SystemSource::parse("systeme:aura"),
+            Some(SystemSource::aura_local())
+        );
+        assert_eq!(
+            SystemSource::parse("systeme:aura:studio.local:4461"),
+            Some(SystemSource::Aura {
+                host: "studio.local".into(),
+                port: 4461
+            })
+        );
+        assert_eq!(SystemSource::parse("systeme:aura:a b:4460"), None);
+        assert_eq!(SystemSource::parse("systeme:aura:h:0"), None);
+        assert_eq!(
+            SystemSource::aura_id(None, 4460).as_deref(),
+            Some("systeme:aura")
+        );
+        assert_eq!(
+            SystemSource::aura_id(Some("192.168.1.9"), 4460).as_deref(),
+            Some("systeme:aura:192.168.1.9:4460")
+        );
         assert_eq!(SystemSource::parse("systeme:app:a/b"), None);
         assert_eq!(
             SystemSource::app_id("/usr/bin/foobar2000").unwrap(),
