@@ -93,7 +93,7 @@ Chaque version correspond à un **jalon GitHub** (onglet *Issues › Milestones*
 - [x] Pause d'enregistrement (bouton, raccourci, Aura ; le stream continue)
 
 ## Installation et mises à jour
-- [x] Installateur Windows (raccourcis menu Démarrer et bureau), AppImage et .deb, construits et signés par GitHub Actions au push d'un tag (`docs/PUBLICATION.md`)
+- [x] Installateur Windows (raccourcis menu Démarrer et bureau), AppImage et .deb, construits et signés par GitHub Actions au push d'un tag
 - [x] Vérification de nouvelle version au démarrage, bandeau, notes de version, installation signée en un clic (refusée en direct)
 - [x] Ajouter les secrets de signature au dépôt, rendre les versions publiques, publier la première version (0.7.0)
 

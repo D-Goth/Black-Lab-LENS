@@ -89,8 +89,6 @@ cargo test --workspace           # tests
 
 Le code ne contient pas de commentaires explicatifs. Chaque bloc important porte un code `[XXX-NN]` (par exemple `[INP-04]`), et [`docs/REFERENCES.md`](docs/REFERENCES.md) donne pour chaque code sa définition et un extrait. Préfixes : `COR` lens-core, `RND` lens-render, `AUD` lens-audio, `OUT` lens-output, `PLT` lens-platforms, `INP` lens-input, `MDL` lens-modules, `AUR` lens-aura, `APP` lens-app. Les numéros se suivent et ne sont jamais réutilisés.
 
-La publication d'une version est décrite dans [`docs/PUBLICATION.md`](docs/PUBLICATION.md).
-
 ## Signaler un problème
 
 Ouvrez une [issue](https://github.com/D-Goth/Black-Lab-LENS/issues) en précisant votre système, votre carte graphique et la version de LENS. Pour un souci de diffusion, joignez le journal de diffusion (bouton **Journaux de diffusion** dans Paramètres › Diffusion) : il ne contient aucune clé ni aucun mot de passe.
