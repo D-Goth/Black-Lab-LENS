@@ -193,6 +193,7 @@ p { margin: 0; }
 .strip { flex: 0 0 96px; display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.07); min-height: 0; }
 .strip strong { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .strip .kind { font-size: 10px; white-space: nowrap; }
+.strip .strip-detail { font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .strip .kind.real { color: var(--ok); }
 .strip .kind.virtual { color: #c3a6ff; }
 .strip { flex-basis: 132px; min-width: 0; }

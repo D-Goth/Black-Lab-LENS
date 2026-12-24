@@ -222,7 +222,9 @@ impl AppState {
             .unwrap_or_default();
         let role = match lens_audio::SystemSource::parse(id) {
             Some(lens_audio::SystemSource::Desktop) => ChannelRole::Desktop,
-            Some(lens_audio::SystemSource::App(_)) => ChannelRole::Application,
+            Some(lens_audio::SystemSource::App(_) | lens_audio::SystemSource::Aura { .. }) => {
+                ChannelRole::Application
+            }
             None => ChannelRole::input_role(&saved.role).unwrap_or(ChannelRole::Microphone),
         };
         ChannelStrip::new(id, role).restore(saved.fader, saved.muted, saved.buses)

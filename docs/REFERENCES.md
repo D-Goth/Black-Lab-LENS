@@ -766,6 +766,54 @@ Vérifie puis applique. Points notables : un nom est unique sans tenir compte de
 
 ---
 
+### [AUD-69] Protocole audio Aura
+**Fichier** : `crates/lens-audio/src/aura.rs`
+Port 4460 et constantes du canal audio Aura de BLAST : signatures `BLAU` (BLAST) et `BLAC` (LENS), version 1, format 16 bits, types de trames (1 audio, 2 titre), trame de 4 Mo au plus, titre de 200 caractères au plus, 3 s de délai.
+```rust
+pub const AURA_AUDIO_PORT: u16 = 4460;
+```
+
+### [AUD-70] Mot de passe et titre partagés
+**Fichier** : `crates/lens-audio/src/aura.rs`
+Le mot de passe Aura (posé par l'application) et le dernier titre reçu de BLAST, partagés entre le fil de réception et l'affichage.
+
+### [AUD-71] `set_aura_password`
+**Fichier** : `crates/lens-audio/src/aura.rs`
+Donne au canal audio le mot de passe Aura de LENS, lu dans le trousseau juste avant d'ouvrir une source Aura.
+
+### [AUD-72] `aura_now_playing`
+**Fichier** : `crates/lens-audio/src/aura.rs`
+Titre en cours envoyé par BLAST, sans caractères de contrôle, vide quand la source est coupée.
+
+### [AUD-73] `valid_host`
+**Fichier** : `crates/lens-audio/src/aura.rs`
+Adresse de poste acceptée : lettres, chiffres, points, tirets et deux-points (IPv6), 253 caractères au plus.
+
+### [AUD-74] `AuraReader`
+**Fichier** : `crates/lens-audio/src/aura.rs`
+Connexion au BLAST, format (flottant 32 bits sur ce PC, entier 16 bits en réseau), rééchantillonneur vers le moteur (`[AUD-30]`) et son en attente.
+
+### [AUD-75] Connexion à BLAST
+**Fichier** : `crates/lens-audio/src/aura.rs`
+Lit l'accueil de BLAST (signature, format, canaux, fréquence, défi), répond avec SHA-256(défi ‖ mot de passe) : le mot de passe ne circule jamais. Une réponse non nulle de BLAST signifie un mot de passe refusé.
+```rust
+let mut h = Sha256::new();
+h.update(&hello[12..28]);
+h.update(password.as_bytes());
+```
+
+### [AUD-76] Lecture du son Aura
+**Fichier** : `crates/lens-audio/src/aura.rs`
+Lit les trames jusqu'à avoir du son : les trames audio sont converties et rééchantillonnées, les trames titre mettent à jour `[AUD-72]`. Une erreur de lecture rend la main au fil de capture, qui se reconnecte (`[AUD-47]`).
+
+### [AUD-77] Source « BLAST (Aura) »
+**Fichier** : `crates/lens-audio/src/system.rs`
+Variante `SystemSource::Aura` : `systeme:aura` pour BLAST sur ce PC (127.0.0.1:4460), `systeme:aura:adresse:port` pour un autre poste. L'adresse est vérifiée par `[AUD-73]`.
+
+### [AUD-78] Ouverture d'une source système
+**Fichier** : `crates/lens-audio/src/system.rs`
+Une source Aura s'ouvre par `[AUD-75]` sur tous les systèmes ; les autres passent par la capture propre au système.
+
 ## lens-render (`RND`)
 
 Le compositeur : il assemble les sources de la scène active en une seule image, sur la carte graphique (wgpu : Vulkan sous Linux, DirectX 12 sous Windows). Les effets sont écrits en WGSL dans `compose.wgsl`, de zéro.
@@ -3721,11 +3769,11 @@ Le moteur active `set_pipelined`. Quand l'image NV12 n'est pas encore prête (to
 
 ### [APP-273] `audio_add_blast`
 **Fichier** : `crates/lens-app/src/audio.rs`
-Ajoute une tranche « Appli : BLAST Broadcaster » qui capte le son de BLAST (son antenne) sur le même PC, avec le nom trouvé par `[AUD-55]`.
+Ajoute une tranche « BLAST (Aura) » qui reçoit le son antenne de BLAST par le canal audio Aura (`[AUD-74]`) : sur ce PC sans adresse, ou sur un autre poste avec son adresse et son port. La capture de l'application BLAST reste possible par « Une application… ».
 
-### [APP-274] Choix « BLAST Broadcaster (antenne) »
+### [APP-274] Choix « BLAST (Aura) »
 **Fichier** : `crates/lens-app/ui/app.js`
-Dans « Ajouter une entrée », groupe « Son du PC ». Disparaît une fois la tranche ajoutée.
+Dans « Ajouter une entrée », groupe « Son du PC » : « BLAST (Aura) sur ce PC » (disparaît une fois la tranche ajoutée) et « BLAST sur un autre PC (Aura)… ». La tranche affiche sous son nom le titre en cours envoyé par BLAST.
 
 ### [APP-275] `emit_scope`
 **Fichier** : `crates/lens-app/src/audio.rs`
@@ -3790,6 +3838,10 @@ Vrai pour la tranche « Son du PC » quand une tranche part en écoute A1, que l
 ### [APP-290] Avertissement d'écho
 **Fichier** : `crates/lens-app/ui/app.js`
 Affiche « Risque d'écho » sous la tranche concernée, avec les deux solutions en infobulle : une autre sortie pour l'écoute, ou les outils PipeWire.
+
+### [APP-291] Fenêtre « BLAST sur un autre PC »
+**Fichier** : `crates/lens-app/ui/app.js`
+Demande l'adresse et le port (4460) du poste BLAST, vérifie l'adresse, puis ajoute la tranche Aura. Rappelle que BLAST doit être en mode « Réseau local » et que le mot de passe Aura doit être le même des deux côtés.
 
 ### [APP-173] Édition dans le Programme
 **Fichier** : `crates/lens-app/ui/scenes.js`

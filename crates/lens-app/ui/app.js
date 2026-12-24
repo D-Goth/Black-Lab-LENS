@@ -871,8 +871,10 @@ function renderMixer(v) {
         onclick: async () => renderMixer(await call("audio_remove_input", { id: s.id })),
       }));
     }
+    const detail = s.id.startsWith("systeme:aura") ? [el("span", { class: "strip-detail muted small", text: "En attente de BLAST…" })] : [];
     return el("div", { class: s.running ? "strip" : "strip off", "data-id": s.id }, [
       el("strong", { text: s.name, title: s.name }),
+      ...detail,
       roleButton(s),
       ...echoWarning(s),
       el("div", { class: "strip-mid" }, [el("div", { class: "meter" }, [fill]), fader]),
@@ -891,15 +893,17 @@ function renderMixer(v) {
     const system = [];
     if (!used.has("systeme:bureau")) system.push(el("option", { value: "@desktop", text: "Son du PC (tout)" }));
     // [APP-274]
-    if (!v.strips.some((s) => /:blast[- ]broadcaster(\.exe)?$/i.test(s.id))) {
-      system.push(el("option", { value: "@blast", text: "BLAST Broadcaster (antenne)" }));
+    if (!v.strips.some((s) => s.id === "systeme:aura")) {
+      system.push(el("option", { value: "@blast", text: "BLAST (Aura) sur ce PC" }));
     }
+    system.push(el("option", { value: "@blast-net", text: "BLAST sur un autre PC (Aura)…" }));
     system.push(el("option", { value: "@app", text: "Une application…" }));
     options.push(el("optgroup", { label: "Son du PC" }, system));
     const select = el("select", { "aria-label": "Ajouter une entrée audio" }, options);
     const add = async () => {
       if (select.value === "@desktop") renderMixer(await call("audio_add_system", { exe: null }));
-      else if (select.value === "@blast") renderMixer(await call("audio_add_blast"));
+      else if (select.value === "@blast") renderMixer(await call("audio_add_blast", { host: null, port: null }));
+      else if (select.value === "@blast-net") openBlastPicker();
       else if (select.value === "@app") openAppPicker();
       else renderMixer(await call("audio_add_input", { name: select.value }));
     };
@@ -916,6 +920,31 @@ function renderMixer(v) {
     children.push(el("p", { class: "muted audio-error", text: v.errors.join(" · ") }));
   }
   mixer.replaceChildren(...children);
+}
+
+// [APP-291]
+function openBlastPicker() {
+  const host = el("input", { type: "text", maxlength: "253", placeholder: "ex. 192.168.1.20 ou studio.local", "aria-label": "Adresse du poste BLAST" });
+  const port = el("input", { type: "number", min: "1", max: "65535", value: "4460", "aria-label": "Port" });
+  const err = el("p", { class: "muted small", "aria-live": "polite" });
+  const add = async () => {
+    const h = host.value.trim();
+    if (!/^[A-Za-z0-9.:-]{1,253}$/.test(h)) {
+      err.textContent = "Indiquez l'adresse du poste où tourne BLAST.";
+      return;
+    }
+    const v = await call("audio_add_blast", { host: h, port: Number(port.value) || 4460 });
+    if (v) { closeDialog(); renderMixer(v); }
+  };
+  const body = el("div", { class: "dialog-body" }, [
+    el("p", { class: "muted small", text: "Dans BLAST : Réglages → Aura → Son vers LENS, mode « Réseau local ». LENS se connecte avec son mot de passe Aura (Réglages → Aura de LENS), qui doit être le même que dans BLAST." }),
+    el("label", { text: "Adresse du poste BLAST" }, [host]),
+    el("label", { text: "Port" }, [port]),
+    err,
+    el("button", { type: "button", class: "btn primary", text: "Ajouter", onclick: add }),
+  ]);
+  openDialog("BLAST sur un autre PC", body);
+  host.focus();
 }
 
 // [APP-181]
@@ -985,6 +1014,11 @@ function onLevels(levels) {
     const strip = document.querySelector(`.strip[data-id="${CSS.escape(l.id)}"]`);
     if (!strip) continue;
     strip.querySelector(".meter-fill").style.height = `${meterPercent(l.peak_db)}%`;
+    const detail = strip.querySelector(".strip-detail");
+    if (detail && l.detail !== null && l.detail !== undefined) {
+      detail.textContent = l.detail || "Rien à l'antenne";
+      detail.title = detail.textContent;
+    }
     strip.querySelector(".meter").classList.toggle("clip", l.peak_db > -1);
     strip.querySelector(".db").textContent = l.lufs !== null && l.lufs !== undefined
       ? `${dbf.format(l.lufs).replace("-", "−")} LUFS`

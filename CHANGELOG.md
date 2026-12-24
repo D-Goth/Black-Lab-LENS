@@ -12,6 +12,9 @@
 - « Son du PC » par PipeWire : LENS s'exclut de la capture, l'écoute A1 ne revient plus dans le stream. Repli automatique sur `parec`.
 - Avertissement « Risque d'écho » quand l'écoute A1 et « Son du PC » partagent la sortie par défaut.
 
+### Son de BLAST
+- Le son antenne de BLAST Broadcaster arrive par le canal audio Aura : sur ce PC, ou depuis un autre PC du réseau local avec le mot de passe Aura. Pas de pilote ni de câble virtuel, sans la pré-écoute, et la tranche affiche le titre en cours.
+
 ## 0.7.0 — 21 décembre 2026
 
 Première version publiée de Black-Lab LENS. C'est une préversion de test : elle couvre les jalons v0.1 à v0.7, la v1.0 sera la version stabilisée.
