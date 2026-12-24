@@ -130,9 +130,12 @@ impl AuraReader {
             FRAME_AUDIO => {
                 self.raw.clear();
                 if self.s16 {
-                    self.raw.extend(body.chunks_exact(2).map(|b| {
-                        f32::from(i16::from_le_bytes([b[0], b[1]])) / f32::from(i16::MAX)
-                    }));
+                    self.raw.extend(
+                        body.as_chunks::<2>()
+                            .0
+                            .iter()
+                            .map(|b| f32::from(i16::from_le_bytes(*b)) / f32::from(i16::MAX)),
+                    );
                 } else {
                     self.raw.extend(
                         body.as_chunks::<4>()
@@ -234,7 +237,9 @@ mod tests {
         assert!(n >= 80, "{n}");
         assert!(
             out[20..n]
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .all(|f| f[0] > 0.4 && f[1] < -0.4)
         );
         assert_eq!(aura_now_playing(), "Ghost — Mary on a Cross");
